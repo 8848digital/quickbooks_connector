@@ -7,8 +7,8 @@ from frappe.utils import now_datetime, get_datetime, getdate, cstr
 from urllib.parse import urlencode, quote
 import secrets
 from datetime import timedelta
-from frappe.utils import flt
-from quickbooks_connector import qb_address, qb_tax
+from frappe.utils import cint, flt
+from quickbooks_connector import qb_address, qb_masters, qb_tax
 
 # ============ CONSTANTS ============
 DEFAULT_CUSTOMER_TYPE = "Company"
@@ -351,6 +351,22 @@ def get_valid_access_token():
         )
         raise
 
+def qb_fault_message(body):
+    """'QuickBooks error 6240: Duplicate Name Exists Error - The name ...' from
+    a QuickBooks Fault JSON body, or None when the body is not a Fault."""
+    try:
+        errors = (json.loads(body or "").get("Fault") or {}).get("Error") or []
+    except (ValueError, AttributeError):
+        return None
+    parts = []
+    for err in errors:
+        text = err.get("Message") or ""
+        if err.get("Detail"):
+            text = f"{text} - {err['Detail']}" if text else err["Detail"]
+        parts.append(f"QuickBooks error {err.get('code')}: {text}")
+    return "; ".join(parts) or None
+
+
 # ============ TASK 3: API Client ============
 
 class QuickBooksAPI:
@@ -403,9 +419,11 @@ class QuickBooksAPI:
             return response.json()
 
         except requests.exceptions.HTTPError as e:
-            details = e.response.text if e.response else ""
+            # A requests Response is falsy for 4xx/5xx, so `if e.response`
+            # always dropped QuickBooks' error body.
+            details = e.response.text if e.response is not None else ""
             frappe.log_error("QuickBooks HTTP Error", f"{url}\n{details}")
-            frappe.throw(_(details or str(e)))
+            frappe.throw(_(qb_fault_message(details) or details or str(e)))
         except requests.exceptions.RequestException as e:
             frappe.log_error("QuickBooks Network Error", str(e))
             frappe.throw(_("Network error while calling QuickBooks"))
@@ -666,6 +684,14 @@ def sync_all():
         if getattr(settings, 'sync_suppliers', False):
             results["suppliers"] = sync_suppliers()
 
+        # After the pulls, so same-named records are linked before creating.
+        if cint(settings.get("push_masters_in_sync_all")):
+            pushed = qb_masters.push_missing(MASTER_DOCTYPES)
+            results["masters_push"] = {
+                "success": not any(r["failed"] for r in pushed.values()),
+                **pushed,
+            }
+
         if getattr(settings, 'sync_payments', True):
             results["payments"] = sync_payments()
 
@@ -822,8 +848,14 @@ def create_or_update_customer(qb_customer):
             {"quickbooks_id": customer_id},
             ["name", "customer_name"]
         )
+        if not existing:
+            # Same-named ERPNext customer not linked yet (e.g. created in
+            # ERPNext first): link it instead of creating a duplicate.
+            linked = qb_masters.find_unlinked("Customer", qb_customer.get('DisplayName'))
+            if linked:
+                existing = (linked, None)
 
-     
+
         customer_group = DEFAULT_CUSTOMER_GROUP
         if not frappe.db.exists("Customer Group", customer_group):
             # Sirf non-group type groups dhundo
@@ -879,6 +911,9 @@ def create_or_update_customer(qb_customer):
             )
 
         if existing:
+            # QuickBooks has no group / territory / type: keep ERPNext's values.
+            for field in ("customer_group", "territory", "customer_type"):
+                customer_data.pop(field, None)
             customer = frappe.get_doc("Customer", existing[0])
             customer.update(customer_data)
             # data came from QuickBooks: don't push it straight back (on_update hook)
@@ -921,6 +956,9 @@ def create_or_update_supplier(qb_vendor):
             {"quickbooks_id": vendor_id},
             "name"
         )
+        if not existing:
+            # Same-named ERPNext supplier not linked yet: link, don't duplicate.
+            existing = qb_masters.find_unlinked("Supplier", supplier_name)
 
         supplier_data = {
             "supplier_name": supplier_name,
@@ -939,6 +977,7 @@ def create_or_update_supplier(qb_vendor):
             supplier_data["mobile_no"] = primary_phone.get('FreeFormNumber')
 
         if existing:
+            supplier_data.pop("supplier_type")  # keep ERPNext's Company / Individual
             sup = frappe.get_doc("Supplier", existing)
             sup.update(supplier_data)
             sup.save(ignore_permissions=True)
@@ -1137,6 +1176,76 @@ def push_sales_invoice_to_quickbooks(sales_invoice_name: str):
         frappe.log_error("QuickBooks Invoice Push Error", f"{sales_invoice_name}: {str(e)}")
         return {"success": False, "error": str(e)}
 
+
+# ============ TWO-WAY MASTER DATA SYNC ============
+
+MASTER_DOCTYPES = ("Customer", "Supplier", "Item")
+MASTER_SYNC_ROLES = ("System Manager", "Accounts Manager")
+
+
+def _ensure_masters(ensure, doc, mark_error):
+    """Link / create the invoice's missing masters in QuickBooks.
+    On failure the invoice is marked with the reason and the error re-raised."""
+    try:
+        ensure(doc)
+    except Exception as e:
+        mark_error(doc, str(e))
+        raise
+
+
+@frappe.whitelist()
+def get_master_sync_counts():
+    """ERPNext Customers / Suppliers / Items that have no QuickBooks Id yet."""
+    frappe.only_for(MASTER_SYNC_ROLES)
+    return {doctype: len(qb_masters.unlinked_names(doctype)) for doctype in MASTER_DOCTYPES}
+
+
+@frappe.whitelist()
+def two_way_master_sync(pull=1, push=1):
+    """Queue a two-way master sync: pull QuickBooks customers, vendors and
+    items into ERPNext, then push ERPNext ones missing in QuickBooks.
+    Runs as a background job: a full pull timed out as a web request."""
+    frappe.only_for(MASTER_SYNC_ROLES)
+    if not get_settings().is_connected:
+        frappe.throw(_("Not connected to QuickBooks"))
+    frappe.enqueue(
+        "quickbooks_connector.api.run_two_way_master_sync",
+        queue="long",
+        timeout=3600,
+        job_id="quickbooks_two_way_master_sync",
+        deduplicate=True,
+        pull=cint(pull),
+        push=cint(push),
+        user=frappe.session.user,
+    )
+    return {"queued": True}
+
+
+def run_two_way_master_sync(pull=1, push=1, user=None):
+    result = {}
+    if pull:
+        result["pull"] = {
+            "customers": sync_customers(),
+            "suppliers": sync_suppliers(),
+            "items": sync_items(),
+        }
+    if push:
+        result["push"] = qb_masters.push_missing(MASTER_DOCTYPES)
+
+    failed = any(not r.get("success") for r in result.get("pull", {}).values()) or any(
+        r["failed"] for r in result.get("push", {}).values()
+    )
+    log_action(
+        "Two-way Master Sync Completed",
+        result,
+        status="Failed" if failed else "Success",
+        entity_type="Master Data",
+    )
+    if user:
+        frappe.publish_realtime("quickbooks_master_sync_done", result, user=user)
+    return result
+
+
 def create_qb_invoice_from_sales_invoice(si):
     """
     Core logic:
@@ -1153,6 +1262,7 @@ def create_qb_invoice_from_sales_invoice(si):
     api = QuickBooksAPI()
 
 
+    _ensure_masters(qb_masters.ensure_sales_masters, si, _mark_sales_invoice_sync_error)
     qb_customer_id = frappe.db.get_value("Customer", si.customer, "quickbooks_id")
     if not qb_customer_id:
         msg = f"Customer '{si.customer}' does not have QuickBooks ID. Sync customers first."
@@ -1376,6 +1486,7 @@ def create_qb_bill_from_purchase_invoice(pi):
     api = QuickBooksAPI()
 
 
+    _ensure_masters(qb_masters.ensure_purchase_masters, pi, _mark_purchase_invoice_sync_error)
     qb_vendor_id = frappe.db.get_value("Supplier", pi.supplier, "quickbooks_id")
     if not qb_vendor_id:
         msg = f"Supplier '{pi.supplier}' does not have QuickBooks ID. Sync suppliers first."
@@ -1735,6 +1846,7 @@ def process_single_purchase_invoice_push(invoice_name, force_sync=False):
             }
         
     
+        qb_masters.ensure_purchase_masters(pi)
         qb_vendor_id = frappe.db.get_value("Supplier", pi.supplier, "quickbooks_id")
         if not qb_vendor_id:
             return {
@@ -2585,6 +2697,7 @@ def process_single_invoice_push(invoice_name, force_sync=False):
             }
         
         
+        qb_masters.ensure_sales_masters(si)
         qb_customer_id = frappe.db.get_value("Customer", si.customer, "quickbooks_id")
         if not qb_customer_id:
             return {
@@ -2782,6 +2895,11 @@ def create_or_update_item(qb_item):
             {"quickbooks_id": item_id},
             ["name", "item_name"]
         )
+        if not existing:
+            # Same item_code in ERPNext not linked yet: link, don't duplicate.
+            linked = qb_masters.find_unlinked("Item", item_name[:140])
+            if linked:
+                existing = (linked, None)
 
         item_data = {
             "item_code": item_name[:140], 
@@ -2809,8 +2927,12 @@ def create_or_update_item(qb_item):
             item_data["income_account"] = settings.default_account
 
         if existing:
+            # Only the link and Active flag. Group, UOM, stock flag, name and
+            # description belong to ERPNext: items pushed from ERPNext go to
+            # QuickBooks as NonInventory, and resetting is_stock_item / UOM
+            # fails on items that already have transactions.
             item = frappe.get_doc("Item", existing[0])
-            item.update(item_data)
+            item.update({"quickbooks_id": item_id, "disabled": item_data["disabled"]})
             item.save(ignore_permissions=True)
             return "updated"
         else:
@@ -3422,6 +3544,7 @@ def manual_create_credit_memo(sales_invoice_name):
         settings = get_settings()
         access_token = get_valid_access_token()
 
+        qb_masters.ensure_sales_masters(si)
         qb_customer_id = frappe.db.get_value("Customer", si.customer, "quickbooks_id")
         if not qb_customer_id:
             return {"success": False, "error": f"Customer '{si.customer}' missing QB ID"}
@@ -3511,6 +3634,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
         settings = get_settings()
         access_token = get_valid_access_token()
 
+        qb_masters.ensure_purchase_masters(pi)
         qb_vendor_id = frappe.db.get_value("Supplier", pi.supplier, "quickbooks_id")
         if not qb_vendor_id:
             return {"success": False, "error": f"Supplier '{pi.supplier}' missing QB ID"}
@@ -3727,6 +3851,7 @@ def manual_amend_invoice(sales_invoice_name):
         if not sync_token:
             return {"success": False, "error": f"No SyncToken for QB Invoice: {original_qb_id}. Invoice may be voided."}
 
+        qb_masters.ensure_sales_masters(si)
         qb_customer_id = frappe.db.get_value("Customer", si.customer, "quickbooks_id")
         if not qb_customer_id:
             return {"success": False, "error": f"Customer '{si.customer}' missing QB ID"}
@@ -3829,6 +3954,7 @@ def manual_amend_bill(purchase_invoice_name):
         if not sync_token:
             return {"success": False, "error": f"No SyncToken for QB Bill: {original_qb_id}. Bill may be voided."}
 
+        qb_masters.ensure_purchase_masters(pi)
         qb_vendor_id = frappe.db.get_value("Supplier", pi.supplier, "quickbooks_id")
         if not qb_vendor_id:
             return {"success": False, "error": f"Supplier '{pi.supplier}' missing QB ID"}

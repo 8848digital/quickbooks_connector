@@ -31,6 +31,12 @@
   "qb_region",
   "us_sales_tax_code",
   "us_uses_ast",
+  "section_break_masters",
+  "auto_create_masters",
+  "push_masters_in_sync_all",
+  "column_break_masters",
+  "qb_item_income_account",
+  "qb_item_expense_account",
   "section_break_sync",
   "sync_accounts",
   "sync_customers",
@@ -208,6 +214,41 @@
    "description": "Read from QuickBooks Preferences (TaxPrefs.PartnerTaxEnabled) on Test Connection."
   },
   {
+   "fieldname": "section_break_masters",
+   "fieldtype": "Section Break",
+   "label": "Two-way Master Data"
+  },
+  {
+   "default": "1",
+   "fieldname": "auto_create_masters",
+   "fieldtype": "Check",
+   "label": "Create Missing Masters in QuickBooks on Push",
+   "description": "Before an invoice, bill, credit memo or vendor credit is pushed, a Customer, Supplier or Item without a QuickBooks ID is linked to the QuickBooks record with the same name, or created there. The QuickBooks ID is saved in ERPNext."
+  },
+  {
+   "default": "0",
+   "fieldname": "push_masters_in_sync_all",
+   "fieldtype": "Check",
+   "label": "Push New Masters in Sync All",
+   "description": "Sync All (and the daily scheduled sync) also creates ERPNext Customers, Suppliers and Items that are missing in QuickBooks."
+  },
+  {
+   "fieldname": "column_break_masters",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "qb_item_income_account",
+   "fieldtype": "Data",
+   "label": "Income Account ID for New Items",
+   "description": "QuickBooks Account Id set on items created from ERPNext. Blank: Sales of Product Income, else Services."
+  },
+  {
+   "fieldname": "qb_item_expense_account",
+   "fieldtype": "Data",
+   "label": "Expense Account ID for New Items",
+   "description": "QuickBooks Account Id set on purchasable items created from ERPNext. Blank: the account bills use."
+  },
+  {
    "fieldname": "section_break_sync",
    "fieldtype": "Section Break",
    "label": "Sync Options"
@@ -273,7 +314,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-25 00:00:00.000000",
+ "modified": "2026-11-30 16:44:24.366339",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

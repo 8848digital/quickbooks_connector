@@ -104,3 +104,23 @@ def subdivision_code(state, settings):
 	from quickbooks_connector.qb_tax import is_us
 
 	return us_state_code(state) if is_us(settings) else state
+
+
+def bill_addr(address, settings):
+	"""QuickBooks BillAddr from an ERPNext Address (doc or dict); {} if empty."""
+	if not address:
+		return {}
+	get = address.get
+	out = {}
+	for qb_field, erp_field in (
+		("Line1", "address_line1"),
+		("Line2", "address_line2"),
+		("City", "city"),
+		("PostalCode", "pincode"),
+		("Country", "country"),
+	):
+		if get(erp_field):
+			out[qb_field] = get(erp_field)
+	if get("state"):
+		out["CountrySubDivisionCode"] = subdivision_code(get("state"), settings)
+	return out
