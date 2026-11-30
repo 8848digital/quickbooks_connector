@@ -226,6 +226,13 @@ function setup_sync_section(frm) {
             sync_group
         );
 
+        // TWO-WAY MASTER SYNC
+        frm.add_custom_button(
+            __("Two-way Master Sync"),
+            function() { two_way_master_sync(frm); },
+            sync_group
+        );
+
         // SYNC STATUS
         frm.add_custom_button(
             __("Sync Status"),
@@ -645,3 +652,51 @@ frappe.ui.form.on("Quickbooks Setting", "before_unload", function(frm) {
     const customStyle = document.getElementById('qb-custom-styles');
     if (customStyle) customStyle.remove();
 });
+function two_way_master_sync(frm) {
+    frappe.call({
+        method: "quickbooks_connector.api.get_master_sync_counts",
+        callback: function(r) {
+            const c = r.message || {};
+            const message = __("Pull customers, vendors and items from QuickBooks, then create the ERPNext ones that are missing in QuickBooks.")
+                + "<br><br>" + __("Not yet in QuickBooks: {0} customers, {1} suppliers, {2} items.",
+                    [c.Customer || 0, c.Supplier || 0, c.Item || 0])
+                + "<br><br>" + __("Same-named records are linked, not duplicated. Runs in the background.");
+            frappe.confirm(message, function() {
+                frappe.realtime.off("quickbooks_master_sync_done");
+                frappe.realtime.on("quickbooks_master_sync_done", function(result) {
+                    frappe.realtime.off("quickbooks_master_sync_done");
+                    show_master_sync_result(result);
+                    frm.reload_doc();
+                });
+                frappe.call({
+                    method: "quickbooks_connector.api.two_way_master_sync",
+                    callback: function() {
+                        frappe.show_alert({ message: __("Two-way master sync started"), indicator: "blue" });
+                    }
+                });
+            });
+        }
+    });
+}
+
+function show_master_sync_result(result) {
+    const rows = [];
+    Object.entries(result.pull || {}).forEach(([key, res]) => {
+        rows.push(`<tr><td>${__("Pull")} ${key}</td><td>${frappe.utils.escape_html(res.success ? res.message : res.error || "")}</td></tr>`);
+    });
+    const errors = [];
+    Object.entries(result.push || {}).forEach(([doctype, res]) => {
+        rows.push(`<tr><td>${__("Push")} ${__(doctype)}</td><td>${__("{0} linked / created, {1} failed", [res.synced, res.failed])}</td></tr>`);
+        (res.errors || []).forEach((e) => errors.push(`<li><b>${frappe.utils.escape_html(e.name)}</b>: ${frappe.utils.escape_html(e.error)}</li>`));
+    });
+    let html = `<table class="table table-bordered">${rows.join("")}</table>`;
+    if (errors.length) {
+        html += `<p>${__("Failed")}:</p><ul>${errors.join("")}</ul>`;
+    }
+    frappe.msgprint({
+        title: __("Two-way Master Sync"),
+        message: html,
+        indicator: errors.length ? "orange" : "green",
+        wide: true
+    });
+}
