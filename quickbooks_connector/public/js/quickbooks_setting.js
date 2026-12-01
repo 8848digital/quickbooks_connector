@@ -713,13 +713,14 @@ function pull_from_quickbooks(frm) {
     frappe.call({
         method: "quickbooks_connector.qb_pull.pull_invoices",
         freeze: true,
-        freeze_message: __("Pulling invoices from QuickBooks..."),
+        freeze_message: __("Pulling invoices, credit memos, bills and vendor credits from QuickBooks..."),
         callback: function(r) {
             const m = r.message || {};
             const esc = frappe.utils.escape_html;
             const row = (label, list) => (list || []).map((x) =>
                 `<tr><td>${label}</td><td>${esc(x.doc_number || x.qb_id || "")}</td>` +
-                `<td>${x.sales_invoice ? `<a href="/app/sales-invoice/${encodeURIComponent(x.sales_invoice)}">${esc(x.sales_invoice)}</a>` : ""}</td>` +
+                `<td>${esc(x.entity || "")}</td>` +
+                `<td>${x.document ? `<a href="/app/${frappe.router.slug(x.doctype || "Sales Invoice")}/${encodeURIComponent(x.document)}">${esc(x.document)}</a>` : ""}</td>` +
                 `<td>${esc(x.reason || "")}</td></tr>`).join("");
             const rows = row(__("Created"), m.created_list) + row(__("Updated"), m.updated_list) +
                 row(__("Failed"), m.failed_list) + row(__("Skipped"), m.skipped_list);
@@ -728,7 +729,7 @@ function pull_from_quickbooks(frm) {
                 indicator: m.failed ? "orange" : "green",
                 wide: true,
                 message: `<p>${__("Created {0}, updated {1}, skipped {2}, failed {3}", [m.created || 0, m.updated || 0, m.skipped || 0, m.failed || 0])}</p>` +
-                    (rows ? `<table class="table table-bordered"><tr><th>${__("Result")}</th><th>${__("QB DocNumber")}</th><th>${__("Sales Invoice")}</th><th>${__("Reason")}</th></tr>${rows}</table>` : "")
+                    (rows ? `<table class="table table-bordered"><tr><th>${__("Result")}</th><th>${__("QB Number")}</th><th>${__("QuickBooks")}</th><th>${__("ERPNext Document")}</th><th>${__("Reason")}</th></tr>${rows}</table>` : "")
             });
             frm.reload_doc();
         }

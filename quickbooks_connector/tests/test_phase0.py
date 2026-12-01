@@ -554,7 +554,7 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 	VALUES = {
 		"Sales Invoice": {"quickbooks_id": "177", "quickbooks_entity": "Invoice", "quickbooks_sync_token": "3", "quickbooks_doc_number": "SINV-1",
 			"quickbooks_sync_status": "Synced", "quickbooks_sync_error": "x", "quickbooks_last_sync": "2026-12-01 10:00:00"},
-		"Purchase Invoice": {"quickbooks_id": "180", "quickbooks_entity": "Bill", "quickbooks_doc_number": "PINV-1",
+		"Purchase Invoice": {"quickbooks_id": "180", "quickbooks_entity": "Bill", "quickbooks_sync_token": "2", "quickbooks_doc_number": "PINV-1",
 			"quickbooks_sync_status": "Deleted", "quickbooks_sync_error": "x", "quickbooks_last_sync": "2026-12-01 10:00:00"},
 		"Payment Entry": {"quickbooks_payment_id": "150", "quickbooks_bill_payment_id": "152",
 			"quickbooks_sync_status": "Synced", "quickbooks_sync_timestamp": "2026-12-01 10:00:00"},

@@ -19,34 +19,44 @@
   {
    "fieldname": "action",
    "fieldtype": "Data",
-   "label": "Action"
+   "in_list_view": 1,
+   "label": "Action",
+   "read_only": 1
   },
   {
    "fieldname": "quickbook_settings",
    "fieldtype": "Link",
    "label": "Quickbooks Setting",
-   "options": "Quickbooks Setting"
-},
+   "options": "Quickbooks Setting",
+   "read_only": 1
+  },
   {
    "fieldname": "status",
    "fieldtype": "Select",
+   "in_filter": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
    "label": "Status",
-   "options": "\nSuccess\nFailed\nInfo"
+   "options": "\nSuccess\nFailed\nInfo",
+   "read_only": 1
   },
   {
    "fieldname": "entity_type",
    "fieldtype": "Data",
-   "label": "Entity Type"
+   "label": "Entity Type",
+   "read_only": 1
   },
   {
    "fieldname": "entity_id",
    "fieldtype": "Data",
-   "label": "Entity ID"
+   "label": "Entity ID",
+   "read_only": 1
   },
   {
    "fieldname": "error",
    "fieldtype": "Long Text",
-   "label": "Error"
+   "label": "Error",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_rqyd",
@@ -55,17 +65,19 @@
   {
    "fieldname": "timestamp",
    "fieldtype": "Datetime",
-   "label": "Timestamp"
+   "label": "Timestamp",
+   "read_only": 1
   },
   {
    "fieldname": "long_text",
    "fieldtype": "Long Text",
-   "label": "Long Text"
+   "label": "Long Text",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-01-06 22:30:42.627868",
+ "modified": "2026-12-01 17:21:20.783499",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Sync Log",
@@ -84,6 +96,7 @@
    "write": 1
   }
  ],
+ "row_format": "Dynamic",
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": []
