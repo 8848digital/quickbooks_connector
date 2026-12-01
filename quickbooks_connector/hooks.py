@@ -194,7 +194,8 @@ scheduler_events = {
     ],
     "cron": {
         "*/5 * * * *": [
-            "quickbooks_connector.qb_pull.scheduled_pull"
+            "quickbooks_connector.qb_pull.scheduled_pull",
+            "quickbooks_connector.qb_issues.retry_due"
         ]
     },
 }

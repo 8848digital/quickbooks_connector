@@ -1,0 +1,367 @@
+"""QuickBooks Sync Issues: every record that fails to sync, in one place.
+
+- One open issue per record: pull issues are keyed by QuickBooks entity +
+  id, push issues by the ERPNext document. A repeat failure updates the
+  same issue (attempts, last seen, message) instead of adding a row.
+- A later successful sync of the record resolves it automatically.
+- The issue is also the retry queue: next_retry_at follows BACKOFF_MINUTES;
+  after the last step it waits for a manual Retry.
+- Issues survive a rollback of the failing request (like the Sync Log).
+"""
+
+import functools
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import add_to_date, cint, now_datetime
+
+DOCTYPE = "QuickBooks Sync Issue"
+BACKOFF_MINUTES = (1, 5, 30, 120, 360)
+RETRY_BATCH = 20
+
+_ENTITY_BY_DOCTYPE = {
+	("Sales Invoice", 0): "Invoice",
+	("Sales Invoice", 1): "CreditMemo",
+	("Purchase Invoice", 0): "Bill",
+	("Purchase Invoice", 1): "VendorCredit",
+}
+
+
+# ------------------------------------------------------------- classify
+
+
+def classify(message):
+	"""(status, error_type) for a failure message."""
+	text = (message or "").lower()
+	if any(k in text for k in ("closed accounting period", "accounting period", "books have been closed",
+		"period closing", "frozen", "posting date is before")):
+		return "Validation Error", "Closed Period"
+	if any(k in text for k in ("network error", "timed out", "timeout", "quickbooks error 5", "quickbooks error 3",
+		"unexpected quickbooks api error", "connection")):
+		if "quickbooks error 5010" in text:
+			return "Error", "Stale Object"
+		return "Error", "API Error"
+	if "quickbooks error" in text:
+		return "Error", "API Error"
+	if any(k in text for k in ("not found", "could not create", "was not created", "set '", "missing", "no expense account",
+		"not an expense account", "category")):
+		return "Validation Error", "Missing Mapping"
+	if any(k in text for k in ("total check", "tax check", "mismatch")):
+		return "Partial", "Total Mismatch"
+	if "has payments" in text or "needs manual amend" in text:
+		return "Partial", "Has Payments"
+	return "Validation Error", "Validation"
+
+
+# ------------------------------------------------------------- record / resolve
+
+
+def _key_filters(direction, entity=None, qbo_id=None, reference_doctype=None, reference_name=None):
+	filters = {"resolution": "Open", "direction": direction}
+	if direction == "Pull" and entity and qbo_id:
+		filters.update({"qbo_entity": entity, "qbo_id": str(qbo_id)})
+	elif reference_doctype and reference_name:
+		filters.update({"reference_doctype": reference_doctype, "reference_name": reference_name})
+	elif entity and qbo_id:
+		filters.update({"qbo_entity": entity, "qbo_id": str(qbo_id)})
+	else:
+		return None
+	return filters
+
+
+def record_failure(direction, message, *, entity=None, qbo_id=None, doc_number=None, reference_doctype=None,
+		reference_name=None, operation=None, details=None, status=None, error_type=None):
+	"""Open (or update) the issue for this record. Never raises."""
+	payload = dict(direction=direction, message=str(message or "")[:2000], entity=entity, qbo_id=qbo_id,
+		doc_number=doc_number, reference_doctype=reference_doctype, reference_name=reference_name,
+		operation=operation, details=details, status=status, error_type=error_type)
+	try:
+		name = _upsert(payload)
+		_keep_on_rollback(payload)
+		return name
+	except Exception as e:
+		try:
+			frappe.log_error("QuickBooks Sync Issue", f"{payload}: {e}")
+		except Exception:
+			pass
+
+
+def _upsert(p):
+	auto_status, auto_type = classify(p["message"])
+	status, error_type = p.get("status") or auto_status, p.get("error_type") or auto_type
+	now = now_datetime()
+	filters = _key_filters(p["direction"], p.get("entity"), p.get("qbo_id"), p.get("reference_doctype"), p.get("reference_name"))
+	if not filters:
+		return None
+	details = p.get("details")
+	if details is not None and not isinstance(details, str):
+		details = json.dumps(details, indent=2, default=str)
+	existing = frappe.db.get_value(DOCTYPE, filters, ["name", "attempts"], as_dict=True)
+	attempts = cint(existing.attempts) + 1 if existing else 1
+	values = {
+		"status": status,
+		"error_type": error_type,
+		"message": p["message"],
+		"last_seen": now,
+		"attempts": attempts,
+		"next_retry_at": add_to_date(now, minutes=BACKOFF_MINUTES[attempts - 1]) if attempts <= len(BACKOFF_MINUTES) else None,
+	}
+	for field, key in (("details", None), ("operation", "operation"), ("qbo_doc_number", "doc_number"),
+			("qbo_entity", "entity"), ("qbo_id", "qbo_id"), ("reference_doctype", "reference_doctype"),
+			("reference_name", "reference_name")):
+		value = details if field == "details" else p.get(key)
+		if value:
+			values[field] = str(value) if field == "qbo_id" else value
+	if existing:
+		frappe.db.set_value(DOCTYPE, existing.name, values)
+		return existing.name
+	doc = frappe.get_doc({"doctype": DOCTYPE, "direction": p["direction"], "resolution": "Open", "first_seen": now, **values})
+	doc.flags.ignore_permissions = True
+	doc.flags.ignore_links = True
+	doc.insert()
+	return doc.name
+
+
+def resolve(direction, *, entity=None, qbo_id=None, reference_doctype=None, reference_name=None, note=None):
+	"""Resolve the open issue of a record that just synced. Never raises."""
+	try:
+		filters = _key_filters(direction, entity, qbo_id, reference_doctype, reference_name)
+		if not filters:
+			return
+		for name in frappe.get_all(DOCTYPE, filters=filters, pluck="name"):
+			_close(name, "Resolved", note or _("Synced successfully on a later attempt."))
+	except Exception as e:
+		try:
+			frappe.log_error("QuickBooks Sync Issue", f"resolve {direction} {entity} {qbo_id} {reference_name}: {e}")
+		except Exception:
+			pass
+
+
+def _close(name, resolution, note=None):
+	frappe.db.set_value(DOCTYPE, name, {
+		"resolution": resolution,
+		"resolved_by": frappe.session.user if frappe.session and frappe.session.user != "Guest" else "Administrator",
+		"resolved_on": now_datetime(),
+		"next_retry_at": None,
+		**({"status": "Success"} if resolution == "Resolved" else {}),
+	})
+	if note:
+		frappe.get_doc(DOCTYPE, name).add_comment("Comment", note)
+
+
+_PENDING = "quickbooks_sync_issues_pending"
+
+
+def _keep_on_rollback(payload):
+	"""If the caller's transaction is rolled back, write the issue again and
+	commit it on its own (queued behind Frappe's after_rollback callbacks)."""
+	pending = getattr(frappe.local, _PENDING, None)
+	if pending is None:
+		pending = []
+		setattr(frappe.local, _PENDING, pending)
+		frappe.db.after_commit.add(lambda: setattr(frappe.local, _PENDING, None))
+		frappe.db.after_rollback.add(lambda: frappe.db.after_rollback.add(_restore))
+	pending.append(payload)
+
+
+def _restore():
+	entries = getattr(frappe.local, _PENDING, None) or []
+	setattr(frappe.local, _PENDING, None)
+	try:
+		for payload in entries:
+			_upsert(payload)
+		if entries:
+			frappe.db.commit()
+	except Exception as e:
+		frappe.log_error("QuickBooks Sync Issue", f"restore after rollback: {e}")
+
+
+# ------------------------------------------------------------- push tracking
+
+
+def track_push(doctype, entity_of=None):
+	"""Decorator for push entry points whose first argument is the ERPNext
+	document or its name. A failure (exception, or a result with
+	success False / status failed) opens or updates an issue; a success
+	resolves it. Only the outermost tracked call records, so a push button
+	that calls the builder isn't counted twice."""
+
+	def decorator(fn):
+		@functools.wraps(fn)
+		def wrapper(*args, **kwargs):
+			depth = getattr(frappe.local, "qb_track_depth", 0)
+			frappe.local.qb_track_depth = depth + 1
+			first = args[0] if args else next(iter(kwargs.values()), None)
+			name = first if isinstance(first, str) else getattr(first, "name", None)
+			try:
+				result = fn(*args, **kwargs)
+			except Exception as e:
+				if depth == 0:
+					_push_failed(doctype, name, str(e), fn.__name__)
+				raise
+			finally:
+				frappe.local.qb_track_depth = depth
+			if depth == 0:
+				failed = isinstance(result, dict) and (result.get("success") is False or result.get("status") == "failed")
+				if failed:
+					_push_failed(doctype, name, result.get("error") or result.get("reason") or "Push failed", fn.__name__)
+				elif not (isinstance(result, dict) and result.get("status") == "skipped"):
+					resolve("Push", reference_doctype=doctype, reference_name=name)
+			return result
+
+		return wrapper
+
+	return decorator
+
+
+def _push_failed(doctype, name, message, operation):
+	if not name:
+		return
+	try:
+		values = frappe.db.get_value(doctype, name, ["is_return", "quickbooks_id", "quickbooks_entity"], as_dict=True) or {}
+		if not isinstance(values, dict):
+			values = {}
+	except Exception:
+		values = {}
+	entity = values.get("quickbooks_entity") or _ENTITY_BY_DOCTYPE.get((doctype, cint(values.get("is_return"))))
+	record_failure("Push", message, entity=entity, qbo_id=values.get("quickbooks_id"), reference_doctype=doctype,
+		reference_name=name, operation=operation, details={"error": message, "traceback": frappe.get_traceback()})
+
+
+# ------------------------------------------------------------- actions
+
+
+@frappe.whitelist()
+def retry_issue(name):
+	frappe.only_for(("System Manager", "Accounts Manager"))
+	return _retry(name)
+
+
+@frappe.whitelist()
+def mark_resolved(name):
+	frappe.only_for(("System Manager", "Accounts Manager"))
+	_close(name, "Resolved", _("Marked resolved by {0}.").format(frappe.session.user))
+	return {"message": _("Marked resolved"), "resolved": True}
+
+
+@frappe.whitelist()
+def ignore_issue(name):
+	frappe.only_for(("System Manager", "Accounts Manager"))
+	_close(name, "Ignored", _("Ignored by {0}.").format(frappe.session.user))
+	return {"message": _("Ignored"), "resolved": True}
+
+
+@frappe.whitelist()
+def retry_all_failed():
+	"""Dashboard button: retry every open issue now (up to RETRY_BATCH)."""
+	frappe.only_for(("System Manager", "Accounts Manager"))
+	names = frappe.get_all(DOCTYPE, filters={"resolution": "Open"}, pluck="name", order_by="last_seen asc", limit=RETRY_BATCH)
+	results = [_retry(n) for n in names]
+	return {"retried": len(names), "resolved": sum(1 for r in results if r.get("resolved"))}
+
+
+def retry_due():
+	"""Scheduler (every 5 minutes): retry open issues whose next retry time
+	has come, when "Retry Failed Syncs Automatically" is on."""
+	from quickbooks_connector.api import get_settings
+
+	settings = get_settings()
+	if not settings.is_connected or not cint(settings.get("auto_retry_failed") if settings.get("auto_retry_failed") is not None else 1):
+		return
+	names = frappe.get_all(DOCTYPE, filters={"resolution": "Open", "next_retry_at": ["<=", now_datetime()]},
+		pluck="name", order_by="next_retry_at asc", limit=RETRY_BATCH)
+	for name in names:
+		try:
+			_retry(name)
+		except Exception:
+			frappe.db.rollback()
+		frappe.db.commit()
+
+
+def _retry(name):
+	issue = frappe.get_doc(DOCTYPE, name)
+	if issue.resolution != "Open":
+		return {"message": _("Issue is already {0}").format(issue.resolution), "resolved": True}
+	if issue.direction == "Pull":
+		_retry_pull(issue)
+	else:
+		_retry_push(issue)
+	frappe.db.commit()
+	resolution = frappe.db.get_value(DOCTYPE, name, "resolution")
+	resolved = resolution != "Open"
+	return {"resolved": resolved,
+		"message": _("Synced: issue resolved") if resolved else _("Still failing: {0}").format(
+			frappe.db.get_value(DOCTYPE, name, "message"))}
+
+
+def _retry_pull(issue):
+	from quickbooks_connector import qb_pull
+	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.qb_constants import MINOR_VERSION
+
+	ctx = qb_pull.PullContext(QuickBooksAPI(), get_settings())
+	spec = qb_pull.SPECS.get(issue.qbo_entity)
+	if not spec:
+		frappe.throw(_("Retry is not available for QuickBooks {0}").format(issue.qbo_entity))
+	frappe.flags.in_quickbooks_pull = True
+	try:
+		if issue.operation in ("Delete", "Void"):
+			linked = qb_pull.linked_doc(spec, issue.qbo_id)
+			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
+			if linked and linked.docstatus == 1:
+				ctx.run_in_savepoint(spec.entity, record, lambda: ctx.cancel_linked(spec, linked.name, record,
+					"Deleted" if issue.operation == "Delete" else "Voided"), operation=issue.operation)
+			else:
+				resolve("Pull", entity=spec.entity, qbo_id=issue.qbo_id, note=_("Nothing left to cancel."))
+			return
+		record = ctx.api.make_request(f"{spec.entity.lower()}/{issue.qbo_id}",
+			params={"minorversion": MINOR_VERSION}).get(spec.entity)
+		ctx.process(spec.entity, record)
+	finally:
+		frappe.flags.in_quickbooks_pull = False
+
+
+def _retry_push(issue):
+	from quickbooks_connector import api, qb_invoice_hooks, qb_purchase_hooks
+
+	if not (issue.reference_doctype and issue.reference_name):
+		frappe.throw(_("The issue has no ERPNext document to push"))
+	doc = frappe.get_doc(issue.reference_doctype, issue.reference_name)
+	doctype = doc.doctype
+	if doc.docstatus == 2:
+		tracked_cancel(doc)
+	elif doc.docstatus != 1:
+		frappe.throw(_("{0} {1} is not submitted").format(doctype, doc.name))
+	elif doc.get("amended_from") and not doc.get("quickbooks_id"):
+		(qb_invoice_hooks.sync_amended_sales_invoice if doctype == "Sales Invoice"
+			else qb_purchase_hooks.sync_amended_purchase_invoice)(doc)
+	elif doctype == "Sales Invoice":
+		(api.manual_create_credit_memo if doc.is_return else api.push_sales_invoice_to_quickbooks)(doc.name)
+	elif doctype == "Purchase Invoice":
+		(api.manual_create_vendor_credit if doc.is_return else api.push_purchase_invoice_to_quickbooks)(doc.name)
+	else:
+		frappe.throw(_("Retry is not available for {0}").format(doctype))
+
+
+def tracked_cancel(doc):
+	"""Remove the cancelled document's QuickBooks record again."""
+	from quickbooks_connector.api import on_cancel_remove_from_qb
+
+	on_cancel_remove_from_qb(doc)
+
+
+# ------------------------------------------------------------- links
+
+
+@frappe.whitelist()
+def quickbooks_url(name):
+	from quickbooks_connector.api import get_settings
+
+	issue = frappe.get_doc(DOCTYPE, name)
+	base = "https://app.sandbox.qbo.intuit.com/app" if get_settings().environment == "Sandbox" else "https://app.qbo.intuit.com/app"
+	pages = {"Invoice": "invoice?txnId=", "CreditMemo": "creditmemo?txnId=", "Bill": "bill?txnId=",
+		"VendorCredit": "vendorcredit?txnId=", "Payment": "recvpayment?txnId=", "BillPayment": "billpayment?txnId=",
+		"Customer": "customerdetail?nameId=", "Vendor": "vendordetail?nameId="}
+	page = pages.get(issue.qbo_entity)
+	return f"{base}/{page}{issue.qbo_id}" if page and issue.qbo_id else f"{base}/homepage"

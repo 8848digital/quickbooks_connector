@@ -120,7 +120,7 @@ class TestVoidAndDelete(unittest.TestCase):
 	def _ctx(self):
 		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		ctx.cancel_linked = mock.MagicMock()
-		ctx.run_in_savepoint = lambda entity, inv, fn: fn()
+		ctx.run_in_savepoint = lambda entity, inv, fn, **kw: fn()
 		return ctx
 
 	def test_cdc_deleted_and_voided_cancel_linked_submitted(self):

@@ -149,7 +149,7 @@ def pull_deleted_and_voided(ctx, since):
 					if not linked or linked.docstatus != 1:
 						continue
 					ctx.run_in_savepoint(entity, record, lambda s=spec, r=record, n=linked.name, d=deleted:
-						ctx.cancel_linked(s, n, r, "Deleted" if d else "Voided"))
+						ctx.cancel_linked(s, n, r, "Deleted" if d else "Voided"), operation="Delete" if deleted else "Void")
 
 
 # ---------------------------------------------------------------- QuickBooks
@@ -206,6 +206,7 @@ class PullContext:
 		self.created, self.skipped, self.failed, self.updated = [], [], [], []
 		self._tax_rates = {}
 		self._qbo_accounts = {}
+		self._partial = set()
 
 	def summary(self):
 		return {
@@ -251,11 +252,14 @@ class PullContext:
 	def process(self, entity, record):
 		return self.run_in_savepoint(entity, record, lambda: self.apply(entity, record))
 
-	def run_in_savepoint(self, entity, record, fn):
+	def run_in_savepoint(self, entity, record, fn, operation=None):
+		from quickbooks_connector import qb_issues
 		from quickbooks_connector.api import log_action
 
 		savepoint = "qb_pull_record"
 		frappe.db.savepoint(savepoint)
+		qb_id = str(record.get("Id"))
+		self._partial.discard((entity, qb_id))
 		try:
 			outcome = fn()
 		except Exception as e:
@@ -263,16 +267,29 @@ class PullContext:
 			frappe.clear_messages()
 			reason = str(e)[:500]
 			self.note("failed", entity, record, reason)
+			traceback = frappe.get_traceback()
 			log_action(
 				f"QuickBooks {entity} Pull Failed",
-				{"qb_id": record.get("Id"), "doc_number": record.get("DocNumber"), "error": reason,
-				 "traceback": frappe.get_traceback()},
+				{"qb_id": record.get("Id"), "doc_number": record.get("DocNumber"), "error": reason, "traceback": traceback},
 				status="Failed", entity_type=entity, entity_id=record.get("Id"),
 			)
+			qb_issues.record_failure("Pull", reason, entity=entity, qbo_id=qb_id, doc_number=record.get("DocNumber"),
+				operation=operation or "Create / Update", details={"error": reason, "traceback": traceback})
 			frappe.db.commit()
 			return
+		if (entity, qb_id) not in self._partial:
+			qb_issues.resolve("Pull", entity=entity, qbo_id=qb_id)
 		frappe.db.commit()
 		return outcome
+
+	def partial(self, spec, record, doc_name, message, error_type):
+		"""The record synced, but someone should look at it (Partial issue)."""
+		from quickbooks_connector import qb_issues
+
+		self._partial.add((spec.entity, str(record.get("Id"))))
+		qb_issues.record_failure("Pull", message, entity=spec.entity, qbo_id=record.get("Id"),
+			doc_number=record.get("DocNumber"), reference_doctype=spec.doctype, reference_name=doc_name,
+			operation="Update", status="Partial", error_type=error_type)
 
 	def apply(self, entity, record):
 		spec = SPECS[entity]
@@ -331,6 +348,8 @@ class PullContext:
 				"so it was not amended automatically.").format(", ".join(changes)))
 			self.note("skipped", spec.entity, record,
 				f"edited in QuickBooks but has payments: needs manual amend ({', '.join(changes)})", name)
+			self.partial(spec, record, name, _("Edited in QuickBooks ({0}) but it has payments: amend it manually.").format(
+				", ".join(changes)), "Has Payments")
 			return
 		self.amend_from_qbo(spec, doc, record, changes)
 
@@ -348,7 +367,9 @@ class PullContext:
 		qb_entity_map.record(spec.doctype, new.name, spec.entity, record, "Pull")
 		new.add_comment("Comment", _("Amended from {0} because the {1} was edited in QuickBooks ({2}).").format(
 			doc.name, spec.label, ", ".join(changes)))
-		check_totals(new, record)
+		mismatch = check_totals(new, record)
+		if mismatch:
+			self.partial(spec, record, new.name, mismatch, "Total Mismatch")
 		log_action(f"QuickBooks {spec.entity} edited -> ERPNext {spec.doctype} amended",
 			{"qb_id": record.get("Id"), "cancelled": doc.name, "amended": new.name, "changes": changes},
 			status="Success", entity_type=spec.entity, entity_id=record.get("Id"))
@@ -380,7 +401,9 @@ class PullContext:
 		from quickbooks_connector.api import log_action
 
 		qb_entity_map.record(spec.doctype, doc.name, spec.entity, record, "Pull", origin="QuickBooks")
-		check_totals(doc, record)
+		mismatch = check_totals(doc, record)
+		if mismatch:
+			self.partial(spec, record, doc.name, mismatch, "Total Mismatch")
 		log_action(
 			f"QuickBooks {spec.entity} -> ERPNext {spec.doctype} Created",
 			{"qb_id": record.get("Id"), "doc_number": record.get("DocNumber"), "document": doc.name,
@@ -548,8 +571,13 @@ class PullContext:
 		if existing:
 			return existing
 		if qbo.get("Classification") and qbo.get("Classification") != "Expense":
+			# Not an expense account (e.g. Inventory Asset): use the ERPNext
+			# account with the same name, which a person has to create.
+			same_name = frappe.db.get_value("Account", {"company": self.company, "account_name": qbo_name, "is_group": 0})
+			if same_name:
+				return same_name
 			frappe.throw(_("Line uses QuickBooks account {0} ({1}), which is not an expense account; "
-				"create it in ERPNext with the same name first").format(qbo_name, qbo.get("AccountType")))
+				"create an account named {0} in ERPNext, then retry").format(qbo_name, qbo.get("AccountType")))
 		parent = self.settings.get("expense_parent_account") or frappe.db.get_value(
 			"Account", {"company": self.company, "is_group": 1, "account_name": "Indirect Expenses"})
 		if not parent:
@@ -715,15 +743,20 @@ def selling_price_list(currency):
 
 
 def check_totals(doc, record):
-	"""Tax rows and total must match QuickBooks (± 0.01), sign ignored."""
+	"""Tax rows and total must match QuickBooks (± 0.01), sign ignored.
+	Adds a Comment per difference and returns the messages (empty: match)."""
+	messages = []
 	qb_total_tax = _money((record.get("TxnTaxDetail") or {}).get("TotalTax"))
 	erp_total_tax = _money(doc.total_taxes_and_charges)
 	if abs(qb_total_tax - erp_total_tax) > 0.01:
-		doc.add_comment("Comment", _("Tax check: QuickBooks TotalTax is {0} but the tax rows add up to {1}.").format(
+		messages.append(_("Tax check: QuickBooks TotalTax is {0} but the tax rows add up to {1}.").format(
 			qb_total_tax, erp_total_tax))
 	if abs(_money(record.get("TotalAmt")) - _money(doc.grand_total)) > 0.01:
-		doc.add_comment("Comment", _("Total check: QuickBooks total is {0} but ERPNext grand total is {1}.").format(
+		messages.append(_("Total check: QuickBooks total is {0} but ERPNext grand total is {1}.").format(
 			record.get("TotalAmt"), doc.grand_total))
+	for message in messages:
+		doc.add_comment("Comment", message)
+	return " ".join(messages)
 
 
 check_tax_total = check_totals

@@ -11,7 +11,7 @@ from urllib.parse import urlencode, quote
 import secrets
 from datetime import timedelta
 from frappe.utils import cint, flt
-from quickbooks_connector import qb_address, qb_entity_map, qb_masters, qb_tax
+from quickbooks_connector import qb_address, qb_entity_map, qb_issues, qb_masters, qb_tax
 
 # ============ CONSTANTS ============
 DEFAULT_CUSTOMER_TYPE = "Company"
@@ -1171,6 +1171,7 @@ def sync_suppliers():
 
 
 @frappe.whitelist()
+@qb_issues.track_push("Sales Invoice")
 def push_sales_invoice_to_quickbooks(sales_invoice_name: str):
     """
     Manual push button: ERPNext Sales Invoice -> QuickBooks Invoice
@@ -1325,7 +1326,11 @@ def on_cancel_remove_from_qb(doc):
     except Exception as e:
         frappe.db.set_value(doc.doctype, doc.name, "quickbooks_sync_error", f"{entity} {doc.quickbooks_id}: {e}")
         frappe.log_error(f"QB {entity} Cancel Error", f"{doc.doctype} {doc.name}, QB ID {doc.quickbooks_id}: {e}")
+        qb_issues.record_failure("Push", f"Could not remove QuickBooks {entity} {doc.quickbooks_id}: {e}", entity=entity,
+            qbo_id=doc.quickbooks_id, reference_doctype=doc.doctype, reference_name=doc.name, operation="Cancel",
+            details={"error": str(e), "traceback": frappe.get_traceback()})
         return
+    qb_issues.resolve("Push", reference_doctype=doc.doctype, reference_name=doc.name)
     frappe.db.set_value(
         doc.doctype, doc.name,
         {"quickbooks_sync_status": "Voided" if operation == "void" else "Deleted", "quickbooks_sync_error": ""},
@@ -1406,6 +1411,7 @@ def run_two_way_master_sync(pull=1, push=1, user=None):
     return result
 
 
+@qb_issues.track_push("Sales Invoice")
 def create_qb_invoice_from_sales_invoice(si):
     """
     Core logic:
@@ -1595,6 +1601,7 @@ def create_qb_invoice_from_sales_invoice(si):
 # ============ PURCHASE INVOICE SYNC FUNCTIONS ============
 
 @frappe.whitelist()
+@qb_issues.track_push("Purchase Invoice")
 def push_purchase_invoice_to_quickbooks(purchase_invoice_name: str):
     """
     Manual push button: ERPNext Purchase Invoice -> QuickBooks Bill
@@ -1635,6 +1642,7 @@ def get_qb_expense_account_id(settings):
     )
 
 
+@qb_issues.track_push("Purchase Invoice")
 def create_qb_bill_from_purchase_invoice(pi):
     """
     Purchase Invoice -> QuickBooks Bill
@@ -3748,6 +3756,7 @@ def initialize():
 
 
 @frappe.whitelist()
+@qb_issues.track_push("Sales Invoice")
 def manual_create_credit_memo(sales_invoice_name):
     """Manually create Credit Memo in QB for a return Sales Invoice"""
     try:
@@ -3840,6 +3849,7 @@ def manual_create_credit_memo(sales_invoice_name):
 
 
 @frappe.whitelist()
+@qb_issues.track_push("Purchase Invoice")
 def manual_create_vendor_credit(purchase_invoice_name):
     """Manually create Vendor Credit in QB for a return Purchase Invoice"""
     try:
@@ -4042,6 +4052,7 @@ def manual_void_payment(payment_entry_name):
 
 
 @frappe.whitelist()
+@qb_issues.track_push("Sales Invoice")
 def manual_amend_invoice(sales_invoice_name):
     """Manually update QB Invoice for amended Sales Invoice"""
     try:
@@ -4148,6 +4159,7 @@ def manual_amend_invoice(sales_invoice_name):
 
 
 @frappe.whitelist()
+@qb_issues.track_push("Purchase Invoice")
 def manual_amend_bill(purchase_invoice_name):
     """Manually update QB Bill for amended Purchase Invoice"""
     try:
