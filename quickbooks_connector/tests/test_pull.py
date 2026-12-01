@@ -147,3 +147,66 @@ class TestVoidAndDelete(unittest.TestCase):
 		ctx.on_linked({"Id": "2", "TotalAmt": 0, "PrivateNote": "Voided"}, frappe._dict(name="SI-2", docstatus=2))
 		ctx.cancel_linked.assert_not_called()
 		self.assertEqual(ctx.skipped[0]["reason"], "already in ERPNext")
+
+
+class TestEditDetection(unittest.TestCase):
+	def _si(self, qty=2, amount=240, tax=19.8, total=259.8):
+		return SimpleNamespace(items=[SimpleNamespace(item_code="KIT", qty=qty, amount=amount)], total_taxes_and_charges=tax,
+			grand_total=total, currency="USD", posting_date="2026-12-01", customer="Bay", name="SI-1",
+			outstanding_amount=total)
+
+	def _qbo(self, qty=2, amount=240, tax=19.8, total=259.8, **extra):
+		inv = {"Line": [{"DetailType": "SalesItemLineDetail", "Amount": amount,
+			"SalesItemLineDetail": {"ItemRef": {"value": "42"}, "Qty": qty}},
+			{"DetailType": "SubTotalLineDetail", "Amount": amount}],
+			"TxnTaxDetail": {"TotalTax": tax}, "TotalAmt": total, "CurrencyRef": {"value": "USD"},
+			"TxnDate": "2026-12-01", "CustomerRef": {"value": "66"}, "SyncToken": "5"}
+		inv.update(extra)
+		return inv
+
+	def _changes(self, si, qbo):
+		ids = {("Item", "KIT"): "42", ("Customer", "Bay"): "66"}
+		with mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.side_effect = lambda dt, name, field: ids[(dt, name)]
+			return qb_pull.financial_changes(si, qbo)
+
+	def test_memo_only_is_not_financial(self):
+		self.assertEqual(self._changes(self._si(), self._qbo(CustomerMemo={"value": "x"}, PrivateNote="y")), [])
+
+	def test_qty_change(self):
+		self.assertEqual(self._changes(self._si(), self._qbo(qty=3, amount=360, tax=29.7, total=389.7)), ["lines", "tax", "total"])
+
+	def test_date_and_customer(self):
+		qbo = self._qbo(TxnDate="2026-12-02", CustomerRef={"value": "99"})
+		self.assertEqual(self._changes(self._si(), qbo), ["date", "customer"])
+
+	def _route(self, stored_token, changes, paid=False):
+		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		si = mock.MagicMock(name="si")
+		si.name = "SI-1"
+		ctx.amend_from_qbo = mock.MagicMock()
+		with mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "get_doc", return_value=si), \
+			mock.patch.object(qb_pull, "financial_changes", return_value=changes), \
+			mock.patch.object(qb_pull, "has_payments", return_value=paid):
+			frappe.db.get_value.return_value = stored_token
+			ctx.on_linked(self._qbo(), frappe._dict(name="SI-1", docstatus=1))
+		return ctx, si
+
+	def test_same_token_skipped(self):
+		ctx, si = self._route("5", ["lines"])
+		self.assertEqual(ctx.skipped[0]["reason"], "already in ERPNext")
+		ctx.amend_from_qbo.assert_not_called()
+
+	def test_non_financial_updates_token_only(self):
+		ctx, si = self._route("4", [])
+		ctx.amend_from_qbo.assert_not_called()
+		self.assertEqual(si.db_set.call_args[0][0]["quickbooks_sync_token"], "5")
+
+	def test_financial_without_payments_amends(self):
+		ctx, si = self._route("4", ["lines"])
+		ctx.amend_from_qbo.assert_called_once()
+
+	def test_financial_with_payments_comments(self):
+		ctx, si = self._route("4", ["lines"], paid=True)
+		ctx.amend_from_qbo.assert_not_called()
+		self.assertIn("needs manual amend", si.add_comment.call_args[0][1])

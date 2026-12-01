@@ -233,7 +233,48 @@ class PullContext:
 		"""Invoice already in ERPNext (pulled earlier or pushed by us)."""
 		if linked.docstatus == 1 and is_voided(qbo_invoice):
 			return self.cancel_linked(linked.name, qbo_invoice, "Voided")
-		self.note("skipped", qbo_invoice, "already in ERPNext", linked.name)
+		token = str(qbo_invoice.get("SyncToken"))
+		if linked.docstatus != 1 or frappe.db.get_value("Sales Invoice", linked.name, "quickbooks_sync_token") == token:
+			self.note("skipped", qbo_invoice, "already in ERPNext", linked.name)
+			return
+		return self.on_edit(linked.name, qbo_invoice, token)
+
+	def on_edit(self, si_name, qbo_invoice, token):
+		"""The QuickBooks invoice changed since our last push / pull."""
+		si = frappe.get_doc("Sales Invoice", si_name)
+		changes = financial_changes(si, qbo_invoice)
+		memo = (qbo_invoice.get("CustomerMemo") or {}).get("value") or qbo_invoice.get("PrivateNote")
+		if not changes:
+			values = {"quickbooks_sync_token": token, "quickbooks_last_sync": now_datetime()}
+			if memo and memo != si.remarks:
+				values["remarks"] = memo
+			si.db_set(values)
+			self.note("updated", qbo_invoice, "edited in QuickBooks (not financial): remarks/token updated", si_name)
+			return
+		if has_payments(si):
+			si.db_set("quickbooks_sync_token", token)
+			si.add_comment("Comment", _("Edited in QuickBooks, needs manual amend ({0}). The invoice has payments, "
+				"so it was not amended automatically.").format(", ".join(changes)))
+			self.note("skipped", qbo_invoice, f"edited in QuickBooks but has payments: needs manual amend ({', '.join(changes)})", si_name)
+			return
+		self.amend_from_qbo(si, qbo_invoice, changes)
+
+	def amend_from_qbo(self, si, qbo_invoice, changes):
+		from quickbooks_connector.api import log_action
+
+		si.flags.from_quickbooks = True
+		si.flags.ignore_permissions = True
+		si.cancel()
+		new = self.build_sales_invoice(qbo_invoice, amended_from=si.name)
+		new.insert(ignore_permissions=True)
+		new.submit()
+		new.add_comment("Comment", _("Amended from {0} because the invoice was edited in QuickBooks ({1}).").format(
+			si.name, ", ".join(changes)))
+		check_tax_total(new, qbo_invoice)
+		log_action("QuickBooks Invoice edited -> ERPNext Sales Invoice amended",
+			{"qb_id": qbo_invoice.get("Id"), "cancelled": si.name, "amended": new.name, "changes": changes},
+			status="Success", entity_type="Invoice", entity_id=qbo_invoice.get("Id"))
+		self.note("updated", qbo_invoice, f"edited in QuickBooks: amended ({', '.join(changes)})", new.name)
 
 	def cancel_linked(self, si_name, qbo_invoice, how):
 		"""QuickBooks voided / deleted the invoice: cancel the Sales Invoice
@@ -426,6 +467,44 @@ def linked_sales_invoice(qb_id):
 		if row:
 			return row
 	return None
+
+
+def _money(value):
+	return round(flt(value), 2)
+
+
+def financial_changes(si, qbo_invoice):
+	"""Names of the financial differences between a Sales Invoice and the
+	QuickBooks invoice; empty when only memo / notes / email changed."""
+	changes = []
+	qbo_lines = sorted(
+		(str(l["SalesItemLineDetail"]["ItemRef"]["value"]), _money(l["SalesItemLineDetail"].get("Qty") or 1),
+		 _money(l.get("Amount")))
+		for l in qbo_invoice.get("Line", []) if l.get("DetailType") == "SalesItemLineDetail"
+	)
+	item_ids = {r.item_code: frappe.db.get_value("Item", r.item_code, "quickbooks_id") for r in si.items}
+	erp_lines = sorted((str(item_ids[r.item_code]), _money(r.qty), _money(r.amount)) for r in si.items)
+	if qbo_lines != erp_lines:
+		changes.append("lines")
+	if abs(_money((qbo_invoice.get("TxnTaxDetail") or {}).get("TotalTax")) - _money(si.total_taxes_and_charges)) > 0.01:
+		changes.append("tax")
+	if abs(_money(qbo_invoice.get("TotalAmt")) - _money(si.grand_total)) > 0.01:
+		changes.append("total")
+	currency = (qbo_invoice.get("CurrencyRef") or {}).get("value")
+	if currency and currency != si.currency:
+		changes.append("currency")
+	if qbo_invoice.get("TxnDate") and getdate(qbo_invoice["TxnDate"]) != getdate(si.posting_date):
+		changes.append("date")
+	if str((qbo_invoice.get("CustomerRef") or {}).get("value")) != str(frappe.db.get_value("Customer", si.customer, "quickbooks_id")):
+		changes.append("customer")
+	return changes
+
+
+def has_payments(si):
+	if frappe.db.exists("Payment Entry Reference",
+		{"reference_doctype": "Sales Invoice", "reference_name": si.name, "docstatus": 1}):
+		return True
+	return abs(flt(si.outstanding_amount) - flt(si.grand_total)) > 0.01
 
 
 def selling_price_list(currency):

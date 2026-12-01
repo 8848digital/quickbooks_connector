@@ -96,6 +96,18 @@
   },
   {
     "doctype": "Custom Field",
+    "name": "Sales Invoice-quickbooks_sync_token",
+    "dt": "Sales Invoice",
+    "fieldname": "quickbooks_sync_token",
+    "fieldtype": "Data",
+    "label": "QuickBooks SyncToken",
+    "insert_after": "quickbooks_entity",
+    "read_only": 1,
+    "no_copy": 1,
+    "description": "SyncToken of the QuickBooks Invoice at the last push or pull; a different one means it was edited in QuickBooks"
+  },
+  {
+    "doctype": "Custom Field",
     "name": "Purchase Invoice-quickbooks_id",
     "dt": "Purchase Invoice",
     "fieldname": "quickbooks_id",
