@@ -1,6 +1,5 @@
 import frappe
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
 from quickbooks_connector.api import create_qb_bill_from_purchase_invoice, get_settings
 
 
@@ -46,45 +45,9 @@ def sync_amended_purchase_invoice(doc):
 
 
 def on_purchase_invoice_cancel(doc, method=None):
-    """Void Purchase Invoice Bill in QB — never blocks cancel"""
+    """Remove the Purchase Invoice's QuickBooks record when it is cancelled: the
+    right entity (quickbooks_entity) with the operation QuickBooks accepts
+    (api.QB_CANCEL_OPERATION). Never blocks the cancel."""
+    from quickbooks_connector.api import on_cancel_remove_from_qb
 
-    try:
-        settings = get_settings()
-        if not settings.is_connected:
-            return
-        if not doc.quickbooks_id:
-            return
-        
-        from quickbooks_connector.api import QuickBooksAPI
-        api = QuickBooksAPI()
-        
-        qb_response = api.make_request(
-            f"bill/{doc.quickbooks_id}",
-            params={"minorversion": MINOR_VERSION}
-        )
-        bill_data = qb_response.get("Bill", {})
-        sync_token = bill_data.get("SyncToken")
-        
-        if not sync_token:
-            frappe.log_error("QB Bill Void", f"No SyncToken for {doc.quickbooks_id}")
-            return
-            
-        api.make_request(
-            "bill",
-            method="POST",
-            data={
-                "Id": str(doc.quickbooks_id),
-                "SyncToken": str(sync_token),
-                "sparse": True
-            },
-            params={"minorversion": MINOR_VERSION, "operation": "void"}
-        )
-        
-        frappe.db.set_value("Purchase Invoice", doc.name, "quickbooks_sync_status", "Voided")
-        frappe.db.commit()
-        
-    except Exception as e:
-        frappe.log_error(
-            "QB Bill Void Error",
-            f"PI: {doc.name}, QB ID: {doc.quickbooks_id}, Error: {str(e)}"
-        )
+    on_cancel_remove_from_qb(doc)

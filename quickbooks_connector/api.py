@@ -1180,6 +1180,81 @@ def push_sales_invoice_to_quickbooks(sales_invoice_name: str):
         return {"success": False, "error": str(e)}
 
 
+
+# ============ CANCEL: VOID / DELETE IN QUICKBOOKS ============
+
+QB_ENTITY_ENDPOINT = {
+    "Invoice": "invoice",
+    "CreditMemo": "creditmemo",
+    "Bill": "bill",
+    "VendorCredit": "vendorcredit",
+}
+
+# What QuickBooks accepts when the ERPNext document is cancelled. Tested on
+# the US sandbox (docs/TWO_WAY_SYNC_PLAN.md §8): CreditMemo and VendorCredit
+# reject "void", so they are deleted.
+QB_CANCEL_OPERATION = {
+    "Invoice": "void",
+    "CreditMemo": "delete",
+    "Bill": "void",
+    "VendorCredit": "delete",
+}
+
+
+def qb_entity_of(doc):
+    """QuickBooks entity behind doc.quickbooks_id.
+
+    Documents synced before quickbooks_entity existed fall back to the
+    document type: a return is a CreditMemo / VendorCredit.
+    """
+    if doc.get("quickbooks_entity"):
+        return doc.quickbooks_entity
+    if doc.doctype == "Sales Invoice":
+        return "CreditMemo" if doc.get("is_return") else "Invoice"
+    return "VendorCredit" if doc.get("is_return") else "Bill"
+
+
+def remove_qb_transaction(api, entity, qb_id):
+    """Void or delete a QuickBooks transaction; returns the operation used."""
+    endpoint = QB_ENTITY_ENDPOINT[entity]
+    current = api.make_request(f"{endpoint}/{qb_id}", params={"minorversion": MINOR_VERSION}).get(entity) or {}
+    if current.get("SyncToken") is None:
+        frappe.throw(_("QuickBooks {0} {1} not found").format(entity, qb_id))
+
+    operation = QB_CANCEL_OPERATION[entity]
+    body = {"Id": str(qb_id), "SyncToken": str(current["SyncToken"])}
+    if operation == "void":
+        body["sparse"] = True
+    api.make_request(
+        endpoint, method="POST", data=body,
+        params={"minorversion": MINOR_VERSION, "operation": operation},
+    )
+    return operation
+
+
+def on_cancel_remove_from_qb(doc):
+    """Cancel hook for Sales and Purchase Invoices. Never blocks the cancel:
+    a failure is stored on the document and in the Error Log."""
+    settings = get_settings()
+    if not settings.is_connected or not doc.get("quickbooks_id"):
+        return
+    entity = qb_entity_of(doc)
+    try:
+        operation = remove_qb_transaction(QuickBooksAPI(), entity, doc.quickbooks_id)
+    except Exception as e:
+        frappe.db.set_value(doc.doctype, doc.name, "quickbooks_sync_error", f"{entity} {doc.quickbooks_id}: {e}")
+        frappe.log_error(f"QB {entity} Cancel Error", f"{doc.doctype} {doc.name}, QB ID {doc.quickbooks_id}: {e}")
+        return
+    frappe.db.set_value(
+        doc.doctype, doc.name,
+        {"quickbooks_sync_status": "Voided" if operation == "void" else "Deleted", "quickbooks_sync_error": ""},
+    )
+    log_action(
+        f"ERPNext {doc.doctype} Cancelled -> QuickBooks {entity} {operation}",
+        {"document": doc.name, "qb_id": doc.quickbooks_id, "entity": entity, "operation": operation},
+        status="Success", entity_type=entity, entity_id=doc.quickbooks_id,
+    )
+
 # ============ TWO-WAY MASTER DATA SYNC ============
 
 MASTER_DOCTYPES = ("Customer", "Supplier", "Item")
@@ -1410,6 +1485,7 @@ def create_qb_invoice_from_sales_invoice(si):
     tax_warning = _us_sales_tax_warning(qb_invoice, si, settings, "Invoice")
 
     si.db_set("quickbooks_id", qb_invoice_id)
+    si.db_set("quickbooks_entity", "Invoice")
     si.db_set("quickbooks_doc_number", doc_number)
     si.db_set("quickbooks_last_sync", now_datetime())
     si.db_set("quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
@@ -1622,6 +1698,7 @@ def _mark_purchase_invoice_sync_success(pi, qb_bill_id=None, doc_number=None):
         
         if qb_bill_id:
             update_fields["quickbooks_id"] = qb_bill_id
+            update_fields["quickbooks_entity"] = "Bill"
         if doc_number:
             update_fields["quickbooks_doc_number"] = doc_number
         
@@ -3653,6 +3730,7 @@ def manual_create_credit_memo(sales_invoice_name):
         tax_warning = _us_sales_tax_warning(credit_memo, si, settings, "CreditMemo")
 
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_id", credit_memo_id)
+        frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_entity", "CreditMemo")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_error", tax_warning or "")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -3740,6 +3818,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
             return {"success": False, "error": f"No ID in response: {data}"}
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", vendor_credit_id)
+        frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "VendorCredit")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_status", "Synced")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -3953,6 +4032,7 @@ def manual_amend_invoice(sales_invoice_name):
         tax_warning = _us_sales_tax_warning(updated_invoice, si, settings, "Invoice")
 
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_id", original_qb_id)
+        frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_entity", "Invoice")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_error", tax_warning or "")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -4048,6 +4128,7 @@ def manual_amend_bill(purchase_invoice_name):
             return {"success": False, "error": f"QB Error: {response.text}"}
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", original_qb_id)
+        frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "Bill")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_status", "Synced")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())

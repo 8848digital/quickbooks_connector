@@ -168,3 +168,107 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 
 		for doctype in ("Sales Invoice", "Purchase Invoice"):
 			self.assertNotIn("after_insert", hooks.doc_events[doctype])
+
+
+class FakeRemoveAPI:
+	"""Records QuickBooks calls made while removing a transaction."""
+
+	def __init__(self, fail_get=False):
+		self.calls = []
+		self.fail_get = fail_get
+
+	def make_request(self, endpoint, method="GET", data=None, params=None, **kwargs):
+		self.calls.append((method, endpoint, data, dict(params or {})))
+		if method == "GET":
+			if self.fail_get:
+				import frappe
+
+				frappe.throw("QuickBooks error 610: Object Not Found")
+			entity = endpoint.split("/")[0]
+			name = {"invoice": "Invoice", "creditmemo": "CreditMemo", "bill": "Bill", "vendorcredit": "VendorCredit"}[entity]
+			return {name: {"Id": endpoint.split("/")[1], "SyncToken": "3"}}
+		return {}
+
+
+class TestCancelRemovesRightEntity(unittest.TestCase):
+	"""P0-4: cancelling a credit note / debit note removes the CreditMemo /
+	VendorCredit (it used to GET invoice/<id> or bill/<id> and do nothing)."""
+
+	def _cancel(self, doc, fake=None):
+		from types import SimpleNamespace
+		from unittest import mock
+
+		import frappe
+
+		from quickbooks_connector import api
+
+		fake = fake or FakeRemoveAPI()
+		with mock.patch.object(api, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
+			mock.patch.object(api, "QuickBooksAPI", return_value=fake), \
+			mock.patch.object(api, "log_action"), \
+			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "log_error"):
+			api.on_cancel_remove_from_qb(doc)
+			set_value = frappe.db.set_value.call_args
+		return fake.calls, set_value
+
+	def _doc(self, doctype, is_return=0, entity=None):
+		import frappe
+
+		return frappe._dict(doctype=doctype, name="DOC-1", quickbooks_id="147", is_return=is_return, quickbooks_entity=entity)
+
+	def test_credit_note_deletes_credit_memo(self):
+		calls, set_value = self._cancel(self._doc("Sales Invoice", is_return=1, entity="CreditMemo"))
+		self.assertEqual(calls[0][:2], ("GET", "creditmemo/147"))
+		self.assertEqual(calls[1][:2], ("POST", "creditmemo"))
+		self.assertEqual(calls[1][3]["operation"], "delete")
+		self.assertEqual(calls[1][2], {"Id": "147", "SyncToken": "3"})
+		self.assertEqual(set_value[0][2]["quickbooks_sync_status"], "Deleted")
+
+	def test_debit_note_deletes_vendor_credit(self):
+		calls, _ = self._cancel(self._doc("Purchase Invoice", is_return=1, entity="VendorCredit"))
+		self.assertEqual([c[1] for c in calls], ["vendorcredit/147", "vendorcredit"])
+		self.assertEqual(calls[1][3]["operation"], "delete")
+
+	def test_invoice_is_voided(self):
+		calls, set_value = self._cancel(self._doc("Sales Invoice", entity="Invoice"))
+		self.assertEqual([c[1] for c in calls], ["invoice/147", "invoice"])
+		self.assertEqual(calls[1][3]["operation"], "void")
+		self.assertTrue(calls[1][2]["sparse"])
+		self.assertEqual(set_value[0][2]["quickbooks_sync_status"], "Voided")
+
+	def test_entity_falls_back_to_document_type(self):
+		from quickbooks_connector.api import qb_entity_of
+
+		self.assertEqual(qb_entity_of(self._doc("Sales Invoice", is_return=1)), "CreditMemo")
+		self.assertEqual(qb_entity_of(self._doc("Sales Invoice")), "Invoice")
+		self.assertEqual(qb_entity_of(self._doc("Purchase Invoice", is_return=1)), "VendorCredit")
+		self.assertEqual(qb_entity_of(self._doc("Purchase Invoice")), "Bill")
+
+	def test_failure_never_blocks_cancel(self):
+		calls, set_value = self._cancel(self._doc("Sales Invoice", is_return=1), FakeRemoveAPI(fail_get=True))
+		self.assertEqual(len(calls), 1)
+		self.assertEqual(set_value[0][2], "quickbooks_sync_error")
+		self.assertIn("610", set_value[0][3])
+
+	def test_not_synced_makes_no_call(self):
+		doc = self._doc("Sales Invoice")
+		doc.quickbooks_id = None
+		calls, _ = self._cancel(doc)
+		self.assertEqual(calls, [])
+
+	def test_push_records_entity(self):
+		from quickbooks_connector import api
+		from quickbooks_connector.tests.utils import Capture, make_pi, make_return, make_si
+
+		si = make_return(make_si())
+		cap = Capture()
+		cap.docs[("Sales Invoice", si.name)] = si
+		with cap:
+			api.manual_create_credit_memo(si.name)
+			self.assertEqual(cap.set_values("Sales Invoice", si.name).get("quickbooks_entity"), "CreditMemo")
+		pi = make_return(make_pi())
+		cap = Capture()
+		cap.docs[("Purchase Invoice", pi.name)] = pi
+		with cap:
+			api.manual_create_vendor_credit(pi.name)
+			self.assertEqual(cap.set_values("Purchase Invoice", pi.name).get("quickbooks_entity"), "VendorCredit")

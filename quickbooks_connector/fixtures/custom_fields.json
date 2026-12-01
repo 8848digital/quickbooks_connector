@@ -67,7 +67,7 @@
     "fieldname": "quickbooks_sync_status",
     "fieldtype": "Select",
     "label": "QuickBooks Sync Status",
-    "options": "\nPending\nSynced\nSynced with Warning\nError\nVoided",
+    "options": "\nPending\nSynced\nSynced with Warning\nError\nVoided\nDeleted",
     "read_only": 1,
     "no_copy": 1
   },
@@ -80,6 +80,19 @@
     "label": "QuickBooks Sync Error",
     "read_only": 1,
     "no_copy": 1
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Sales Invoice-quickbooks_entity",
+    "dt": "Sales Invoice",
+    "fieldname": "quickbooks_entity",
+    "fieldtype": "Select",
+    "label": "QuickBooks Entity",
+    "options": "\nInvoice\nCreditMemo",
+    "insert_after": "quickbooks_id",
+    "read_only": 1,
+    "no_copy": 1,
+    "description": "QuickBooks record type that QuickBooks ID belongs to"
   },
   {
     "doctype": "Custom Field",
@@ -118,7 +131,7 @@
     "fieldname": "quickbooks_sync_status",
     "fieldtype": "Select",
     "label": "QuickBooks Sync Status",
-    "options": "\nPending\nSynced\nError\nVoided",
+    "options": "\nPending\nSynced\nError\nVoided\nDeleted",
     "read_only": 1,
     "no_copy": 1
   },
@@ -131,6 +144,19 @@
     "label": "QuickBooks Sync Error",
     "read_only": 1,
     "no_copy": 1
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Purchase Invoice-quickbooks_entity",
+    "dt": "Purchase Invoice",
+    "fieldname": "quickbooks_entity",
+    "fieldtype": "Select",
+    "label": "QuickBooks Entity",
+    "options": "\nBill\nVendorCredit",
+    "insert_after": "quickbooks_id",
+    "read_only": 1,
+    "no_copy": 1,
+    "description": "QuickBooks record type that QuickBooks ID belongs to"
   },
   {
     "doctype": "Custom Field",

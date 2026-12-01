@@ -1,6 +1,5 @@
 import frappe
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
 from quickbooks_connector.api import create_qb_invoice_from_sales_invoice, get_settings
 
 
@@ -47,35 +46,9 @@ def sync_amended_sales_invoice(doc):
 
 
 def on_sales_invoice_cancel(doc, method=None):
-    """Void Sales Invoice in QB when cancelled in ERPNext"""
-    try:
-        settings = get_settings()
-        if not settings.is_connected:
-            return
-        if not doc.quickbooks_id:
-            return
-        from quickbooks_connector.api import QuickBooksAPI, log_action
-        api = QuickBooksAPI()
-        qb_response = api.make_request(
-            f"invoice/{doc.quickbooks_id}",
-            params={"minorversion": MINOR_VERSION}
-        )
-        invoice_data = qb_response.get("Invoice", {})
-        sync_token = invoice_data.get("SyncToken")
-        if not sync_token:
-            return
-        api.make_request(
-            "invoice",
-            method="POST",
-            data={"Id": str(doc.quickbooks_id), "SyncToken": str(sync_token), "sparse": True},
-            params={"minorversion": MINOR_VERSION, "operation": "void"}
-        )
-        frappe.db.set_value("Sales Invoice", doc.name, "quickbooks_sync_status", "Voided")
-        frappe.db.set_value("Sales Invoice", doc.name, "quickbooks_sync_error", "")
-        log_action(
-            "ERPNext Invoice Cancelled -> QuickBooks Voided",
-            {"sales_invoice": doc.name, "qb_invoice_id": doc.quickbooks_id},
-            entity_type="Invoice", entity_id=doc.quickbooks_id
-        )
-    except Exception as e:
-        frappe.log_error("QB Invoice Void Error", f"{doc.name}: {str(e)}")
+    """Remove the Sales Invoice's QuickBooks record when it is cancelled: the
+    right entity (quickbooks_entity) with the operation QuickBooks accepts
+    (api.QB_CANCEL_OPERATION). Never blocks the cancel."""
+    from quickbooks_connector.api import on_cancel_remove_from_qb
+
+    on_cancel_remove_from_qb(doc)
