@@ -4,6 +4,9 @@ from quickbooks_connector.api import get_settings
 
 def on_payment_entry_cancel(doc, method=None):
     """Void Payment in QB when Payment Entry is cancelled"""
+    from quickbooks_connector.qb_doc_hooks import pull_in_progress
+    if pull_in_progress(doc):
+        return
     try:
         settings = get_settings()
         if not settings.is_connected:

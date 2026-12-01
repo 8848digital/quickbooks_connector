@@ -3,6 +3,15 @@
 import frappe
 
 
+def pull_in_progress(doc=None):
+	"""True while the QuickBooks pull writes to ERPNext. Push hooks must do
+	nothing then, or pulled documents would be sent straight back."""
+	if frappe.flags.get("in_quickbooks_pull"):
+		return True
+	flags = getattr(doc, "flags", None) or {}
+	return bool(flags.get("from_quickbooks"))
+
+
 def quickbooks_fields(doc):
 	return [df.fieldname for df in doc.meta.fields if (df.fieldname or "").startswith("quickbooks_")]
 
