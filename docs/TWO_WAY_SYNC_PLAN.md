@@ -638,7 +638,20 @@ Sandbox "US 6941", 1 Dec 2026, minorversion 75:
 | `Preferences.CurrencyPrefs` | `MultiCurrencyEnabled: false`, HomeCurrency USD |
 | `Preferences.TaxPrefs` | `UsingSalesTax: true`, `PartnerTaxEnabled: true` (AST), TaxGroupCode 5 |
 
-Phase 0 results are recorded below as each fix lands.
+**How each transaction can be removed** (P0-4, P0-6). Each record was created through the API, then removal was tried:
+
+| Entity | `operation=void` | `operation=delete` | Used on ERPNext cancel |
+|---|---|---|---|
+| Invoice | ✅ (stays, total 0) | not tested | **void** (unchanged) |
+| Bill | ❌ **HTTP 200** with `Fault` 10000 "System Failure Error: java.lang.UnsupportedOperationException" | ✅ `status: Deleted`; a later GET returns 400 / 610 "Object Not Found" | **delete** |
+| VendorCredit | ❌ HTTP 200 with `Fault` 10000 (same as Bill) | ✅ | **delete** |
+| CreditMemo | ❌ HTTP 400, code 500 "Operation void is not supported" | ✅ | **delete** |
+
+What follows from these results:
+- **Before P0-6, every Purchase Invoice cancel silently failed.** QBO answered 200 with a Fault, so ERPNext marked the bill "Voided" while it stayed active in QBO. `make_request()` now treats a `Fault` inside an HTTP 200 as an error.
+- **Bills cancelled before this fix are still active in QBO** and need a manual check.
+- **Amending a cancelled Purchase Invoice now creates a new Bill,** because the original was deleted (GET → 610). For bills cancelled before this fix, which still exist, the original Bill is updated as before.
+- **Amending a cancelled credit or debit note creates a new CreditMemo / VendorCredit.**
 
 ---
 

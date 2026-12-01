@@ -419,7 +419,13 @@ class QuickBooksAPI:
                 return self.make_request(endpoint, method, data, params, retry_count + 1)
 
             response.raise_for_status()
-            return response.json()
+            data = response.json()
+            # QuickBooks reports some failures inside an HTTP 200, e.g. "void"
+            # on a Bill returns {"Fault": {... "code": "10000"}} with status 200.
+            if isinstance(data, dict) and data.get("Fault"):
+                frappe.log_error("QuickBooks Fault in HTTP 200", f"{url}\n{response.text}")
+                frappe.throw(_(qb_fault_message(response.text) or response.text))
+            return data
 
         except requests.exceptions.HTTPError as e:
             # A requests Response is falsy for 4xx/5xx, so `if e.response`
@@ -430,6 +436,8 @@ class QuickBooksAPI:
         except requests.exceptions.RequestException as e:
             frappe.log_error("QuickBooks Network Error", str(e))
             frappe.throw(_("Network error while calling QuickBooks"))
+        except frappe.ValidationError:
+            raise
         except Exception as e:
             frappe.log_error("QuickBooks API Error", str(e))
             frappe.throw(_("Unexpected QuickBooks API error"))
@@ -1191,12 +1199,12 @@ QB_ENTITY_ENDPOINT = {
 }
 
 # What QuickBooks accepts when the ERPNext document is cancelled. Tested on
-# the US sandbox (docs/TWO_WAY_SYNC_PLAN.md §8): CreditMemo and VendorCredit
-# reject "void", so they are deleted.
+# the US sandbox (docs/TWO_WAY_SYNC_PLAN.md §8): Bill, VendorCredit and
+# CreditMemo reject "void", so they are deleted. Invoices are voided.
 QB_CANCEL_OPERATION = {
     "Invoice": "void",
     "CreditMemo": "delete",
-    "Bill": "void",
+    "Bill": "delete",
     "VendorCredit": "delete",
 }
 
@@ -1212,6 +1220,16 @@ def qb_entity_of(doc):
     if doc.doctype == "Sales Invoice":
         return "CreditMemo" if doc.get("is_return") else "Invoice"
     return "VendorCredit" if doc.get("is_return") else "Bill"
+
+
+def _qb_object_not_found(response):
+    """True when a raw QuickBooks response is error 610 (Object Not Found),
+    which is what a deleted transaction returns."""
+    try:
+        errors = (response.json().get("Fault") or {}).get("Error") or []
+    except ValueError:
+        return False
+    return any(str(err.get("code")) == "610" for err in errors)
 
 
 def remove_qb_transaction(api, entity, qb_id):
@@ -3835,12 +3853,16 @@ def manual_create_vendor_credit(purchase_invoice_name):
 
 @frappe.whitelist()
 def manual_void_bill(purchase_invoice_name):
-    """Manually void a Bill in QB"""
+    """Manually remove a Bill (or VendorCredit) in QB. QuickBooks can't void
+    bills, so this deletes it (see QB_CANCEL_OPERATION)."""
     try:
         pi = frappe.get_doc("Purchase Invoice", purchase_invoice_name)
         from quickbooks_connector.qb_purchase_hooks import on_purchase_invoice_cancel
         on_purchase_invoice_cancel(pi)
-        return {"success": True, "message": "Bill voided successfully"}
+        error = frappe.db.get_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error")
+        if error:
+            return {"success": False, "error": error}
+        return {"success": True, "message": "Bill removed from QuickBooks"}
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -4081,8 +4103,18 @@ def manual_amend_bill(purchase_invoice_name):
         bill_data = r.json().get("Bill", {})
         sync_token = bill_data.get("SyncToken")
 
+        if not sync_token and _qb_object_not_found(r):
+            # Cancelling a Purchase Invoice deletes its Bill (QuickBooks can't
+            # void bills), so the amendment is pushed as a new Bill.
+            result = create_qb_bill_from_purchase_invoice(pi)
+            return {
+                "success": True,
+                "message": f"QB Bill {original_qb_id} was deleted on cancel; created QB Bill {result.get('qb_bill_id')}",
+                "qb_bill_id": result.get("qb_bill_id"),
+            }
+
         if not sync_token:
-            return {"success": False, "error": f"No SyncToken for QB Bill: {original_qb_id}. Bill may be voided."}
+            return {"success": False, "error": f"No SyncToken for QB Bill: {original_qb_id}: {qb_fault_message(r.text) or r.text}"}
 
         qb_masters.ensure_purchase_masters(pi)
         qb_vendor_id = frappe.db.get_value("Supplier", pi.supplier, "quickbooks_id")

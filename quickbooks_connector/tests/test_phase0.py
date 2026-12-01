@@ -304,3 +304,106 @@ class TestCategoryItemsSkipped(unittest.TestCase):
 			frappe.db.get_value.return_value = None
 			api.create_or_update_item({"Id": "31", "Name": "Pruning", "Type": "Service"})
 		self.assertTrue(get_doc.called)
+
+
+def _response(status, body):
+	import json as _json
+
+	import requests
+
+	r = requests.Response()
+	r.status_code = status
+	r._content = _json.dumps(body).encode()
+	return r
+
+
+class TestBillRemovalAndFaultIn200(unittest.TestCase):
+	"""P0-6: QuickBooks rejects "void" on a Bill with a Fault inside an HTTP
+	200, so cancelled bills were marked Voided but stayed active."""
+
+	BILL_VOID_FAULT = {"Fault": {"Error": [{
+		"Message": "An application error has occurred while processing your request",
+		"Detail": "System Failure Error: java.lang.UnsupportedOperationException",
+		"code": "10000"}], "type": "SystemFault"}}
+
+	def _client(self):
+		from quickbooks_connector import api
+		from quickbooks_connector.tests.utils import make_settings
+
+		client = api.QuickBooksAPI.__new__(api.QuickBooksAPI)
+		client.settings = make_settings(environment="Sandbox", api_endpoint_sandbox=None)
+		client.max_retries, client.timeout = 0, 1
+		return client
+
+	def test_fault_in_http_200_raises(self):
+		from unittest import mock
+
+		import frappe
+
+		from quickbooks_connector import api
+
+		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+			mock.patch.object(api.requests, "request", return_value=_response(200, self.BILL_VOID_FAULT)), \
+			mock.patch.object(frappe, "log_error"):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				self._client().make_request("bill", method="POST", data={}, params={"operation": "void"})
+		self.assertTrue(str(ctx.exception).startswith("QuickBooks error 10000"))
+
+	def test_normal_200_still_returned(self):
+		from unittest import mock
+
+		from quickbooks_connector import api
+
+		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+			mock.patch.object(api.requests, "request", return_value=_response(200, {"Bill": {"Id": "1"}})):
+			self.assertEqual(self._client().make_request("bill/1"), {"Bill": {"Id": "1"}})
+
+	def test_bill_cancel_deletes(self):
+		calls, set_value = TestCancelRemovesRightEntity()._cancel(
+			TestCancelRemovesRightEntity()._doc("Purchase Invoice", entity="Bill")
+		)
+		self.assertEqual([c[1] for c in calls], ["bill/147", "bill"])
+		self.assertEqual(calls[1][3]["operation"], "delete")
+		self.assertNotIn("sparse", calls[1][2])
+		self.assertEqual(set_value[0][2]["quickbooks_sync_status"], "Deleted")
+
+	def test_amend_of_deleted_bill_creates_new_bill(self):
+		from unittest import mock
+
+		import frappe
+
+		from quickbooks_connector import api
+		from quickbooks_connector.tests.utils import make_pi
+
+		pi = make_pi(name="PINV-1-1", amended_from="PINV-1")
+		not_found = _response(400, {"Fault": {"Error": [{"Message": "Object Not Found", "code": "610"}]}})
+		with mock.patch.object(api, "get_settings"), mock.patch.object(api, "get_valid_access_token"), \
+			mock.patch.object(api, "QuickBooksAPI"), \
+			mock.patch.object(api.requests, "get", return_value=not_found), \
+			mock.patch.object(api, "create_qb_bill_from_purchase_invoice", return_value={"qb_bill_id": "180"}) as create, \
+			mock.patch.object(frappe, "get_doc", return_value=pi), mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.return_value = "148"
+			result = api.manual_amend_bill(pi.name)
+		create.assert_called_once_with(pi)
+		self.assertTrue(result["success"])
+		self.assertEqual(result["qb_bill_id"], "180")
+
+	def test_amend_with_other_error_does_not_create(self):
+		from unittest import mock
+
+		import frappe
+
+		from quickbooks_connector import api
+		from quickbooks_connector.tests.utils import make_pi
+
+		pi = make_pi(name="PINV-1-1", amended_from="PINV-1")
+		auth = _response(401, {"Fault": {"Error": [{"Message": "AuthenticationFailed", "code": "3200"}]}})
+		with mock.patch.object(api, "get_settings"), mock.patch.object(api, "get_valid_access_token"), \
+			mock.patch.object(api, "QuickBooksAPI"), mock.patch.object(api.requests, "get", return_value=auth), \
+			mock.patch.object(api, "create_qb_bill_from_purchase_invoice") as create, \
+			mock.patch.object(frappe, "get_doc", return_value=pi), mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.return_value = "148"
+			result = api.manual_amend_bill(pi.name)
+		create.assert_not_called()
+		self.assertFalse(result["success"])
+		self.assertIn("3200", result["error"])
