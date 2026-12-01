@@ -2966,6 +2966,10 @@ def create_or_update_item(qb_item):
         item_name = qb_item.get('Name')
         if not item_id or not item_name:
             return "skipped"
+        # Categories only group products in QuickBooks; they can't be sold
+        # or bought and must not become ERPNext Items.
+        if qb_item.get('Type') == "Category":
+            return "skipped"
         
         settings = get_settings()
 

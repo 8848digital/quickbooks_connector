@@ -272,3 +272,35 @@ class TestCancelRemovesRightEntity(unittest.TestCase):
 		with cap:
 			api.manual_create_vendor_credit(pi.name)
 			self.assertEqual(cap.set_values("Purchase Invoice", pi.name).get("quickbooks_entity"), "VendorCredit")
+
+
+class TestCategoryItemsSkipped(unittest.TestCase):
+	"""P0-5: QuickBooks Category items are not imported as ERPNext Items."""
+
+	def test_category_skipped_without_db_writes(self):
+		from unittest import mock
+
+		import frappe
+
+		from quickbooks_connector import api
+
+		with mock.patch.object(api, "get_settings") as settings, \
+			mock.patch.object(frappe, "get_doc") as get_doc, mock.patch.object(frappe, "db", mock.MagicMock()):
+			result = api.create_or_update_item({"Id": "30", "Name": "Garden Supplies", "Type": "Category"})
+		self.assertEqual(result, "skipped")
+		get_doc.assert_not_called()
+		settings.assert_not_called()
+
+	def test_service_item_still_processed(self):
+		from unittest import mock
+
+		import frappe
+
+		from quickbooks_connector import api
+
+		with mock.patch.object(api, "get_settings"), mock.patch.object(frappe, "get_doc") as get_doc, \
+			mock.patch.object(frappe, "db", mock.MagicMock()), \
+			mock.patch("quickbooks_connector.qb_masters.find_unlinked", return_value=None):
+			frappe.db.get_value.return_value = None
+			api.create_or_update_item({"Id": "31", "Name": "Pruning", "Type": "Service"})
+		self.assertTrue(get_doc.called)
