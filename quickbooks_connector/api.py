@@ -434,8 +434,14 @@ class QuickBooksAPI:
             frappe.log_error("QuickBooks HTTP Error", f"{url}\n{details}")
             frappe.throw(_(qb_fault_message(details) or details or str(e)))
         except requests.exceptions.RequestException as e:
-            frappe.log_error("QuickBooks Network Error", str(e))
-            frappe.throw(_("Network error while calling QuickBooks"))
+            # A slow or dropped QuickBooks reply (seen on the sandbox: 60 s
+            # read timeout) is retried twice before giving up.
+            if isinstance(e, (requests.exceptions.Timeout, requests.exceptions.ConnectionError)) and retry_count < 2:
+                import time
+                time.sleep(2 * (retry_count + 1))
+                return self.make_request(endpoint, method, data, params, retry_count + 1)
+            frappe.log_error("QuickBooks Network Error", f"{endpoint}: {e}")
+            frappe.throw(_("Network error while calling QuickBooks: {0}").format(str(e)[:200]))
         except frappe.ValidationError:
             raise
         except Exception as e:
@@ -3424,7 +3430,9 @@ def log_action(action, details, status="Info", settings_name=None, entity_type=N
         log_entry = {
             "doctype": "Quickbooks Sync Log",
             "action": action,
-            "details": json.dumps(details, indent=2, default=str),
+            # the doctype's field for details is "long_text"; "details" was
+            # never stored
+            "long_text": json.dumps(details, indent=2, default=str),
             "timestamp": now_datetime(),
             "status": status,
             "quickbook_settings": settings_name,
