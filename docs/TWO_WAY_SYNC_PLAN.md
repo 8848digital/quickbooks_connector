@@ -1,6 +1,6 @@
 # Two-way sync plan: ERPNext ↔ QuickBooks Online (US)
 
-Status: **approved direction; decisions recorded in §7.** Phase 0 is in progress on branch `feature/two-way-transaction-sync`. Phase 1 starts after review.
+Status: **Phase 0 done** on branch `feature/two-way-transaction-sync` (decisions in §7, results in §8). Phase 1 starts on approval; slice 1d waits for multi-currency to be enabled in the sandbox.
 Scope: `8848digital/quickbooks_connector`, Frappe/ERPNext v15, QuickBooks Online US sandbox (Automated Sales Tax on).
 
 **Summary of the decisions** (details in §7):
@@ -134,7 +134,7 @@ Legend: ✅ done · ⚠️ partial or buggy · ❌ not implemented.
 - **Multi-currency:**
   - **Decided for Phase 1** (§7 D7), but the sandbox currently has `CurrencyPrefs.MultiCurrencyEnabled = false` (checked 1 Dec 2026).
   - Multi-currency can only be switched on in the QBO UI (Settings → Advanced → Currency), and **can't be switched off once enabled**.
-  - It must be enabled in the sandbox before slice 1d (§7 Q-MC).
+  - **The owner will enable it in sandbox "US 6941" (same realm). Slice 1d starts only after that is confirmed** (§7 D13).
 - **minorversion:** the code sends 65, and Intuit has served 75 for anything lower since 1 Aug 2025 [S4][S5]. Phase 0 moves to one constant, `75`.
 
 ---
@@ -499,21 +499,29 @@ Effort is in developer-days for one developer who knows the codebase, including 
 ### Phase 0: bug fixes (**2.5–3 d**)
 P0-1 minorversion 75 constant · P0-2 `log_action` without commit · P0-3 amend sync on submit · P0-4 `quickbooks_entity` so credit/debit note cancel removes the right QBO record · P0-5 skip Category items · P0-6 Bill/VendorCredit/CreditMemo removal by `delete` (§8), plus HTTP 200 Fault detection. Then push regression E1–E6.
 
-### Phase 1: two-way transactions, polling-based (**36–43 d**)
+### Phase 1: two-way transactions, polling-based (**37–40 d**)
 
-| Slice | Scope | Effort |
-|---|---|---|
-| 1a | Entity Map DocType + backfill from `quickbooks_id` fields + keep in step on push | 2 d |
-| 1b | Account Type Map child table; Account pull with auto-create (fixes the type-only mapping); Account push on demand | 3 d |
-| 1c | Sync Queue + worker (ordering, backoff, rate limit); **Sync Issue** (dedupe, auto-resolve, actions); dashboard v1 | 5 d |
-| 1d | CDC poller + Query fallback + initial import + Sync now; Customer/Supplier (+ Address, Contact, party account per currency) and Item pull through the queue; Customer/Vendor `CurrencyRef` on push | 4–5 d |
-| 1e | TaxAgency/TaxRate/TaxCode → accounts + tax templates; Currency pull; Term pull and push | 3 d |
-| 1f | Sales Invoice create pull: multi-currency, per-jurisdiction tax, duplicate guard, totals check; `CurrencyRef`/`ExchangeRate` on pushed transactions | 5 d |
-| 1g | Loop prevention guard on every outbound path + the zero-API-call test | 1.5 d |
-| 1h | Void/delete pull, including invoices with payments (→ advances) | 2 d |
-| 1i | Financial hash; non-financial `db_set`; cancel + amend + submit with payments in one transaction | 4–5 d |
-| 1j | Payment/BillPayment pull: advances, later application by reconciliation, $0 credit links, exchange gain/loss | 4 d |
-| 1k | Purchase Invoice / Bill pull (same machinery as 1f–1i) | 3–4 d |
+| Slice | Scope | Effort | Milestone |
+|---|---|---|---|
+| 1a | Entity Map DocType + backfill from `quickbooks_id` fields + keep in step on push | 2 d | M1 |
+| 1b | Account Type Map child table; Account pull with auto-create (fixes the type-only mapping); Account push on demand | 3 d | M1 |
+| 1c | Sync Queue + worker (ordering, backoff, rate limit); **Sync Issue** (dedupe, auto-resolve, actions); dashboard v1 | 5 d | M1 |
+| 1d | CDC poller + Query fallback + initial import + Sync now; Customer/Supplier (+ Address, Contact, party account per currency) and Item pull through the queue; Customer/Vendor `CurrencyRef` on push | 4–5 d | M1 · **needs multi-currency on** |
+| 1e | TaxAgency/TaxRate/TaxCode → accounts + tax templates; Currency pull; Term pull and push | 3 d | M1 |
+| 1f | Sales Invoice create pull: multi-currency, per-jurisdiction tax, duplicate guard, totals check; `CurrencyRef`/`ExchangeRate` on pushed transactions | 5 d | M1 |
+| 1g | Loop prevention guard on every outbound path + the zero-API-call test | 1.5 d | M1 |
+| 1h | Void/delete pull, including invoices with payments (→ advances) | 2 d | M1 |
+| 1i | Financial hash; non-financial `db_set`; cancel + amend + submit with payments in one transaction | 4–5 d | M1 |
+| 1j | Payment/BillPayment pull: advances, later application by reconciliation, $0 credit links, exchange gain/loss | 4 d | M2 |
+| 1k | Purchase Invoice / Bill pull (same machinery as 1f–1i) | 3–4 d | M3 |
+
+**Milestones:**
+
+| Milestone | Slices | Effort | What can be demoed |
+|---|---|---|---|
+| **M1: Sales Invoice two-way** | 1a–1i | **29.5–32 d** | An invoice created in QBO (new customer, item, CA city tax, EUR) appears in ERPNext submitted. A memo-only edit updates it in place, a qty edit cancel-amends it, a void cancels it. ERPNext pushes keep working with no echo, and failures show on the Sync Issue dashboard. Payments are left out of the demo. |
+| M2: Payments | + 1j | 4 d | QBO payments (partial, unapplied, other currency) arrive as Payment Entries; amend with linked payments |
+| M3: Purchase side | + 1k | 3–4 d | Bills from QBO arrive as Purchase Invoices |
 
 ### Phase 2: webhooks and remaining documents (**10–12 d**)
 Webhook endpoint (both formats, HMAC, queue-only) · CreditMemo and VendorCredit pull · push of ERPNext Supplier/Item edits and disabled status · refresh-token alert · `requestid` idempotency · dashboard v2.
@@ -613,12 +621,14 @@ Setup:
 | D8 | **Webhooks postponed.** Phase 1 = CDC poller (15 min) + Query fallback + manual Sync now. The webhook design is kept for Phase 2; only its settings fields are added now. All config stays on the first `Quickbooks Setting` record. |
 | D9 | **Unapplied QBO Payments/BillPayments** → unallocated advance Payment Entries, applied when QBO later links them to an invoice. |
 | D10 | **Sync Issue** DocType as specified in §4.2: one open issue per record, auto-resolve on success, dashboard of open issues only. |
+| D11 | **Amendments of already-synced documents sync even when auto-sync is off** (cancel already voids or deletes regardless of the setting). Amendments of never-synced documents follow the auto-sync setting. |
+| D12 | **Delete on cancel** is accepted for CreditMemo, VendorCredit and Bill, the only removal QBO allows (§8). Before deleting, a Comment on the ERPNext document and a Sync Log entry record the QBO id, DocNumber, amount, currency and date. |
+| D13 | **Multi-currency:** the owner enables it in sandbox "US 6941" (same realm). Wait for that confirmation before slice 1d. |
 
 ### Still open
 
 | # | Question | Default if not answered |
 |---|---|---|
-| Q-MC | **The sandbox has multi-currency OFF.** It can be turned on only in the QBO UI, and it is **irreversible**. Enable it in sandbox "US 6941", or create a new sandbox company? | enable in US 6941 before slice 1d |
 | Q4 | `sync_start_date` for the first import | start of the current fiscal year |
 | Q6 | One ERPNext company ↔ one QBO company? | yes (first settings record) |
 | Q7 | Estimates, SalesReceipts, RefundReceipts, Deposits or JournalEntries before Phase 4? | no |
@@ -664,10 +674,29 @@ What follows from these results:
 | E4 | debit note ACC-PINV-2026-00019, cancel | VendorCredit 186 | ✅ deleted; status Deleted |
 | E5 | cancel ACC-PINV-2026-00018 | Bill 185 | ✅ deleted (GET → 610) |
 | E5 | amend → 00018-1 (server-side copy, old ID copied) | new Bill 187 | ✅ copied ID cleared; 100.00 = ERPNext |
-| E5 | amend ACC-PINV-2026-00020 → -1 (UI-style copy) | Bill 188 deleted → new Bill 189 | ✅ 60.00 = ERPNext |
+| E5 | amend ACC-PINV-2026-00020 → -1 (Duplicate-style copy, no_copy respected) | Bill 188 deleted → new Bill 189 | ✅ 60.00 = ERPNext |
 | E6 | rename customer, set CA address | Customer 64 | ✅ name and BillAddr (CA) updated |
 
-Not part of E1–E6, and still to check by hand: **bills cancelled before P0-6 are still active in QBO.**
+**Correction: Amend copies `no_copy` fields.**
+- Frappe's Amend copies `no_copy` fields: `create_new.js` `copy_doc` skips them only when not amending. So UI amendments carried the original's QuickBooks fields too, not only server-side copies.
+- Since `4f3cfaf`, `before_insert` clears every `quickbooks_*` field on amendments of Sales Invoice, Purchase Invoice and Payment Entry. Pull amendments, which set `flags.from_quickbooks`, keep theirs.
+- A patch sets `no_copy = 1` on every QuickBooks custom field, which protects Duplicate.
+
+**Deleting a CreditMemo that is applied to an invoice** (invoice $50, CreditMemo $20, applied with a $0 "link" Payment):
+- QBO **does not block** the delete. It returns `status: Deleted` and **un-applies the credit**: the invoice balance goes from $30 back to $50, and its `LinkedTxn` is emptied.
+- The $0 link Payment stays behind as an empty shell (no lines, total 0).
+- In ERPNext, cancelling the credit note also restores the original invoice's outstanding amount, so both sides match, **provided QBO applied the credit to the same invoice**. Credits QBO auto-applied to another invoice (seen on 00009-1) are handled in slice 1j.
+
+**Re-run after the delete record and amend fixes** (1 Dec 2026): E1–E6 all ✅.
+- Invoice 193 voided, then updated by amend (324.75 = ERPNext).
+- CreditMemo 195, VendorCredit 197 and Bill 196 deleted, each with its Comment (id, DocNumber, amount, date).
+- Amended bills went to new Bills 198 and 200.
+- Gap found: vendor credits are pushed without a DocNumber, so their comment shows "-" (Phase 2).
+
+**Check for cancelled documents still active in QBO** (read-only):
+- Command: `bench --site <site> execute quickbooks_connector.patches.check_cancelled_bills.run`.
+- On development.localhost: 6 checked, 0 still active.
+- Run it on client sites; any listed record was cancelled before Phase 0 and needs a manual delete in QBO.
 
 ---
 
