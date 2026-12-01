@@ -1,4 +1,6 @@
 import frappe
+
+from quickbooks_connector.qb_constants import MINOR_VERSION
 from quickbooks_connector.api import create_qb_bill_from_purchase_invoice, get_settings
 
 
@@ -33,7 +35,7 @@ def on_purchase_invoice_cancel(doc, method=None):
         
         qb_response = api.make_request(
             f"bill/{doc.quickbooks_id}",
-            params={"minorversion": 65}
+            params={"minorversion": MINOR_VERSION}
         )
         bill_data = qb_response.get("Bill", {})
         sync_token = bill_data.get("SyncToken")
@@ -50,7 +52,7 @@ def on_purchase_invoice_cancel(doc, method=None):
                 "SyncToken": str(sync_token),
                 "sparse": True
             },
-            params={"minorversion": 65, "operation": "void"}
+            params={"minorversion": MINOR_VERSION, "operation": "void"}
         )
         
         frappe.db.set_value("Purchase Invoice", doc.name, "quickbooks_sync_status", "Voided")

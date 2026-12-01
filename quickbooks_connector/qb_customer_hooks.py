@@ -1,5 +1,7 @@
 import frappe
 
+from quickbooks_connector.qb_constants import MINOR_VERSION
+
 
 def on_customer_update(doc, method=None):
     """Auto sync customer address/contact to QuickBooks on update"""
@@ -40,7 +42,7 @@ def sync_customer_to_qb(doc, qb_customer_id):
 
     qb_customer = api.make_request(
         f"customer/{qb_customer_id}",
-        params={"minorversion": 65}
+        params={"minorversion": MINOR_VERSION}
     )
 
     customer_data = qb_customer.get("Customer", {})
@@ -115,7 +117,7 @@ def sync_customer_to_qb(doc, qb_customer_id):
         "customer",
         method="POST",
         data=payload,
-        params={"minorversion": 65}
+        params={"minorversion": MINOR_VERSION}
     )
 
     frappe.logger().info(f"Customer {doc.name} synced to QB successfully")

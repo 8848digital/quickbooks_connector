@@ -1,4 +1,6 @@
 import frappe
+
+from quickbooks_connector.qb_constants import MINOR_VERSION
 import requests
 import json
 import base64
@@ -461,7 +463,7 @@ class QuickBooksAPI:
         
         return self.make_request(
             f"companyinfo/{realm_id}",
-            params={"minorversion": 65}
+            params={"minorversion": MINOR_VERSION}
         )
 
     def get_customers(self, start_position=1, max_results=1000):
@@ -589,7 +591,7 @@ def fetch_us_uses_ast(api):
     logged but never fails the connection test.
     """
     try:
-        prefs = api.make_request("preferences", params={"minorversion": 65})
+        prefs = api.make_request("preferences", params={"minorversion": MINOR_VERSION})
         tax_prefs = (prefs or {}).get("Preferences", {}).get("TaxPrefs", {})
         return 1 if tax_prefs.get("PartnerTaxEnabled") else 0
     except Exception as e:
@@ -607,7 +609,7 @@ def get_us_tax_codes():
     api = QuickBooksAPI()
     response = api.make_request(
         f"query?query={quote('SELECT * FROM TaxCode MAXRESULTS 1000')}",
-        params={"minorversion": 65}
+        params={"minorversion": MINOR_VERSION}
     )
     codes = (response or {}).get("QueryResponse", {}).get("TaxCode", [])
     return [
@@ -1354,7 +1356,7 @@ def create_qb_invoice_from_sales_invoice(si):
         try:
             terms_response = api.make_request(
                 "query?query=SELECT * FROM Term",
-                params={"minorversion": 65}
+                params={"minorversion": MINOR_VERSION}
             )
             terms_list = terms_response.get('QueryResponse', {}).get('Term', [])
             template_name = si.payment_terms_template.lower().strip()
@@ -1385,7 +1387,7 @@ def create_qb_invoice_from_sales_invoice(si):
     qb_tax.apply_sales_tax(payload, si, settings)
 
     # Create invoice in QB
-    qb_response = api.make_request("invoice", method="POST", data=payload, params={"minorversion": 65})
+    qb_response = api.make_request("invoice", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
     qb_invoice = qb_response.get("Invoice") or qb_response
     qb_invoice_id = None
@@ -1401,7 +1403,7 @@ def create_qb_invoice_from_sales_invoice(si):
     qb_invoice = _complete_us_ast_override(
         payload, qb_invoice, si, settings,
         lambda update: api.make_request(
-            "invoice", method="POST", data=update, params={"minorversion": 65}
+            "invoice", method="POST", data=update, params={"minorversion": MINOR_VERSION}
         ).get("Invoice")
     )
     tax_warning = _us_sales_tax_warning(qb_invoice, si, settings, "Invoice")
@@ -1545,7 +1547,7 @@ def create_qb_bill_from_purchase_invoice(pi):
 
     try:
         # Create the bill
-        qb_response = api.make_request("bill", method="POST", data=payload, params={"minorversion": 65})
+        qb_response = api.make_request("bill", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
         qb_bill = qb_response.get("Bill") or qb_response
         qb_bill_id = qb_bill.get("Id") if isinstance(qb_bill, dict) else None
@@ -3578,7 +3580,7 @@ def manual_create_credit_memo(sales_invoice_name):
 
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
-        url = f"{base_url}/company/{settings.realm_id_company_id}/creditmemo?minorversion=65"
+        url = f"{base_url}/company/{settings.realm_id_company_id}/creditmemo?minorversion={MINOR_VERSION}"
         headers = {
             'Authorization': f'Bearer {access_token}',
             'Accept': 'application/json',
@@ -3675,7 +3677,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
 
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
-        url = f"{base_url}/company/{settings.realm_id_company_id}/vendorcredit?minorversion=65"
+        url = f"{base_url}/company/{settings.realm_id_company_id}/vendorcredit?minorversion={MINOR_VERSION}"
         headers = {
             'Authorization': f'Bearer {access_token}',
             'Accept': 'application/json',
@@ -3741,7 +3743,7 @@ def manual_void_payment(payment_entry_name):
         if qb_payment_id:
             # Fetch SyncToken
             r = requests.get(
-                f"{base_url}/payment/{qb_payment_id}?minorversion=65",
+                f"{base_url}/payment/{qb_payment_id}?minorversion={MINOR_VERSION}",
                 headers=headers
             )
             payment_data = r.json().get("Payment", {})
@@ -3758,14 +3760,14 @@ def manual_void_payment(payment_entry_name):
             }
 
             response = requests.post(
-                f"{base_url}/payment?minorversion=65&operation=void",
+                f"{base_url}/payment?minorversion={MINOR_VERSION}&operation=void",
                 headers=headers,
                 json={"Id": str(qb_payment_id), "SyncToken": str(sync_token), "sparse": True}
             )
 
             if response.status_code != 200:
                 response = requests.post(
-                    f"{base_url}/payment?minorversion=65",
+                    f"{base_url}/payment?minorversion={MINOR_VERSION}",
                     headers=headers,
                     json={
                         "Id": str(qb_payment_id),
@@ -3784,7 +3786,7 @@ def manual_void_payment(payment_entry_name):
 
         elif qb_bill_payment_id:
             r = requests.get(
-                f"{base_url}/billpayment/{qb_bill_payment_id}?minorversion=65",
+                f"{base_url}/billpayment/{qb_bill_payment_id}?minorversion={MINOR_VERSION}",
                 headers=headers
             )
             bill_payment_data = r.json().get("BillPayment", {})
@@ -3794,7 +3796,7 @@ def manual_void_payment(payment_entry_name):
                 return {"success": False, "error": f"No SyncToken for Bill Payment ID: {qb_bill_payment_id}"}
 
             response = requests.post(
-                f"{base_url}/billpayment?minorversion=65&operation=void",
+                f"{base_url}/billpayment?minorversion={MINOR_VERSION}&operation=void",
                 headers=headers,
                 json={"Id": str(qb_bill_payment_id), "SyncToken": str(sync_token), "sparse": True}
             )
@@ -3838,7 +3840,7 @@ def manual_amend_invoice(sales_invoice_name):
         # Fetch SyncToken
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
-        url_get = f"{base_url}/company/{settings.realm_id_company_id}/invoice/{original_qb_id}?minorversion=65"
+        url_get = f"{base_url}/company/{settings.realm_id_company_id}/invoice/{original_qb_id}?minorversion={MINOR_VERSION}"
         headers = {
             'Authorization': f'Bearer {access_token}',
             'Accept': 'application/json',
@@ -3889,7 +3891,7 @@ def manual_amend_invoice(sales_invoice_name):
             payload, si, settings, qb_tax_code=qb_tax.returned_tax_code(invoice_data)
         )
 
-        url_update = f"{base_url}/company/{settings.realm_id_company_id}/invoice?minorversion=65"
+        url_update = f"{base_url}/company/{settings.realm_id_company_id}/invoice?minorversion={MINOR_VERSION}"
         response = requests.post(url_update, headers=headers, json=payload)
 
         if response.status_code != 200:
@@ -3941,7 +3943,7 @@ def manual_amend_bill(purchase_invoice_name):
         # Fetch SyncToken
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
-        url_get = f"{base_url}/company/{settings.realm_id_company_id}/bill/{original_qb_id}?minorversion=65"
+        url_get = f"{base_url}/company/{settings.realm_id_company_id}/bill/{original_qb_id}?minorversion={MINOR_VERSION}"
         headers = {
             'Authorization': f'Bearer {access_token}',
             'Accept': 'application/json',
@@ -3995,7 +3997,7 @@ def manual_amend_bill(purchase_invoice_name):
         if getattr(pi, "due_date", None):
             payload["DueDate"] = str(pi.due_date)
 
-        url_update = f"{base_url}/company/{settings.realm_id_company_id}/bill?minorversion=65"
+        url_update = f"{base_url}/company/{settings.realm_id_company_id}/bill?minorversion={MINOR_VERSION}"
         response = requests.post(url_update, headers=headers, json=payload)
 
         if response.status_code != 200:
