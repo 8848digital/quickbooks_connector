@@ -545,3 +545,80 @@ class TestCheckCancelledBills(unittest.TestCase):
 		self.assertEqual(get.call_count, 2)
 		db.set_value.assert_not_called()
 		db.commit.assert_not_called()
+
+
+class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
+	"""Duplicate respects no_copy. Amend copies no_copy fields in Frappe
+	(create_new.js), so before_insert clears them on amendments."""
+
+	VALUES = {
+		"Sales Invoice": {"quickbooks_id": "177", "quickbooks_entity": "Invoice", "quickbooks_doc_number": "SINV-1",
+			"quickbooks_sync_status": "Synced", "quickbooks_sync_error": "x", "quickbooks_last_sync": "2026-12-01 10:00:00"},
+		"Purchase Invoice": {"quickbooks_id": "180", "quickbooks_entity": "Bill", "quickbooks_doc_number": "PINV-1",
+			"quickbooks_sync_status": "Deleted", "quickbooks_sync_error": "x", "quickbooks_last_sync": "2026-12-01 10:00:00"},
+		"Payment Entry": {"quickbooks_payment_id": "150", "quickbooks_bill_payment_id": "152",
+			"quickbooks_sync_status": "Synced", "quickbooks_sync_timestamp": "2026-12-01 10:00:00"},
+	}
+
+	def _synced(self, doctype):
+		import frappe
+
+		doc = frappe.new_doc(doctype)
+		doc.update(self.VALUES[doctype])
+		doc.docstatus = 2
+		doc.name = f"TEST-{doctype}"
+		return doc
+
+	def test_every_quickbooks_field_is_no_copy(self):
+		import frappe
+
+		from quickbooks_connector.qb_doc_hooks import quickbooks_fields
+
+		for doctype, values in self.VALUES.items():
+			meta = frappe.get_meta(doctype)
+			fields = quickbooks_fields(frappe.new_doc(doctype))
+			self.assertEqual(set(fields), set(values), doctype)
+			for f in fields:
+				self.assertEqual(meta.get_field(f).no_copy, 1, f"{doctype}.{f}")
+
+	def test_duplicate(self):
+		import frappe
+
+		for doctype in self.VALUES:
+			copy = frappe.copy_doc(self._synced(doctype), ignore_no_copy=False)
+			for f in self.VALUES[doctype]:
+				self.assertFalse(copy.get(f), f"{doctype}.{f}")
+
+	def test_amend(self):
+		import frappe
+
+		for doctype in self.VALUES:
+			original = self._synced(doctype)
+			# what the Amend button does: copy everything, set amended_from
+			amended = frappe.copy_doc(original, ignore_no_copy=True)
+			amended.amended_from = original.name
+			self.assertEqual(amended.get(next(iter(self.VALUES[doctype]))), next(iter(self.VALUES[doctype].values())))
+			amended.run_method("before_insert")
+			for f in self.VALUES[doctype]:
+				self.assertFalse(amended.get(f), f"{doctype}.{f}")
+
+	def test_pull_amendment_keeps_fields(self):
+		import frappe
+
+		from quickbooks_connector.qb_doc_hooks import clear_quickbooks_fields_on_amend
+
+		amended = frappe.copy_doc(self._synced("Sales Invoice"))
+		amended.amended_from = "TEST-Sales Invoice"
+		amended.flags.from_quickbooks = True
+		clear_quickbooks_fields_on_amend(amended)
+		self.assertEqual(amended.quickbooks_id, "177")
+
+	def test_new_document_untouched(self):
+		import frappe
+
+		from quickbooks_connector.qb_doc_hooks import clear_quickbooks_fields_on_amend
+
+		doc = frappe.new_doc("Sales Invoice")
+		doc.quickbooks_id = "999"  # e.g. set on purpose by a pull
+		clear_quickbooks_fields_on_amend(doc)
+		self.assertEqual(doc.quickbooks_id, "999")
