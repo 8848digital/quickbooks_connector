@@ -1,0 +1,155 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-01 18:39:25.868696",
+ "modified": "2026-12-01 18:39:25.868696",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Quickbooks Connector",
+ "name": "QuickBooks Entity Map",
+ "description": "Which ERPNext document is linked to which QuickBooks record.",
+ "field_order": [
+  "reference_doctype",
+  "reference_name",
+  "origin",
+  "status",
+  "column_break_1",
+  "qbo_entity",
+  "qbo_id",
+  "qbo_doc_number",
+  "realm_id",
+  "section_sync",
+  "last_direction",
+  "last_synced_at",
+  "column_break_2",
+  "sync_token",
+  "qbo_last_updated"
+ ],
+ "fields": [
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
+   "label": "ERPNext DocType",
+   "options": "DocType",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "label": "ERPNext Document",
+   "options": "reference_doctype",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "origin",
+   "fieldtype": "Select",
+   "label": "Created In",
+   "options": "\nERPNext\nQuickBooks",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Linked\nCancelled\nDeleted in QuickBooks",
+   "default": "Linked",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "qbo_entity",
+   "fieldtype": "Select",
+   "label": "QuickBooks Entity",
+   "options": "Customer\nVendor\nItem\nAccount\nInvoice\nCreditMemo\nBill\nVendorCredit\nPayment\nBillPayment",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "qbo_id",
+   "fieldtype": "Data",
+   "label": "QuickBooks ID",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "qbo_doc_number",
+   "fieldtype": "Data",
+   "label": "QuickBooks Number"
+  },
+  {
+   "fieldname": "realm_id",
+   "fieldtype": "Data",
+   "label": "QuickBooks Company (Realm)"
+  },
+  {
+   "fieldname": "section_sync",
+   "fieldtype": "Section Break",
+   "label": "Last Sync"
+  },
+  {
+   "fieldname": "last_direction",
+   "fieldtype": "Select",
+   "label": "Last Direction",
+   "options": "\nPush\nPull"
+  },
+  {
+   "fieldname": "last_synced_at",
+   "fieldtype": "Datetime",
+   "label": "Last Synced At"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sync_token",
+   "fieldtype": "Data",
+   "label": "QuickBooks SyncToken"
+  },
+  {
+   "fieldname": "qbo_last_updated",
+   "fieldtype": "Data",
+   "label": "QuickBooks Last Updated"
+  }
+ ],
+ "links": [],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "export": 1,
+   "report": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "reference_name",
+ "track_changes": 0
+}

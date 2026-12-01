@@ -11,7 +11,7 @@ from urllib.parse import urlencode, quote
 import secrets
 from datetime import timedelta
 from frappe.utils import cint, flt
-from quickbooks_connector import qb_address, qb_masters, qb_tax
+from quickbooks_connector import qb_address, qb_entity_map, qb_masters, qb_tax
 
 # ============ CONSTANTS ============
 DEFAULT_CUSTOMER_TYPE = "Company"
@@ -937,6 +937,7 @@ def create_or_update_customer(qb_customer):
             customer.flags.from_quickbooks = True
             customer.save(ignore_permissions=True)
             _update_party_address(qb_customer.get('BillAddr', {}), "Customer", existing[0])
+            qb_entity_map.record("Customer", existing[0], "Customer", qb_customer, "Pull")
             return "updated"
         else:
             customer = frappe.get_doc({
@@ -946,6 +947,7 @@ def create_or_update_customer(qb_customer):
             customer.flags.from_quickbooks = True
             customer.insert(ignore_permissions=True)
             _update_party_address(qb_customer.get('BillAddr', {}), "Customer", customer.name)
+            qb_entity_map.record("Customer", customer.name, "Customer", qb_customer, "Pull")
             return "created"
 
     except Exception as e:
@@ -999,6 +1001,7 @@ def create_or_update_supplier(qb_vendor):
             sup.update(supplier_data)
             sup.save(ignore_permissions=True)
             _update_party_address(qb_vendor.get('BillAddr', {}), "Supplier", existing)
+            qb_entity_map.record("Supplier", existing, "Vendor", qb_vendor, "Pull")
             return "updated"
 
         sup = frappe.get_doc({
@@ -1007,6 +1010,7 @@ def create_or_update_supplier(qb_vendor):
         })
         sup.insert(ignore_permissions=True)
         _update_party_address(qb_vendor.get('BillAddr', {}), "Supplier", sup.name)
+        qb_entity_map.record("Supplier", sup.name, "Vendor", qb_vendor, "Pull")
         return "created"
 
     except Exception as e:
@@ -1195,9 +1199,12 @@ def push_sales_invoice_to_quickbooks(sales_invoice_name: str):
 
 
 
-def _store_sync_token(doctype, name, qbo_entity):
-    """Remember the SyncToken QuickBooks returned for our own push, so the
-    pull doesn't take our change for an edit made in QuickBooks."""
+def _store_sync_token(doctype, name, qbo_entity, entity=None):
+    """After a successful push: remember the SyncToken QuickBooks returned,
+    so the pull doesn't take our change for an edit made in QuickBooks, and
+    record the link in the QuickBooks Entity Map."""
+    if entity and isinstance(qbo_entity, dict):
+        qb_entity_map.record(doctype, name, entity, qbo_entity, "Push")
     token = qbo_entity.get("SyncToken") if isinstance(qbo_entity, dict) else None
     if token is None:
         return
@@ -1323,6 +1330,7 @@ def on_cancel_remove_from_qb(doc):
         doc.doctype, doc.name,
         {"quickbooks_sync_status": "Voided" if operation == "void" else "Deleted", "quickbooks_sync_error": ""},
     )
+    qb_entity_map.set_status(entity, doc.quickbooks_id, "Cancelled" if operation == "void" else "Deleted in QuickBooks")
     log_action(
         f"ERPNext {doc.doctype} Cancelled -> QuickBooks {entity} {operation}",
         {"document": doc.name, "qb_id": doc.quickbooks_id, "entity": entity, "operation": operation},
@@ -1560,7 +1568,7 @@ def create_qb_invoice_from_sales_invoice(si):
 
     si.db_set("quickbooks_id", qb_invoice_id)
     si.db_set("quickbooks_entity", "Invoice")
-    _store_sync_token("Sales Invoice", si.name, qb_invoice)
+    _store_sync_token("Sales Invoice", si.name, qb_invoice, "Invoice")
     si.db_set("quickbooks_doc_number", doc_number)
     si.db_set("quickbooks_last_sync", now_datetime())
     si.db_set("quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
@@ -1711,7 +1719,7 @@ def create_qb_bill_from_purchase_invoice(pi):
 
         
         _mark_purchase_invoice_sync_success(pi, qb_bill_id, pi.name)
-        _store_sync_token("Purchase Invoice", pi.name, qb_bill)
+        _store_sync_token("Purchase Invoice", pi.name, qb_bill, "Bill")
 
         log_action(
             "ERPNext Purchase Invoice -> QuickBooks Bill Created",
@@ -2530,6 +2538,7 @@ def create_or_update_bill_payment_entry(qb_bill_payment):
             })
         
         pe.insert(ignore_permissions=True)
+        qb_entity_map.record("Payment Entry", pe.name, "BillPayment", qb_bill_payment, "Pull")
         
         # -----------------------------
         # AUTO-SUBMIT
@@ -3094,6 +3103,7 @@ def create_or_update_item(qb_item):
             item = frappe.get_doc("Item", existing[0])
             item.update({"quickbooks_id": item_id, "disabled": item_data["disabled"]})
             item.save(ignore_permissions=True)
+            qb_entity_map.record("Item", item.name, "Item", qb_item, "Pull")
             return "updated"
         else:
             item = frappe.get_doc({
@@ -3101,6 +3111,7 @@ def create_or_update_item(qb_item):
                 **item_data
             })
             item.insert(ignore_permissions=True)
+            qb_entity_map.record("Item", item.name, "Item", qb_item, "Pull")
             return "created"
 
     except Exception as e:
@@ -3297,6 +3308,7 @@ def create_or_update_payment_entry(qb_payment):
 
         pe.insert(ignore_permissions=True)
         pe.submit()
+        qb_entity_map.record("Payment Entry", pe.name, "Payment", qb_payment, "Pull")
 
         return "created"
 
@@ -3813,7 +3825,7 @@ def manual_create_credit_memo(sales_invoice_name):
 
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_id", credit_memo_id)
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_entity", "CreditMemo")
-        _store_sync_token("Sales Invoice", sales_invoice_name, credit_memo)
+        _store_sync_token("Sales Invoice", sales_invoice_name, credit_memo, "CreditMemo")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_error", tax_warning or "")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -3902,7 +3914,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", vendor_credit_id)
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "VendorCredit")
-        _store_sync_token("Purchase Invoice", purchase_invoice_name, data.get("VendorCredit"))
+        _store_sync_token("Purchase Invoice", purchase_invoice_name, data.get("VendorCredit"), "VendorCredit")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_status", "Synced")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -4121,7 +4133,7 @@ def manual_amend_invoice(sales_invoice_name):
 
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_id", original_qb_id)
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_entity", "Invoice")
-        _store_sync_token("Sales Invoice", sales_invoice_name, updated_invoice)
+        _store_sync_token("Sales Invoice", sales_invoice_name, updated_invoice, "Invoice")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_error", tax_warning or "")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -4228,7 +4240,7 @@ def manual_amend_bill(purchase_invoice_name):
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", original_qb_id)
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "Bill")
-        _store_sync_token("Purchase Invoice", purchase_invoice_name, response.json().get("Bill"))
+        _store_sync_token("Purchase Invoice", purchase_invoice_name, response.json().get("Bill"), "Bill")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_status", "Synced")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())

@@ -206,7 +206,7 @@ class TestCancelRemovesRightEntity(unittest.TestCase):
 		fake = fake or FakeRemoveAPI()
 		with mock.patch.object(api, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
 			mock.patch.object(api, "QuickBooksAPI", return_value=fake), \
-			mock.patch.object(api, "log_action") as log, \
+			mock.patch.object(api, "log_action") as log, mock.patch.object(api.qb_entity_map, "set_status"), \
 			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "log_error"):
 			api.on_cancel_remove_from_qb(doc)
 			set_value = frappe.db.set_value.call_args

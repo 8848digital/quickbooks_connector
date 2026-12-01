@@ -320,6 +320,9 @@ class PullContext:
 			if memo and memo != doc.get("remarks"):
 				values["remarks"] = memo
 			doc.db_set(values)
+			from quickbooks_connector import qb_entity_map
+
+			qb_entity_map.record(spec.doctype, name, spec.entity, record, "Pull")
 			self.note("updated", spec.entity, record, "edited in QuickBooks (not financial): remarks/token updated", name)
 			return
 		if has_payments(doc):
@@ -340,6 +343,9 @@ class PullContext:
 		new = self.build(spec, record, amended_from=doc.name)
 		new.insert(ignore_permissions=True)
 		new.submit()
+		from quickbooks_connector import qb_entity_map
+
+		qb_entity_map.record(spec.doctype, new.name, spec.entity, record, "Pull")
 		new.add_comment("Comment", _("Amended from {0} because the {1} was edited in QuickBooks ({2}).").format(
 			doc.name, spec.label, ", ".join(changes)))
 		check_totals(new, record)
@@ -358,6 +364,10 @@ class PullContext:
 		doc.flags.ignore_permissions = True
 		doc.cancel()
 		doc.db_set({"quickbooks_sync_status": how, "quickbooks_last_sync": now_datetime()})
+		from quickbooks_connector import qb_entity_map
+
+		qb_entity_map.record(spec.doctype, name, spec.entity, record, "Pull",
+			status="Deleted in QuickBooks" if how == "Deleted" else "Cancelled")
 		doc.add_comment("Comment", _("Cancelled because the {0} was {1} in QuickBooks (Id {2}).").format(
 			spec.label, how.lower(), record.get("Id")))
 		log_action(f"QuickBooks {spec.entity} {how} -> ERPNext {spec.doctype} Cancelled",
@@ -366,8 +376,10 @@ class PullContext:
 		self.note("updated", spec.entity, record, f"{how.lower()} in QuickBooks: cancelled", name)
 
 	def after_create(self, spec, doc, record):
+		from quickbooks_connector import qb_entity_map
 		from quickbooks_connector.api import log_action
 
+		qb_entity_map.record(spec.doctype, doc.name, spec.entity, record, "Pull", origin="QuickBooks")
 		check_totals(doc, record)
 		log_action(
 			f"QuickBooks {spec.entity} -> ERPNext {spec.doctype} Created",
