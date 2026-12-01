@@ -80,3 +80,34 @@ class TestHelpers(unittest.TestCase):
 		self.assertEqual(ctx.summary()["failed"], 1)
 		self.assertIn("Closed accounting period", ctx.failed[0]["reason"])
 		self.assertEqual(log.call_args.kwargs["status"], "Failed")
+
+
+class TestScheduledPull(unittest.TestCase):
+	def _run(self, enabled, invoice_error=None):
+		settings = SimpleNamespace(is_connected=1, get=lambda k: enabled if k == "enable_auto_pull" else None)
+		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+			mock.patch.object(qb_pull, "run_pull", side_effect=invoice_error) as pull, \
+			mock.patch("quickbooks_connector.api.sync_payments") as payments, \
+			mock.patch("quickbooks_connector.api.log_action") as log, mock.patch.object(frappe, "db", mock.MagicMock()):
+			qb_pull.scheduled_pull()
+		return pull, payments, log
+
+	def test_off_does_nothing(self):
+		pull, payments, _ = self._run(0)
+		pull.assert_not_called()
+		payments.assert_not_called()
+
+	def test_on_runs_invoices_then_payments(self):
+		pull, payments, _ = self._run(1)
+		pull.assert_called_once()
+		payments.assert_called_once()
+
+	def test_invoice_failure_still_pulls_payments(self):
+		pull, payments, log = self._run(1, invoice_error=Exception("QuickBooks down"))
+		payments.assert_called_once()
+		self.assertIn("invoices failed", log.call_args[0][0])
+
+	def test_registered_every_5_minutes(self):
+		from quickbooks_connector import hooks
+
+		self.assertIn("quickbooks_connector.qb_pull.scheduled_pull", hooks.scheduler_events["cron"]["*/5 * * * *"])

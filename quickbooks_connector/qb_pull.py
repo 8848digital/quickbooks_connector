@@ -61,6 +61,24 @@ def run_pull():
 	return summary
 
 
+def scheduled_pull():
+	"""Every 5 minutes (hooks.py cron): invoices, then payments, when
+	"Enable Auto Pull" is on. Errors are logged, never raised."""
+	from quickbooks_connector.api import get_settings, log_action, sync_payments
+
+	settings = get_settings()
+	if not settings.is_connected or not frappe.utils.cint(settings.get("enable_auto_pull")):
+		return
+	for step, fn in (("invoices", run_pull), ("payments", sync_payments)):
+		try:
+			fn()
+		except Exception as e:
+			frappe.db.rollback()
+			log_action(f"Scheduled QuickBooks pull of {step} failed", {"error": str(e), "traceback": frappe.get_traceback()},
+				status="Failed")
+			frappe.db.commit()
+
+
 # Extra steps run after the invoice query (void/delete via CDC, ...).
 AFTER_QUERY_STEPS = []
 
