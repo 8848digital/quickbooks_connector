@@ -192,6 +192,11 @@ scheduler_events = {
     "daily": [
         "quickbooks_connector.api.scheduled_sync"
     ],
+    "cron": {
+        "*/5 * * * *": [
+            "quickbooks_connector.qb_pull.scheduled_pull"
+        ]
+    },
 }
 
 # scheduler_events = {

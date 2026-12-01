@@ -1189,6 +1189,20 @@ def push_sales_invoice_to_quickbooks(sales_invoice_name: str):
 
 
 
+def _store_sync_token(doctype, name, qbo_entity):
+    """Remember the SyncToken QuickBooks returned for our own push, so the
+    pull doesn't take our change for an edit made in QuickBooks."""
+    token = qbo_entity.get("SyncToken") if isinstance(qbo_entity, dict) else None
+    if token is None:
+        return
+    try:
+        frappe.db.set_value(doctype, name, "quickbooks_sync_token", str(token), update_modified=False)
+    except Exception as e:
+        # QuickBooks already has the document; a missing token only means the
+        # next pull compares it once more (and finds nothing financial).
+        frappe.log_error("QuickBooks SyncToken not stored", f"{doctype} {name}: {e}")
+
+
 # ============ CANCEL: VOID / DELETE IN QUICKBOOKS ============
 
 QB_ENTITY_ENDPOINT = {
@@ -1540,6 +1554,7 @@ def create_qb_invoice_from_sales_invoice(si):
 
     si.db_set("quickbooks_id", qb_invoice_id)
     si.db_set("quickbooks_entity", "Invoice")
+    _store_sync_token("Sales Invoice", si.name, qb_invoice)
     si.db_set("quickbooks_doc_number", doc_number)
     si.db_set("quickbooks_last_sync", now_datetime())
     si.db_set("quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
@@ -4095,6 +4110,7 @@ def manual_amend_invoice(sales_invoice_name):
 
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_id", original_qb_id)
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_entity", "Invoice")
+        _store_sync_token("Sales Invoice", sales_invoice_name, updated_invoice)
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_error", tax_warning or "")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())

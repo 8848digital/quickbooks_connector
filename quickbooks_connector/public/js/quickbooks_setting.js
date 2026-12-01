@@ -226,6 +226,13 @@ function setup_sync_section(frm) {
             sync_group
         );
 
+        // PULL INVOICES FROM QUICKBOOKS
+        frm.add_custom_button(
+            __("Pull from QuickBooks"),
+            function() { pull_from_quickbooks(frm); },
+            sync_group
+        );
+
         // TWO-WAY MASTER SYNC
         frm.add_custom_button(
             __("Two-way Master Sync"),
@@ -698,5 +705,32 @@ function show_master_sync_result(result) {
         message: html,
         indicator: errors.length ? "orange" : "green",
         wide: true
+    });
+}
+
+
+function pull_from_quickbooks(frm) {
+    frappe.call({
+        method: "quickbooks_connector.qb_pull.pull_invoices",
+        freeze: true,
+        freeze_message: __("Pulling invoices from QuickBooks..."),
+        callback: function(r) {
+            const m = r.message || {};
+            const esc = frappe.utils.escape_html;
+            const row = (label, list) => (list || []).map((x) =>
+                `<tr><td>${label}</td><td>${esc(x.doc_number || x.qb_id || "")}</td>` +
+                `<td>${x.sales_invoice ? `<a href="/app/sales-invoice/${encodeURIComponent(x.sales_invoice)}">${esc(x.sales_invoice)}</a>` : ""}</td>` +
+                `<td>${esc(x.reason || "")}</td></tr>`).join("");
+            const rows = row(__("Created"), m.created_list) + row(__("Updated"), m.updated_list) +
+                row(__("Failed"), m.failed_list) + row(__("Skipped"), m.skipped_list);
+            frappe.msgprint({
+                title: __("Pull from QuickBooks"),
+                indicator: m.failed ? "orange" : "green",
+                wide: true,
+                message: `<p>${__("Created {0}, updated {1}, skipped {2}, failed {3}", [m.created || 0, m.updated || 0, m.skipped || 0, m.failed || 0])}</p>` +
+                    (rows ? `<table class="table table-bordered"><tr><th>${__("Result")}</th><th>${__("QB DocNumber")}</th><th>${__("Sales Invoice")}</th><th>${__("Reason")}</th></tr>${rows}</table>` : "")
+            });
+            frm.reload_doc();
+        }
     });
 }

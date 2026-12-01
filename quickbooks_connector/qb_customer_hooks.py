@@ -5,6 +5,9 @@ from quickbooks_connector.qb_constants import MINOR_VERSION
 
 def on_customer_update(doc, method=None):
     """Auto sync customer address/contact to QuickBooks on update"""
+    from quickbooks_connector.qb_doc_hooks import pull_in_progress
+    if pull_in_progress(doc):
+        return
     # Saved by the QuickBooks -> ERPNext customer sync: the data already
     # matches QuickBooks, and pushing every synced customer back (a GET and a
     # POST each) made Sync Customers time out.

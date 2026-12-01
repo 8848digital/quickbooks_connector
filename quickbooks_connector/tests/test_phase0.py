@@ -552,7 +552,7 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 	(create_new.js), so before_insert clears them on amendments."""
 
 	VALUES = {
-		"Sales Invoice": {"quickbooks_id": "177", "quickbooks_entity": "Invoice", "quickbooks_doc_number": "SINV-1",
+		"Sales Invoice": {"quickbooks_id": "177", "quickbooks_entity": "Invoice", "quickbooks_sync_token": "3", "quickbooks_doc_number": "SINV-1",
 			"quickbooks_sync_status": "Synced", "quickbooks_sync_error": "x", "quickbooks_last_sync": "2026-12-01 10:00:00"},
 		"Purchase Invoice": {"quickbooks_id": "180", "quickbooks_entity": "Bill", "quickbooks_doc_number": "PINV-1",
 			"quickbooks_sync_status": "Deleted", "quickbooks_sync_error": "x", "quickbooks_last_sync": "2026-12-01 10:00:00"},

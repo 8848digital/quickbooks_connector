@@ -37,6 +37,12 @@
   "column_break_masters",
   "qb_item_income_account",
   "qb_item_expense_account",
+  "section_break_pull",
+  "enable_auto_pull",
+  "last_pull_at",
+  "column_break_pull",
+  "default_income_account",
+  "tax_parent_account",
   "section_break_sync",
   "sync_accounts",
   "sync_customers",
@@ -249,6 +255,43 @@
    "description": "QuickBooks Account Id set on purchasable items created from ERPNext. Blank: the account bills use."
   },
   {
+   "fieldname": "section_break_pull",
+   "fieldtype": "Section Break",
+   "label": "QuickBooks → ERPNext Pull"
+  },
+  {
+   "default": "0",
+   "fieldname": "enable_auto_pull",
+   "fieldtype": "Check",
+   "label": "Enable Auto Pull (every 5 minutes)",
+   "description": "Pull new, changed, voided and deleted QuickBooks invoices, then payments, every 5 minutes."
+  },
+  {
+   "fieldname": "last_pull_at",
+   "fieldtype": "Datetime",
+   "label": "Last Pull At",
+   "read_only": 1,
+   "description": "Invoices changed in QuickBooks after this time are pulled next. Empty: the last 30 days."
+  },
+  {
+   "fieldname": "column_break_pull",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "default_income_account",
+   "fieldtype": "Link",
+   "label": "Income Account for Pulled Invoices",
+   "options": "Account",
+   "description": "Blank: the company's default income account."
+  },
+  {
+   "fieldname": "tax_parent_account",
+   "fieldtype": "Link",
+   "label": "Parent Group for Pulled Tax Accounts",
+   "options": "Account",
+   "description": "Tax accounts for QuickBooks tax rates are created under this group. Blank: Duties and Taxes."
+  },
+  {
    "fieldname": "section_break_sync",
    "fieldtype": "Section Break",
    "label": "Sync Options"
@@ -314,7 +357,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-30 16:44:24.366339",
+ "modified": "2026-12-01 13:09:05.859396",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

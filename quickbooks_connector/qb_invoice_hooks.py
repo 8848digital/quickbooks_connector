@@ -10,6 +10,9 @@ def on_sales_invoice_submit(doc, method=None):
     the original in QuickBooks), whatever the auto-sync setting.
     Anything else: only when "auto_sync_sales_invoice" is on.
     """
+    from quickbooks_connector.qb_doc_hooks import pull_in_progress
+    if pull_in_progress(doc):
+        return
     if doc.get("amended_from") and frappe.db.get_value("Sales Invoice", doc.amended_from, "quickbooks_id"):
         sync_amended_sales_invoice(doc)
         return
@@ -50,6 +53,9 @@ def on_sales_invoice_cancel(doc, method=None):
     """Remove the Sales Invoice's QuickBooks record when it is cancelled: the
     right entity (quickbooks_entity) with the operation QuickBooks accepts
     (api.QB_CANCEL_OPERATION). Never blocks the cancel."""
+    from quickbooks_connector.qb_doc_hooks import pull_in_progress
+    if pull_in_progress(doc):
+        return
     from quickbooks_connector.api import on_cancel_remove_from_qb
 
     on_cancel_remove_from_qb(doc)
