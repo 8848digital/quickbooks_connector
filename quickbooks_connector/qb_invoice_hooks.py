@@ -5,7 +5,16 @@ from quickbooks_connector.api import create_qb_invoice_from_sales_invoice, get_s
 
 
 def on_sales_invoice_submit(doc, method=None):
-    """Auto sync Sales Invoice to QB on submit if enabled"""
+    """Push a submitted Sales Invoice to QuickBooks.
+
+    Amendment of a synced invoice: always synced (the cancel already voided
+    the original in QuickBooks), whatever the auto-sync setting.
+    Anything else: only when "auto_sync_sales_invoice" is on.
+    """
+    if doc.get("amended_from") and frappe.db.get_value("Sales Invoice", doc.amended_from, "quickbooks_id"):
+        sync_amended_sales_invoice(doc)
+        return
+
     settings = get_settings()
     auto = getattr(settings, "auto_sync_sales_invoice", 0)
     if not auto:
@@ -18,6 +27,23 @@ def on_sales_invoice_submit(doc, method=None):
             create_qb_invoice_from_sales_invoice(doc)
     except Exception as e:
         frappe.log_error("QB Auto Invoice Sync Error", f"{doc.name}: {str(e)}")
+
+
+def sync_amended_sales_invoice(doc):
+    """Invoice: update the original QuickBooks Invoice in place.
+    Return: the original CreditMemo was removed on cancel, so create a new one."""
+    from quickbooks_connector.api import manual_amend_invoice, manual_create_credit_memo
+
+    if getattr(doc, "is_return", 0):
+        result = manual_create_credit_memo(doc.name)
+    else:
+        result = manual_amend_invoice(doc.name)
+    if not result.get("success"):
+        frappe.db.set_value(
+            "Sales Invoice", doc.name,
+            {"quickbooks_sync_status": "Error", "quickbooks_sync_error": result.get("error")},
+        )
+        frappe.log_error("QB Invoice Amend Error", f"{doc.name}: {result.get('error')}")
 
 
 def on_sales_invoice_cancel(doc, method=None):
@@ -53,16 +79,3 @@ def on_sales_invoice_cancel(doc, method=None):
         )
     except Exception as e:
         frappe.log_error("QB Invoice Void Error", f"{doc.name}: {str(e)}")
-
-
-def on_sales_invoice_amend(doc, method=None):
-    """Update QB Invoice when Sales Invoice is amended"""
-    if not getattr(doc, "amended_from", None):
-        return
-    if doc.docstatus != 1:
-        return
-    try:
-        from quickbooks_connector.api import manual_amend_invoice
-        manual_amend_invoice(doc.name)
-    except Exception as e:
-        frappe.log_error("QB Invoice Amend Error", f"{doc.name}: {str(e)}")

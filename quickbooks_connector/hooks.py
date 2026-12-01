@@ -39,13 +39,11 @@ doctype_list_js = {
 doc_events = {
     "Sales Invoice": {
         "on_submit": "quickbooks_connector.qb_invoice_hooks.on_sales_invoice_submit",
-        "on_cancel": "quickbooks_connector.qb_invoice_hooks.on_sales_invoice_cancel",
-        "after_insert": "quickbooks_connector.qb_invoice_hooks.on_sales_invoice_amend"
+        "on_cancel": "quickbooks_connector.qb_invoice_hooks.on_sales_invoice_cancel"
     },
     "Purchase Invoice": {
         "on_submit": "quickbooks_connector.qb_purchase_hooks.on_purchase_invoice_submit",
-        "on_cancel": "quickbooks_connector.qb_purchase_hooks.on_purchase_invoice_cancel",
-        "after_insert": "quickbooks_connector.qb_purchase_hooks.on_purchase_invoice_amend"
+        "on_cancel": "quickbooks_connector.qb_purchase_hooks.on_purchase_invoice_cancel"
     },
     "Payment Entry": {
         "on_cancel": "quickbooks_connector.qb_payment_hooks.on_payment_entry_cancel"
