@@ -32,6 +32,22 @@ def pull_invoices():
 
 
 def run_pull():
+	"""One pull at a time: the 5-minute job and the button must not create
+	the same invoice twice."""
+	lock = frappe.cache().lock("quickbooks_invoice_pull", timeout=900, blocking_timeout=0)
+	if not lock.acquire(blocking=False):
+		return {"created": 0, "updated": 0, "skipped": 0, "failed": 0, "busy": True,
+			"skipped_list": [{"reason": _("Another pull is already running; try again in a minute")}]}
+	try:
+		return _run_pull()
+	finally:
+		try:
+			lock.release()
+		except Exception:
+			pass
+
+
+def _run_pull():
 	from quickbooks_connector.api import QuickBooksAPI, get_settings, log_action
 
 	settings = get_settings()
@@ -81,6 +97,28 @@ def scheduled_pull():
 
 # Extra steps run after the invoice query (void/delete via CDC, ...).
 AFTER_QUERY_STEPS = []
+
+
+def pull_deleted_and_voided(ctx, since):
+	"""CDC returns deleted invoices (status "Deleted"), which the query
+	can't. Voided ones are handled here too in case the query missed them."""
+	response = ctx.api.make_request(
+		"cdc", params={"entities": "Invoice", "changedSince": qbo_datetime(since), "minorversion": MINOR_VERSION}
+	)
+	for cdc in response.get("CDCResponse", []):
+		for block in cdc.get("QueryResponse", []):
+			for qbo_invoice in block.get("Invoice", []):
+				deleted = qbo_invoice.get("status") == "Deleted"
+				if not (deleted or is_voided(qbo_invoice)):
+					continue
+				linked = linked_sales_invoice(str(qbo_invoice.get("Id")))
+				if not linked or linked.docstatus != 1:
+					continue
+				ctx.run_in_savepoint(qbo_invoice, lambda inv=qbo_invoice, name=linked.name, d=deleted:
+					ctx.cancel_linked(name, inv, "Deleted" if d else "Voided"))
+
+
+AFTER_QUERY_STEPS.append(pull_deleted_and_voided)
 
 
 # ---------------------------------------------------------------- QuickBooks
@@ -148,12 +186,15 @@ class PullContext:
 	# -- one invoice --------------------------------------------------------
 
 	def process(self, qbo_invoice):
+		return self.run_in_savepoint(qbo_invoice, lambda: self.apply(qbo_invoice))
+
+	def run_in_savepoint(self, qbo_invoice, fn):
 		from quickbooks_connector.api import log_action
 
 		savepoint = "qb_pull_invoice"
 		frappe.db.savepoint(savepoint)
 		try:
-			outcome = self.apply(qbo_invoice)
+			outcome = fn()
 		except Exception as e:
 			frappe.db.rollback(save_point=savepoint)
 			frappe.clear_messages()
@@ -190,7 +231,26 @@ class PullContext:
 
 	def on_linked(self, qbo_invoice, linked):
 		"""Invoice already in ERPNext (pulled earlier or pushed by us)."""
+		if linked.docstatus == 1 and is_voided(qbo_invoice):
+			return self.cancel_linked(linked.name, qbo_invoice, "Voided")
 		self.note("skipped", qbo_invoice, "already in ERPNext", linked.name)
+
+	def cancel_linked(self, si_name, qbo_invoice, how):
+		"""QuickBooks voided / deleted the invoice: cancel the Sales Invoice
+		without pushing anything back (from_quickbooks + pull flag)."""
+		from quickbooks_connector.api import log_action
+
+		si = frappe.get_doc("Sales Invoice", si_name)
+		si.flags.from_quickbooks = True
+		si.flags.ignore_permissions = True
+		si.cancel()
+		si.db_set({"quickbooks_sync_status": how, "quickbooks_last_sync": now_datetime()})
+		si.add_comment("Comment", _("Cancelled because the invoice was {0} in QuickBooks (Id {1}).").format(
+			how.lower(), qbo_invoice.get("Id")))
+		log_action(f"QuickBooks Invoice {how} -> ERPNext Sales Invoice Cancelled",
+			{"qb_id": qbo_invoice.get("Id"), "sales_invoice": si_name}, status="Success",
+			entity_type="Invoice", entity_id=qbo_invoice.get("Id"))
+		self.note("updated", qbo_invoice, f"{how.lower()} in QuickBooks: cancelled", si_name)
 
 	def after_create(self, si, qbo_invoice):
 		from quickbooks_connector.api import log_action

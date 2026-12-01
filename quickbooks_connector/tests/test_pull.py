@@ -111,3 +111,39 @@ class TestScheduledPull(unittest.TestCase):
 		from quickbooks_connector import hooks
 
 		self.assertIn("quickbooks_connector.qb_pull.scheduled_pull", hooks.scheduler_events["cron"]["*/5 * * * *"])
+
+
+class TestVoidAndDelete(unittest.TestCase):
+	def _ctx(self):
+		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		ctx.cancel_linked = mock.MagicMock()
+		ctx.run_in_savepoint = lambda inv, fn: fn()
+		return ctx
+
+	def test_cdc_deleted_and_voided_cancel_linked_submitted(self):
+		ctx = self._ctx()
+		ctx.api.make_request.return_value = {"CDCResponse": [{"QueryResponse": [{"Invoice": [
+			{"Id": "1", "status": "Deleted"},
+			{"Id": "2", "TotalAmt": 0, "PrivateNote": "Voided"},
+			{"Id": "3", "TotalAmt": 50},
+			{"Id": "4", "status": "Deleted"},
+		]}]}]}
+		linked = {"1": frappe._dict(name="SI-1", docstatus=1), "2": frappe._dict(name="SI-2", docstatus=1),
+			"3": frappe._dict(name="SI-3", docstatus=1), "4": frappe._dict(name="SI-4", docstatus=2)}
+		with mock.patch.object(qb_pull, "linked_sales_invoice", side_effect=lambda i: linked.get(i)):
+			qb_pull.pull_deleted_and_voided(ctx, "2026-12-01 10:00:00")
+		calls = [(c.args[0], c.args[2]) for c in ctx.cancel_linked.call_args_list]
+		self.assertEqual(calls, [("SI-1", "Deleted"), ("SI-2", "Voided")])
+		params = ctx.api.make_request.call_args.kwargs["params"]
+		self.assertEqual(params["entities"], "Invoice")
+
+	def test_query_void_on_linked_cancels(self):
+		ctx = self._ctx()
+		ctx.on_linked({"Id": "2", "TotalAmt": 0, "PrivateNote": "Voided"}, frappe._dict(name="SI-2", docstatus=1))
+		ctx.cancel_linked.assert_called_once()
+
+	def test_already_cancelled_is_left_alone(self):
+		ctx = self._ctx()
+		ctx.on_linked({"Id": "2", "TotalAmt": 0, "PrivateNote": "Voided"}, frappe._dict(name="SI-2", docstatus=2))
+		ctx.cancel_linked.assert_not_called()
+		self.assertEqual(ctx.skipped[0]["reason"], "already in ERPNext")
