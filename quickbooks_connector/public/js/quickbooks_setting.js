@@ -226,6 +226,13 @@ function setup_sync_section(frm) {
             sync_group
         );
 
+        // SYNC DASHBOARD
+        frm.add_custom_button(
+            __("Sync Dashboard"),
+            function() { frappe.set_route("quickbooks-dashboard"); },
+            sync_group
+        );
+
         // PULL INVOICES FROM QUICKBOOKS
         frm.add_custom_button(
             __("Pull from QuickBooks"),

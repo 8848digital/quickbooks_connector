@@ -365,3 +365,49 @@ def quickbooks_url(name):
 		"Customer": "customerdetail?nameId=", "Vendor": "vendordetail?nameId="}
 	page = pages.get(issue.qbo_entity)
 	return f"{base}/{page}{issue.qbo_id}" if page and issue.qbo_id else f"{base}/homepage"
+
+
+# ------------------------------------------------------------- dashboard
+
+
+@frappe.whitelist()
+def get_dashboard_data():
+	"""Everything the QuickBooks Sync Dashboard page shows."""
+	frappe.only_for(("System Manager", "Accounts Manager"))
+	from quickbooks_connector.api import get_settings
+
+	settings = get_settings()
+	open_filter = {"resolution": "Open"}
+
+	def grouped(field):
+		rows = frappe.get_all(DOCTYPE, filters=open_filter, fields=[field, "count(name) as count"], group_by=field)
+		return {(r.get(field) or "-"): r["count"] for r in rows}
+
+	issues = frappe.get_all(DOCTYPE, filters=open_filter, order_by="last_seen desc", limit=50, fields=[
+		"name", "status", "error_type", "direction", "operation", "qbo_entity", "qbo_id", "qbo_doc_number",
+		"reference_doctype", "reference_name", "message", "attempts", "next_retry_at", "last_seen"])
+	since = add_to_date(now_datetime(), hours=-24)
+	links = frappe.get_all("QuickBooks Entity Map", fields=["qbo_entity", "origin", "count(name) as count"],
+		filters={"status": "Linked"}, group_by="qbo_entity, origin")
+	return {
+		"open_total": frappe.db.count(DOCTYPE, open_filter),
+		"by_status": grouped("status"),
+		"by_type": grouped("error_type"),
+		"by_entity": grouped("qbo_entity"),
+		"by_direction": grouped("direction"),
+		"resolved_24h": frappe.db.count(DOCTYPE, {"resolution": "Resolved", "resolved_on": [">=", since]}),
+		"issues": issues,
+		"links": links,
+		"settings": {
+			"connected": bool(settings.is_connected),
+			"company": settings.company,
+			"environment": settings.environment,
+			"last_pull_at": settings.get("last_pull_at"),
+			"enable_auto_pull": cint(settings.get("enable_auto_pull")),
+			"auto_retry_failed": cint(settings.get("auto_retry_failed") if settings.get("auto_retry_failed") is not None else 1),
+			"token_expiry": settings.get("token_expiry"),
+			"settings_name": settings.name,
+		},
+		"next_retry_at": frappe.db.get_value(DOCTYPE, {"resolution": "Open", "next_retry_at": ["is", "set"]},
+			"min(next_retry_at)"),
+	}

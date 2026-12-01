@@ -169,3 +169,21 @@ class TestRetryDue(Base):
 		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), mock.patch.object(qi, "_retry") as retry:
 			qi.retry_due()
 		retry.assert_not_called()
+
+
+class TestDashboardData(Base):
+	def test_open_issue_counted_and_listed(self):
+		qi.record_failure("Pull", "Closed accounting period", entity="Invoice", qbo_id=f"{T}30", doc_number="Q-30")
+		data = qi.get_dashboard_data()
+		mine = [i for i in data["issues"] if i.qbo_id == f"{T}30"]
+		self.assertEqual(len(mine), 1)
+		self.assertGreaterEqual(data["open_total"], 1)
+		self.assertGreaterEqual(data["by_type"].get("Closed Period", 0), 1)
+		self.assertGreaterEqual(data["by_entity"].get("Invoice", 0), 1)
+		self.assertIsNotNone(data["next_retry_at"])
+		self.assertIn("last_pull_at", data["settings"])
+
+	def test_page_script_loads(self):
+		page = frappe.get_doc("Page", "quickbooks-dashboard")
+		page.load_assets()
+		self.assertIn("class QuickBooksDashboard", page.script)
