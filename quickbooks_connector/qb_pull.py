@@ -1,24 +1,60 @@
-"""QuickBooks → ERPNext pull of invoices (demo scope).
+"""QuickBooks → ERPNext pull of transactions.
 
-pull_invoices() reads QuickBooks invoices changed since `last_pull_at` and
-creates submitted Sales Invoices for the ones ERPNext doesn't have, with
-their customer, items and per-jurisdiction tax rows. Each invoice runs in
-its own savepoint: one failure never stops the others.
+| QuickBooks   | ERPNext                     |
+|--------------|-----------------------------|
+| Invoice      | Sales Invoice               |
+| CreditMemo   | Sales Invoice (return)      |
+| Bill         | Purchase Invoice            |
+| VendorCredit | Purchase Invoice (return)   |
 
-While it runs, frappe.flags.in_quickbooks_pull is set and every document
-gets flags.from_quickbooks, so no push hook calls QuickBooks.
+run_pull() reads records changed since `last_pull_at` and, per record:
+- not in ERPNext yet: creates the submitted document, with the party,
+  items, accounts and tax rows it needs;
+- in ERPNext, new SyncToken: memo-only change → remarks updated; financial
+  change → cancel + amend + submit, or a Comment when it has payments;
+- deleted (CDC) or voided (invoices): cancels the ERPNext document.
+
+Each record runs in its own savepoint, so one failure never stops the
+others, and the cursor never moves past a failed record. While a pull runs,
+frappe.flags.in_quickbooks_pull is set and every document gets
+flags.from_quickbooks, so no push hook calls QuickBooks.
 """
 
+from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, flt, get_datetime, get_system_timezone, getdate, now_datetime
+from frappe.utils import add_days, add_to_date, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 PAGE_SIZE = 100
 OVERLAP_MINUTES = 5
+GENERIC_EXPENSE_ITEM = "QuickBooks Expense"
+
+
+@dataclass(frozen=True)
+class Spec:
+	entity: str
+	doctype: str
+	is_return: int
+	party_type: str
+	party_ref: str
+	label: str
+
+	@property
+	def selling(self):
+		return self.doctype == "Sales Invoice"
+
+
+SPECS = {
+	"Invoice": Spec("Invoice", "Sales Invoice", 0, "Customer", "CustomerRef", "invoice"),
+	"CreditMemo": Spec("CreditMemo", "Sales Invoice", 1, "Customer", "CustomerRef", "credit memo"),
+	"Bill": Spec("Bill", "Purchase Invoice", 0, "Supplier", "VendorRef", "bill"),
+	"VendorCredit": Spec("VendorCredit", "Purchase Invoice", 1, "Supplier", "VendorRef", "vendor credit"),
+}
+PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
 
 
 # ------------------------------------------------------------------ entry
@@ -26,14 +62,14 @@ OVERLAP_MINUTES = 5
 
 @frappe.whitelist()
 def pull_invoices():
-	"""Button and scheduler entry point. Returns a summary."""
+	"""Button ("Pull from QuickBooks"): all four document types."""
 	frappe.only_for(("System Manager", "Accounts Manager"))
 	return run_pull()
 
 
 def run_pull():
 	"""One pull at a time: the 5-minute job and the button must not create
-	the same invoice twice."""
+	the same document twice."""
 	lock = frappe.cache().lock("quickbooks_invoice_pull", timeout=900, blocking_timeout=0)
 	if not lock.acquire(blocking=False):
 		return {"created": 0, "updated": 0, "skipped": 0, "failed": 0, "busy": True,
@@ -56,36 +92,36 @@ def _run_pull():
 
 	started = now_datetime()
 	since = get_datetime(settings.get("last_pull_at")) if settings.get("last_pull_at") else add_days(started, -30)
-	since = frappe.utils.add_to_date(since, minutes=-OVERLAP_MINUTES)
+	since = add_to_date(since, minutes=-OVERLAP_MINUTES)
 	ctx = PullContext(QuickBooksAPI(), settings)
 
 	frappe.flags.in_quickbooks_pull = True
 	try:
-		for qbo_invoice in query_changed_invoices(ctx.api, since):
-			ctx.process(qbo_invoice)
-		for hook in AFTER_QUERY_STEPS:
-			hook(ctx, since)
+		for entity in PULL_ORDER:
+			for record in query_changed(ctx.api, entity, since):
+				ctx.process(entity, record)
+		pull_deleted_and_voided(ctx, since)
 	finally:
 		frappe.flags.in_quickbooks_pull = False
 
-	frappe.db.set_value("Quickbooks Setting", settings.name, "last_pull_at", started)
+	frappe.db.set_value("Quickbooks Setting", settings.name, "last_pull_at", ctx.next_cursor(started))
 	frappe.db.commit()
 	summary = ctx.summary()
-	log_action("QuickBooks Invoice Pull", summary, status="Failed" if summary["failed"] else "Success",
-		entity_type="Invoice")
+	log_action("QuickBooks Pull", summary, status="Failed" if summary["failed"] else "Success",
+		entity_type="Transactions")
 	frappe.db.commit()
 	return summary
 
 
 def scheduled_pull():
-	"""Every 5 minutes (hooks.py cron): invoices, then payments, when
-	"Enable Auto Pull" is on. Errors are logged, never raised."""
-	from quickbooks_connector.api import get_settings, log_action, sync_payments
+	"""Every 5 minutes (hooks.py cron): transactions, then customer payments
+	and bill payments, when "Enable Auto Pull" is on. Errors are logged."""
+	from quickbooks_connector.api import get_settings, log_action, sync_bill_payments, sync_payments
 
 	settings = get_settings()
 	if not settings.is_connected or not frappe.utils.cint(settings.get("enable_auto_pull")):
 		return
-	for step, fn in (("invoices", run_pull), ("payments", sync_payments)):
+	for step, fn in (("transactions", run_pull), ("payments", sync_payments), ("bill payments", sync_bill_payments)):
 		try:
 			fn()
 		except Exception as e:
@@ -95,30 +131,25 @@ def scheduled_pull():
 			frappe.db.commit()
 
 
-# Extra steps run after the invoice query (void/delete via CDC, ...).
-AFTER_QUERY_STEPS = []
-
-
 def pull_deleted_and_voided(ctx, since):
-	"""CDC returns deleted invoices (status "Deleted"), which the query
-	can't. Voided ones are handled here too in case the query missed them."""
+	"""CDC returns deleted records (status "Deleted"), which the query can't.
+	Voided invoices are handled here too in case the query missed them."""
 	response = ctx.api.make_request(
-		"cdc", params={"entities": "Invoice", "changedSince": qbo_datetime(since), "minorversion": MINOR_VERSION}
+		"cdc", params={"entities": ",".join(PULL_ORDER), "changedSince": qbo_datetime(since), "minorversion": MINOR_VERSION}
 	)
 	for cdc in response.get("CDCResponse", []):
 		for block in cdc.get("QueryResponse", []):
-			for qbo_invoice in block.get("Invoice", []):
-				deleted = qbo_invoice.get("status") == "Deleted"
-				if not (deleted or is_voided(qbo_invoice)):
-					continue
-				linked = linked_sales_invoice(str(qbo_invoice.get("Id")))
-				if not linked or linked.docstatus != 1:
-					continue
-				ctx.run_in_savepoint(qbo_invoice, lambda inv=qbo_invoice, name=linked.name, d=deleted:
-					ctx.cancel_linked(name, inv, "Deleted" if d else "Voided"))
-
-
-AFTER_QUERY_STEPS.append(pull_deleted_and_voided)
+			for entity in PULL_ORDER:
+				for record in block.get(entity, []):
+					deleted = record.get("status") == "Deleted"
+					if not (deleted or (entity == "Invoice" and is_voided(record))):
+						continue
+					spec = SPECS[entity]
+					linked = linked_doc(spec, str(record.get("Id")))
+					if not linked or linked.docstatus != 1:
+						continue
+					ctx.run_in_savepoint(entity, record, lambda s=spec, r=record, n=linked.name, d=deleted:
+						ctx.cancel_linked(s, n, r, "Deleted" if d else "Voided"))
 
 
 # ---------------------------------------------------------------- QuickBooks
@@ -132,24 +163,36 @@ def qbo_datetime(value):
 	return dt.isoformat(timespec="seconds")
 
 
-def query_changed_invoices(api, since):
+def from_qbo_datetime(value):
+	"""QBO '2026-12-01T03:05:00-08:00' → naive datetime in the system timezone."""
+	from datetime import datetime
+
+	dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+	return dt.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
+
+
+def query_changed(api, entity, since):
 	start = 1
 	while True:
 		sql = (
-			f"SELECT * FROM Invoice WHERE MetaData.LastUpdatedTime > '{qbo_datetime(since)}' "
+			f"SELECT * FROM {entity} WHERE MetaData.LastUpdatedTime > '{qbo_datetime(since)}' "
 			f"ORDERBY MetaData.LastUpdatedTime STARTPOSITION {start} MAXRESULTS {PAGE_SIZE}"
 		)
 		rows = api.make_request("query", params={"query": sql, "minorversion": MINOR_VERSION}).get(
 			"QueryResponse", {}
-		).get("Invoice", [])
+		).get(entity, [])
 		yield from rows
 		if len(rows) < PAGE_SIZE:
 			return
 		start += PAGE_SIZE
 
 
-def is_voided(qbo_invoice):
-	return flt(qbo_invoice.get("TotalAmt")) == 0 and "voided" in (qbo_invoice.get("PrivateNote") or "").lower()
+def query_changed_invoices(api, since):
+	return query_changed(api, "Invoice", since)
+
+
+def is_voided(record):
+	return flt(record.get("TotalAmt")) == 0 and "voided" in (record.get("PrivateNote") or "").lower()
 
 
 # ------------------------------------------------------------------ context
@@ -162,6 +205,7 @@ class PullContext:
 		self.company = settings.company
 		self.created, self.skipped, self.failed, self.updated = [], [], [], []
 		self._tax_rates = {}
+		self._qbo_accounts = {}
 
 	def summary(self):
 		return {
@@ -175,23 +219,42 @@ class PullContext:
 			"failed_list": self.failed,
 		}
 
-	def note(self, bucket, qbo_invoice, reason, name=None):
+	def note(self, bucket, entity, record, reason, name=None):
+		spec = SPECS[entity]
 		getattr(self, bucket).append({
-			"qb_id": qbo_invoice.get("Id"),
-			"doc_number": qbo_invoice.get("DocNumber"),
-			"sales_invoice": name,
+			"entity": entity,
+			"doctype": spec.doctype,
+			"qb_id": record.get("Id"),
+			"doc_number": record.get("DocNumber"),
+			"document": name,
+			"sales_invoice": name if spec.doctype == "Sales Invoice" else None,
 			"reason": reason,
+			"last_updated": (record.get("MetaData") or {}).get("LastUpdatedTime"),
 		})
 
-	# -- one invoice --------------------------------------------------------
+	def next_cursor(self, started):
+		"""Where the next pull starts: now, unless a record failed. Then just
+		before the earliest failed change, so it is tried again."""
+		times = []
+		for row in self.failed:
+			if row.get("last_updated"):
+				try:
+					times.append(from_qbo_datetime(row["last_updated"]))
+				except ValueError:
+					pass
+		if not times:
+			return started
+		return min(started, add_to_date(min(times), seconds=-1))
 
-	def process(self, qbo_invoice):
-		return self.run_in_savepoint(qbo_invoice, lambda: self.apply(qbo_invoice))
+	# -- one record --------------------------------------------------------
 
-	def run_in_savepoint(self, qbo_invoice, fn):
+	def process(self, entity, record):
+		return self.run_in_savepoint(entity, record, lambda: self.apply(entity, record))
+
+	def run_in_savepoint(self, entity, record, fn):
 		from quickbooks_connector.api import log_action
 
-		savepoint = "qb_pull_invoice"
+		savepoint = "qb_pull_record"
 		frappe.db.savepoint(savepoint)
 		try:
 			outcome = fn()
@@ -199,203 +262,249 @@ class PullContext:
 			frappe.db.rollback(save_point=savepoint)
 			frappe.clear_messages()
 			reason = str(e)[:500]
-			self.note("failed", qbo_invoice, reason)
+			self.note("failed", entity, record, reason)
 			log_action(
-				"QuickBooks Invoice Pull Failed",
-				{"qb_id": qbo_invoice.get("Id"), "doc_number": qbo_invoice.get("DocNumber"), "error": reason,
+				f"QuickBooks {entity} Pull Failed",
+				{"qb_id": record.get("Id"), "doc_number": record.get("DocNumber"), "error": reason,
 				 "traceback": frappe.get_traceback()},
-				status="Failed", entity_type="Invoice", entity_id=qbo_invoice.get("Id"),
+				status="Failed", entity_type=entity, entity_id=record.get("Id"),
 			)
 			frappe.db.commit()
 			return
 		frappe.db.commit()
 		return outcome
 
-	def apply(self, qbo_invoice):
-		qb_id = str(qbo_invoice["Id"])
-		linked = linked_sales_invoice(qb_id)
+	def apply(self, entity, record):
+		spec = SPECS[entity]
+		linked = linked_doc(spec, str(record["Id"]))
 		if linked:
-			return self.on_linked(qbo_invoice, linked)
-		if is_voided(qbo_invoice):
-			self.note("skipped", qbo_invoice, "voided in QuickBooks, not in ERPNext")
+			return self.on_linked(spec, record, linked)
+		if entity == "Invoice" and is_voided(record):
+			self.note("skipped", entity, record, "voided in QuickBooks, not in ERPNext")
 			return
-		doc_number = qbo_invoice.get("DocNumber")
-		if doc_number and frappe.db.exists("Sales Invoice", doc_number):
-			self.note("skipped", qbo_invoice, f"DocNumber {doc_number} is an ERPNext invoice", doc_number)
+		doc_number = record.get("DocNumber")
+		if doc_number and frappe.db.exists(spec.doctype, doc_number):
+			self.note("skipped", entity, record, f"number {doc_number} is an ERPNext document", doc_number)
 			return
-		si = self.build_sales_invoice(qbo_invoice)
-		si.insert(ignore_permissions=True)
-		si.submit()
-		self.after_create(si, qbo_invoice)
-		self.note("created", qbo_invoice, "created", si.name)
+		doc = self.build(spec, record)
+		doc.insert(ignore_permissions=True)
+		doc.submit()
+		self.after_create(spec, doc, record)
+		self.note("created", entity, record, "created", doc.name)
 
-	def on_linked(self, qbo_invoice, linked):
-		"""Invoice already in ERPNext (pulled earlier or pushed by us)."""
-		if linked.docstatus == 1 and is_voided(qbo_invoice):
-			return self.cancel_linked(linked.name, qbo_invoice, "Voided")
-		token = str(qbo_invoice.get("SyncToken"))
-		if linked.docstatus != 1 or frappe.db.get_value("Sales Invoice", linked.name, "quickbooks_sync_token") == token:
-			self.note("skipped", qbo_invoice, "already in ERPNext", linked.name)
+	def on_linked(self, spec, record, linked):
+		"""Record already in ERPNext (pulled earlier or pushed by us)."""
+		if spec.entity == "Invoice" and linked.docstatus == 1 and is_voided(record):
+			return self.cancel_linked(spec, linked.name, record, "Voided")
+		token = str(record.get("SyncToken"))
+		stored = frappe.db.get_value(spec.doctype, linked.name, "quickbooks_sync_token")
+		if linked.docstatus != 1 or stored == token:
+			self.note("skipped", spec.entity, record, "already in ERPNext", linked.name)
 			return
-		return self.on_edit(linked.name, qbo_invoice, token)
+		if not stored:
+			# Synced before SyncTokens were stored: take today's version as
+			# the baseline instead of comparing (pushed bills use account
+			# lines that never match ERPNext's item rows).
+			frappe.db.set_value(spec.doctype, linked.name, "quickbooks_sync_token", token, update_modified=False)
+			self.note("skipped", spec.entity, record, "already in ERPNext (SyncToken recorded)", linked.name)
+			return
+		return self.on_edit(spec, linked.name, record, token)
 
-	def on_edit(self, si_name, qbo_invoice, token):
-		"""The QuickBooks invoice changed since our last push / pull."""
-		si = frappe.get_doc("Sales Invoice", si_name)
-		changes = financial_changes(si, qbo_invoice)
-		memo = (qbo_invoice.get("CustomerMemo") or {}).get("value") or qbo_invoice.get("PrivateNote")
+	def on_edit(self, spec, name, record, token):
+		"""The QuickBooks record changed since our last push / pull."""
+		doc = frappe.get_doc(spec.doctype, name)
+		changes = financial_changes(doc, record, spec)
+		memo = (record.get("CustomerMemo") or {}).get("value") or record.get("PrivateNote") or record.get("Memo")
 		if not changes:
 			values = {"quickbooks_sync_token": token, "quickbooks_last_sync": now_datetime()}
-			if memo and memo != si.remarks:
+			if memo and memo != doc.get("remarks"):
 				values["remarks"] = memo
-			si.db_set(values)
-			self.note("updated", qbo_invoice, "edited in QuickBooks (not financial): remarks/token updated", si_name)
+			doc.db_set(values)
+			self.note("updated", spec.entity, record, "edited in QuickBooks (not financial): remarks/token updated", name)
 			return
-		if has_payments(si):
-			si.db_set("quickbooks_sync_token", token)
-			si.add_comment("Comment", _("Edited in QuickBooks, needs manual amend ({0}). The invoice has payments, "
+		if has_payments(doc):
+			doc.db_set("quickbooks_sync_token", token)
+			doc.add_comment("Comment", _("Edited in QuickBooks, needs manual amend ({0}). It has payments, "
 				"so it was not amended automatically.").format(", ".join(changes)))
-			self.note("skipped", qbo_invoice, f"edited in QuickBooks but has payments: needs manual amend ({', '.join(changes)})", si_name)
+			self.note("skipped", spec.entity, record,
+				f"edited in QuickBooks but has payments: needs manual amend ({', '.join(changes)})", name)
 			return
-		self.amend_from_qbo(si, qbo_invoice, changes)
+		self.amend_from_qbo(spec, doc, record, changes)
 
-	def amend_from_qbo(self, si, qbo_invoice, changes):
+	def amend_from_qbo(self, spec, doc, record, changes):
 		from quickbooks_connector.api import log_action
 
-		si.flags.from_quickbooks = True
-		si.flags.ignore_permissions = True
-		si.cancel()
-		new = self.build_sales_invoice(qbo_invoice, amended_from=si.name)
+		doc.flags.from_quickbooks = True
+		doc.flags.ignore_permissions = True
+		doc.cancel()
+		new = self.build(spec, record, amended_from=doc.name)
 		new.insert(ignore_permissions=True)
 		new.submit()
-		new.add_comment("Comment", _("Amended from {0} because the invoice was edited in QuickBooks ({1}).").format(
-			si.name, ", ".join(changes)))
-		check_tax_total(new, qbo_invoice)
-		log_action("QuickBooks Invoice edited -> ERPNext Sales Invoice amended",
-			{"qb_id": qbo_invoice.get("Id"), "cancelled": si.name, "amended": new.name, "changes": changes},
-			status="Success", entity_type="Invoice", entity_id=qbo_invoice.get("Id"))
-		self.note("updated", qbo_invoice, f"edited in QuickBooks: amended ({', '.join(changes)})", new.name)
+		new.add_comment("Comment", _("Amended from {0} because the {1} was edited in QuickBooks ({2}).").format(
+			doc.name, spec.label, ", ".join(changes)))
+		check_totals(new, record)
+		log_action(f"QuickBooks {spec.entity} edited -> ERPNext {spec.doctype} amended",
+			{"qb_id": record.get("Id"), "cancelled": doc.name, "amended": new.name, "changes": changes},
+			status="Success", entity_type=spec.entity, entity_id=record.get("Id"))
+		self.note("updated", spec.entity, record, f"edited in QuickBooks: amended ({', '.join(changes)})", new.name)
 
-	def cancel_linked(self, si_name, qbo_invoice, how):
-		"""QuickBooks voided / deleted the invoice: cancel the Sales Invoice
+	def cancel_linked(self, spec, name, record, how):
+		"""QuickBooks voided / deleted the record: cancel the ERPNext document
 		without pushing anything back (from_quickbooks + pull flag)."""
 		from quickbooks_connector.api import log_action
 
-		si = frappe.get_doc("Sales Invoice", si_name)
-		si.flags.from_quickbooks = True
-		si.flags.ignore_permissions = True
-		si.cancel()
-		si.db_set({"quickbooks_sync_status": how, "quickbooks_last_sync": now_datetime()})
-		si.add_comment("Comment", _("Cancelled because the invoice was {0} in QuickBooks (Id {1}).").format(
-			how.lower(), qbo_invoice.get("Id")))
-		log_action(f"QuickBooks Invoice {how} -> ERPNext Sales Invoice Cancelled",
-			{"qb_id": qbo_invoice.get("Id"), "sales_invoice": si_name}, status="Success",
-			entity_type="Invoice", entity_id=qbo_invoice.get("Id"))
-		self.note("updated", qbo_invoice, f"{how.lower()} in QuickBooks: cancelled", si_name)
+		doc = frappe.get_doc(spec.doctype, name)
+		doc.flags.from_quickbooks = True
+		doc.flags.ignore_permissions = True
+		doc.cancel()
+		doc.db_set({"quickbooks_sync_status": how, "quickbooks_last_sync": now_datetime()})
+		doc.add_comment("Comment", _("Cancelled because the {0} was {1} in QuickBooks (Id {2}).").format(
+			spec.label, how.lower(), record.get("Id")))
+		log_action(f"QuickBooks {spec.entity} {how} -> ERPNext {spec.doctype} Cancelled",
+			{"qb_id": record.get("Id"), "document": name}, status="Success",
+			entity_type=spec.entity, entity_id=record.get("Id"))
+		self.note("updated", spec.entity, record, f"{how.lower()} in QuickBooks: cancelled", name)
 
-	def after_create(self, si, qbo_invoice):
+	def after_create(self, spec, doc, record):
 		from quickbooks_connector.api import log_action
 
-		check_tax_total(si, qbo_invoice)
+		check_totals(doc, record)
 		log_action(
-			"QuickBooks Invoice -> ERPNext Sales Invoice Created",
-			{"qb_id": qbo_invoice.get("Id"), "doc_number": qbo_invoice.get("DocNumber"), "sales_invoice": si.name,
-			 "grand_total": si.grand_total, "qb_total": qbo_invoice.get("TotalAmt")},
-			status="Success", entity_type="Invoice", entity_id=qbo_invoice.get("Id"),
+			f"QuickBooks {spec.entity} -> ERPNext {spec.doctype} Created",
+			{"qb_id": record.get("Id"), "doc_number": record.get("DocNumber"), "document": doc.name,
+			 "grand_total": doc.grand_total, "qb_total": record.get("TotalAmt")},
+			status="Success", entity_type=spec.entity, entity_id=record.get("Id"),
 		)
 
-	# -- building the Sales Invoice -------------------------------------------
+	# -- building the document ---------------------------------------------
 
-	def build_sales_invoice(self, qbo_invoice, amended_from=None):
-		customer = self.ensure_customer(qbo_invoice["CustomerRef"])
-		currency = (qbo_invoice.get("CurrencyRef") or {}).get("value") or frappe.get_cached_value(
+	def build(self, spec, record, amended_from=None):
+		sign = -1 if spec.is_return else 1
+		currency = (record.get("CurrencyRef") or {}).get("value") or frappe.get_cached_value(
 			"Company", self.company, "default_currency"
 		)
-		posting_date = getdate(qbo_invoice.get("TxnDate"))
-		due_date = getdate(qbo_invoice.get("DueDate") or qbo_invoice.get("TxnDate"))
+		posting_date = getdate(record.get("TxnDate"))
+		due_date = getdate(record.get("DueDate") or record.get("TxnDate"))
+		memo = (record.get("CustomerMemo") or {}).get("value") or record.get("PrivateNote") or record.get("Memo")
 
-		si = frappe.new_doc("Sales Invoice")
-		si.flags.from_quickbooks = True
-		si.flags.ignore_permissions = True
-		si.update({
+		doc = frappe.new_doc(spec.doctype)
+		doc.flags.from_quickbooks = True
+		doc.flags.ignore_permissions = True
+		doc.update({
 			"company": self.company,
-			"customer": customer,
 			"posting_date": posting_date,
 			"set_posting_time": 1,
 			"due_date": max(due_date, posting_date),
 			"currency": currency,
-			"conversion_rate": flt(qbo_invoice.get("ExchangeRate")) or 1,
-			"selling_price_list": selling_price_list(currency),
+			"conversion_rate": flt(record.get("ExchangeRate")) or 1,
 			"ignore_pricing_rule": 1,
 			"update_stock": 0,
 			"disable_rounded_total": 1,
-			"remarks": qbo_invoice.get("CustomerMemo", {}).get("value") or qbo_invoice.get("PrivateNote") or None,
-			"quickbooks_id": str(qbo_invoice["Id"]),
-			"quickbooks_entity": "Invoice",
-			"quickbooks_doc_number": qbo_invoice.get("DocNumber"),
+			"is_return": spec.is_return,
+			"remarks": memo or None,
+			"quickbooks_id": str(record["Id"]),
+			"quickbooks_entity": spec.entity,
+			"quickbooks_doc_number": record.get("DocNumber"),
 			"quickbooks_sync_status": "Synced",
 			"quickbooks_last_sync": now_datetime(),
+			"quickbooks_sync_token": str(record.get("SyncToken")),
 		})
-		if si.meta.has_field("quickbooks_sync_token"):
-			si.quickbooks_sync_token = str(qbo_invoice.get("SyncToken"))
+		party = self.ensure_party(spec, record[spec.party_ref])
+		if spec.selling:
+			doc.customer = party
+			doc.selling_price_list = price_list(currency, selling=True)
+		else:
+			doc.supplier = party
+			doc.buying_price_list = price_list(currency, selling=False)
+			doc.bill_no = record.get("DocNumber") or f"QB-{record['Id']}"
+			doc.bill_date = posting_date
 		if amended_from:
-			si.amended_from = amended_from
+			doc.amended_from = amended_from
 
 		income_account = self.settings.get("default_income_account") or frappe.get_cached_value(
 			"Company", self.company, "default_income_account"
 		)
-		for line in qbo_invoice.get("Line", []):
+		for line in record.get("Line", []):
 			kind = line.get("DetailType")
-			if kind == "SalesItemLineDetail":
-				detail = line["SalesItemLineDetail"]
+			if kind in ("SalesItemLineDetail", "ItemBasedExpenseLineDetail"):
+				detail = line[kind]
 				qty = flt(detail.get("Qty")) or 1
 				rate = flt(detail.get("UnitPrice")) if detail.get("UnitPrice") is not None else flt(line.get("Amount")) / qty
-				si.append("items", {
+				row = {
 					"item_code": self.ensure_item(detail["ItemRef"]),
 					"description": line.get("Description") or detail["ItemRef"].get("name"),
-					"qty": qty,
+					"qty": sign * qty,
 					"rate": rate,
-					"income_account": income_account,
+				}
+				if spec.selling:
+					row["income_account"] = income_account
+				doc.append("items", row)
+			elif kind == "AccountBasedExpenseLineDetail":
+				account_ref = line[kind]["AccountRef"]
+				doc.append("items", {
+					"item_code": generic_expense_item(),
+					"item_name": account_ref.get("name") or GENERIC_EXPENSE_ITEM,
+					"description": line.get("Description") or account_ref.get("name"),
+					"qty": sign * 1,
+					"rate": flt(line.get("Amount")),
+					"expense_account": self.ensure_expense_account(account_ref),
 				})
 			elif kind == "DiscountLineDetail":
-				si.apply_discount_on = "Net Total"
-				si.discount_amount = flt(si.discount_amount) + flt(line.get("Amount"))
-		if not si.items:
-			frappe.throw(_("QuickBooks invoice {0} has no item lines").format(qbo_invoice.get("Id")))
+				doc.apply_discount_on = "Net Total"
+				doc.discount_amount = flt(doc.discount_amount) + sign * flt(line.get("Amount"))
+		if not doc.items:
+			frappe.throw(_("QuickBooks {0} {1} has no lines ERPNext can use").format(spec.label, record.get("Id")))
 
-		for tax_line in (qbo_invoice.get("TxnTaxDetail") or {}).get("TaxLine", []):
+		for tax_line in (record.get("TxnTaxDetail") or {}).get("TaxLine", []):
 			amount = flt(tax_line.get("Amount"))
 			if not amount:
 				continue
 			detail = tax_line.get("TaxLineDetail") or {}
 			rate_name, percent = self.tax_rate(detail)
-			si.append("taxes", {
+			row = {
 				"charge_type": "Actual",
-				"account_head": self.ensure_tax_account(rate_name, percent, qbo_invoice),
+				"account_head": self.ensure_tax_account(rate_name, percent, record),
 				"description": f"{rate_name} ({flt(percent)}%)",
-				"tax_amount": amount,
-			})
-		return si
+				"tax_amount": sign * amount,
+			}
+			if not spec.selling:
+				row.update({"category": "Total", "add_deduct_tax": "Add"})
+			doc.append("taxes", row)
+		return doc
+
+	# kept for callers/tests of the invoice-only version
+	def build_sales_invoice(self, record, amended_from=None):
+		return self.build(SPECS["Invoice"], record, amended_from)
 
 	# -- masters ---------------------------------------------------------------
 
-	def ensure_customer(self, ref):
-		from quickbooks_connector.api import create_or_update_customer
+	def ensure_party(self, spec, ref):
+		from quickbooks_connector.api import create_or_update_customer, create_or_update_supplier
 
-		name = frappe.db.get_value("Customer", {"quickbooks_id": ref["value"]})
+		doctype = spec.party_type
+		name_field = "customer_name" if doctype == "Customer" else "supplier_name"
+		name = frappe.db.get_value(doctype, {"quickbooks_id": ref["value"]})
 		if name:
 			return name
-		name = frappe.db.get_value("Customer", {"customer_name": ref.get("name"), "quickbooks_id": ["is", "not set"]})
+		name = frappe.db.get_value(doctype, {name_field: ref.get("name"), "quickbooks_id": ["is", "not set"]})
 		if name:
-			frappe.db.set_value("Customer", name, "quickbooks_id", ref["value"], update_modified=False)
+			frappe.db.set_value(doctype, name, "quickbooks_id", ref["value"], update_modified=False)
 			return name
-		qbo_customer = self.api.make_request(f"customer/{ref['value']}", params={"minorversion": MINOR_VERSION})["Customer"]
-		if create_or_update_customer(qbo_customer) == "error":
-			frappe.throw(_("Could not create customer {0} (see Error Log: Customer Processing Error)").format(ref.get("name")))
-		name = frappe.db.get_value("Customer", {"quickbooks_id": ref["value"]})
+		if doctype == "Customer":
+			qbo = self.api.make_request(f"customer/{ref['value']}", params={"minorversion": MINOR_VERSION})["Customer"]
+			result = create_or_update_customer(qbo)
+		else:
+			qbo = self.api.make_request(f"vendor/{ref['value']}", params={"minorversion": MINOR_VERSION})["Vendor"]
+			result = create_or_update_supplier(qbo)
+		if result == "error":
+			frappe.throw(_("Could not create {0} {1} (see Error Log)").format(_(doctype), ref.get("name")))
+		name = frappe.db.get_value(doctype, {"quickbooks_id": ref["value"]})
 		if not name:
-			frappe.throw(_("Customer {0} was not created").format(ref.get("name")))
+			frappe.throw(_("{0} {1} was not created").format(_(doctype), ref.get("name")))
 		return name
+
+	def ensure_customer(self, ref):
+		return self.ensure_party(SPECS["Invoice"], ref)
 
 	def ensure_item(self, ref):
 		from quickbooks_connector.api import create_or_update_item
@@ -413,6 +522,36 @@ class PullContext:
 			frappe.throw(_("Item {0} was not created").format(ref.get("name")))
 		return name
 
+	def ensure_expense_account(self, ref):
+		"""ERPNext account for a QuickBooks expense account on a bill line:
+		same name in the company, else created under the expense group."""
+		qbo_name = (ref.get("name") or "").split(":")[-1].strip()
+		if ref["value"] not in self._qbo_accounts:
+			self._qbo_accounts[ref["value"]] = self.api.make_request(
+				f"account/{ref['value']}", params={"minorversion": MINOR_VERSION}).get("Account", {})
+		qbo = self._qbo_accounts[ref["value"]]
+		qbo_name = qbo.get("Name") or qbo_name
+		existing = frappe.db.get_value(
+			"Account", {"company": self.company, "account_name": qbo_name, "is_group": 0, "root_type": "Expense"})
+		if existing:
+			return existing
+		if qbo.get("Classification") and qbo.get("Classification") != "Expense":
+			frappe.throw(_("Line uses QuickBooks account {0} ({1}), which is not an expense account; "
+				"create it in ERPNext with the same name first").format(qbo_name, qbo.get("AccountType")))
+		parent = self.settings.get("expense_parent_account") or frappe.db.get_value(
+			"Account", {"company": self.company, "is_group": 1, "account_name": "Indirect Expenses"})
+		if not parent:
+			frappe.throw(_("Set 'Parent Group for Pulled Expense Accounts' in Quickbooks Setting"))
+		account = frappe.get_doc({
+			"doctype": "Account",
+			"account_name": qbo_name,
+			"parent_account": parent,
+			"company": self.company,
+		})
+		account.flags.ignore_permissions = True
+		account.insert()
+		return account.name
+
 	# -- tax ---------------------------------------------------------------
 
 	def tax_rate(self, detail):
@@ -424,8 +563,8 @@ class PullContext:
 		name, value = self._tax_rates.get(rate_id, (ref.get("name") or "Sales tax", None))
 		return name, detail.get("TaxPercent") if detail.get("TaxPercent") is not None else value
 
-	def ensure_tax_account(self, rate_name, percent, qbo_invoice):
-		state = ((qbo_invoice.get("ShipAddr") or qbo_invoice.get("BillAddr") or {}).get("CountrySubDivisionCode") or "").strip()
+	def ensure_tax_account(self, rate_name, percent, record):
+		state = ((record.get("ShipAddr") or record.get("BillAddr") or {}).get("CountrySubDivisionCode") or "").strip()
 		account_name = f"{state} - {rate_name}" if state and not rate_name.upper().startswith(state.upper()) else rate_name
 		account_name = account_name[:120]
 		existing = frappe.db.get_value("Account", {"company": self.company, "account_name": account_name, "is_group": 0})
@@ -452,14 +591,14 @@ class PullContext:
 # ------------------------------------------------------------------ helpers
 
 
-def linked_sales_invoice(qb_id):
-	"""Submitted (else cancelled) Sales Invoice already linked to this QBO Invoice."""
+def linked_doc(spec, qb_id):
+	"""Submitted (else cancelled) ERPNext document linked to this QBO record.
+	QuickBooks transaction ids share one sequence, so the doctype and
+	is_return tell an Invoice id from a CreditMemo id (Bill / VendorCredit)."""
 	for docstatus in (1, 2):
 		row = frappe.db.get_value(
-			"Sales Invoice",
-			# QuickBooks transaction ids share one sequence, so is_return = 0
-			# is enough to tell an Invoice id from a CreditMemo id.
-			{"quickbooks_id": qb_id, "is_return": 0, "docstatus": docstatus},
+			spec.doctype,
+			{"quickbooks_id": qb_id, "is_return": spec.is_return, "docstatus": docstatus},
 			["name", "docstatus"],
 			as_dict=True,
 			order_by="creation desc",
@@ -469,71 +608,110 @@ def linked_sales_invoice(qb_id):
 	return None
 
 
+def linked_sales_invoice(qb_id):
+	return linked_doc(SPECS["Invoice"], qb_id)
+
+
+def generic_expense_item():
+	"""Non-stock item used for QuickBooks bill lines that post to an
+	account instead of an item; the row's expense account carries the meaning."""
+	if frappe.db.exists("Item", GENERIC_EXPENSE_ITEM):
+		return GENERIC_EXPENSE_ITEM
+	item = frappe.get_doc({
+		"doctype": "Item",
+		"item_code": GENERIC_EXPENSE_ITEM,
+		"item_name": GENERIC_EXPENSE_ITEM,
+		"item_group": frappe.db.get_value("Item Group", {"is_group": 0}) or "All Item Groups",
+		"stock_uom": "Nos",
+		"is_stock_item": 0,
+		"is_sales_item": 0,
+		"is_purchase_item": 1,
+		"description": "Bill / vendor credit lines pulled from QuickBooks that post to an expense account",
+	})
+	item.flags.ignore_permissions = True
+	item.insert()
+	return item.name
+
+
 def _money(value):
-	return round(flt(value), 2)
+	return round(abs(flt(value)), 2)
 
 
-def financial_changes(si, qbo_invoice):
-	"""Names of the financial differences between a Sales Invoice and the
-	QuickBooks invoice; empty when only memo / notes / email changed."""
+def _line_key(row_item_code):
+	qb_id = frappe.db.get_value("Item", row_item_code, "quickbooks_id")
+	return str(qb_id) if qb_id else "account"
+
+
+def financial_changes(doc, record, spec=None):
+	"""Names of the financial differences between an ERPNext document and the
+	QuickBooks record; empty when only memo / notes / email changed.
+	Amounts are compared without sign (returns are negative in ERPNext)."""
+	spec = spec or SPECS["Invoice"]
 	changes = []
-	qbo_lines = sorted(
-		(str(l["SalesItemLineDetail"]["ItemRef"]["value"]), _money(l["SalesItemLineDetail"].get("Qty") or 1),
-		 _money(l.get("Amount")))
-		for l in qbo_invoice.get("Line", []) if l.get("DetailType") == "SalesItemLineDetail"
-	)
-	item_ids = {r.item_code: frappe.db.get_value("Item", r.item_code, "quickbooks_id") for r in si.items}
-	erp_lines = sorted((str(item_ids[r.item_code]), _money(r.qty), _money(r.amount)) for r in si.items)
-	if qbo_lines != erp_lines:
+	qbo_lines = []
+	for line in record.get("Line", []):
+		kind = line.get("DetailType")
+		if kind in ("SalesItemLineDetail", "ItemBasedExpenseLineDetail"):
+			detail = line[kind]
+			qbo_lines.append((str(detail["ItemRef"]["value"]), _money(detail.get("Qty") or 1), _money(line.get("Amount"))))
+		elif kind == "AccountBasedExpenseLineDetail":
+			qbo_lines.append(("account", 1.0, _money(line.get("Amount"))))
+	erp_lines = [(_line_key(r.item_code), _money(r.qty), _money(r.amount)) for r in doc.items]
+	if sorted(qbo_lines) != sorted(erp_lines):
 		changes.append("lines")
-	if abs(_money((qbo_invoice.get("TxnTaxDetail") or {}).get("TotalTax")) - _money(si.total_taxes_and_charges)) > 0.01:
+	if abs(_money((record.get("TxnTaxDetail") or {}).get("TotalTax")) - _money(doc.total_taxes_and_charges)) > 0.01:
 		changes.append("tax")
-	if abs(_money(qbo_invoice.get("TotalAmt")) - _money(si.grand_total)) > 0.01:
+	if abs(_money(record.get("TotalAmt")) - _money(doc.grand_total)) > 0.01:
 		changes.append("total")
-	currency = (qbo_invoice.get("CurrencyRef") or {}).get("value")
-	if currency and currency != si.currency:
+	currency = (record.get("CurrencyRef") or {}).get("value")
+	if currency and currency != doc.currency:
 		changes.append("currency")
-	if qbo_invoice.get("TxnDate") and getdate(qbo_invoice["TxnDate"]) != getdate(si.posting_date):
+	if record.get("TxnDate") and getdate(record["TxnDate"]) != getdate(doc.posting_date):
 		changes.append("date")
-	if str((qbo_invoice.get("CustomerRef") or {}).get("value")) != str(frappe.db.get_value("Customer", si.customer, "quickbooks_id")):
-		changes.append("customer")
+	party_field = "customer" if spec.selling else "supplier"
+	party_qb_id = frappe.db.get_value(spec.party_type, getattr(doc, party_field), "quickbooks_id")
+	if str((record.get(spec.party_ref) or {}).get("value")) != str(party_qb_id):
+		changes.append("customer" if spec.selling else "vendor")
 	return changes
 
 
-def has_payments(si):
+def has_payments(doc):
 	if frappe.db.exists("Payment Entry Reference",
-		{"reference_doctype": "Sales Invoice", "reference_name": si.name, "docstatus": 1}):
+		{"reference_doctype": doc.doctype, "reference_name": doc.name, "docstatus": 1}):
 		return True
-	return abs(flt(si.outstanding_amount) - flt(si.grand_total)) > 0.01
+	return abs(flt(doc.outstanding_amount) - flt(doc.grand_total)) > 0.01
 
 
-def selling_price_list(currency):
-	name = frappe.db.get_value("Price List", {"selling": 1, "enabled": 1, "currency": currency})
+def price_list(currency, selling):
+	field = "selling" if selling else "buying"
+	name = frappe.db.get_value("Price List", {field: 1, "enabled": 1, "currency": currency})
 	if name:
 		return name
 	pl = frappe.get_doc({
 		"doctype": "Price List",
-		"price_list_name": f"QuickBooks Selling {currency}",
+		"price_list_name": f"QuickBooks {'Selling' if selling else 'Buying'} {currency}",
 		"currency": currency,
-		"selling": 1,
+		field: 1,
 		"enabled": 1,
 	})
 	pl.insert(ignore_permissions=True)
 	return pl.name
 
 
-def check_tax_total(si, qbo_invoice):
-	"""Tax rows must add up to QuickBooks' TotalTax (± 0.01)."""
-	qb_total_tax = flt((qbo_invoice.get("TxnTaxDetail") or {}).get("TotalTax"))
-	erp_total_tax = flt(si.total_taxes_and_charges)
-	if abs(flt(qb_total_tax - erp_total_tax, 2)) > 0.01:
-		si.add_comment(
-			"Comment",
-			_("Tax check: QuickBooks TotalTax is {0} but the tax rows add up to {1}.").format(qb_total_tax, erp_total_tax),
-		)
-	if abs(flt(flt(qbo_invoice.get("TotalAmt")) - flt(si.grand_total), 2)) > 0.01:
-		si.add_comment(
-			"Comment",
-			_("Total check: QuickBooks total is {0} but ERPNext grand total is {1}.").format(
-				qbo_invoice.get("TotalAmt"), si.grand_total),
-		)
+def selling_price_list(currency):
+	return price_list(currency, selling=True)
+
+
+def check_totals(doc, record):
+	"""Tax rows and total must match QuickBooks (± 0.01), sign ignored."""
+	qb_total_tax = _money((record.get("TxnTaxDetail") or {}).get("TotalTax"))
+	erp_total_tax = _money(doc.total_taxes_and_charges)
+	if abs(qb_total_tax - erp_total_tax) > 0.01:
+		doc.add_comment("Comment", _("Tax check: QuickBooks TotalTax is {0} but the tax rows add up to {1}.").format(
+			qb_total_tax, erp_total_tax))
+	if abs(_money(record.get("TotalAmt")) - _money(doc.grand_total)) > 0.01:
+		doc.add_comment("Comment", _("Total check: QuickBooks total is {0} but ERPNext grand total is {1}.").format(
+			record.get("TotalAmt"), doc.grand_total))
+
+
+check_tax_total = check_totals

@@ -434,8 +434,14 @@ class QuickBooksAPI:
             frappe.log_error("QuickBooks HTTP Error", f"{url}\n{details}")
             frappe.throw(_(qb_fault_message(details) or details or str(e)))
         except requests.exceptions.RequestException as e:
-            frappe.log_error("QuickBooks Network Error", str(e))
-            frappe.throw(_("Network error while calling QuickBooks"))
+            # A slow or dropped QuickBooks reply (seen on the sandbox: 60 s
+            # read timeout) is retried twice before giving up.
+            if isinstance(e, (requests.exceptions.Timeout, requests.exceptions.ConnectionError)) and retry_count < 2:
+                import time
+                time.sleep(2 * (retry_count + 1))
+                return self.make_request(endpoint, method, data, params, retry_count + 1)
+            frappe.log_error("QuickBooks Network Error", f"{endpoint}: {e}")
+            frappe.throw(_("Network error while calling QuickBooks: {0}").format(str(e)[:200]))
         except frappe.ValidationError:
             raise
         except Exception as e:
@@ -1705,6 +1711,7 @@ def create_qb_bill_from_purchase_invoice(pi):
 
         
         _mark_purchase_invoice_sync_success(pi, qb_bill_id, pi.name)
+        _store_sync_token("Purchase Invoice", pi.name, qb_bill)
 
         log_action(
             "ERPNext Purchase Invoice -> QuickBooks Bill Created",
@@ -3424,7 +3431,9 @@ def log_action(action, details, status="Info", settings_name=None, entity_type=N
         log_entry = {
             "doctype": "Quickbooks Sync Log",
             "action": action,
-            "details": json.dumps(details, indent=2, default=str),
+            # the doctype's field for details is "long_text"; "details" was
+            # never stored
+            "long_text": json.dumps(details, indent=2, default=str),
             "timestamp": now_datetime(),
             "status": status,
             "quickbook_settings": settings_name,
@@ -3804,6 +3813,7 @@ def manual_create_credit_memo(sales_invoice_name):
 
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_id", credit_memo_id)
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_entity", "CreditMemo")
+        _store_sync_token("Sales Invoice", sales_invoice_name, credit_memo)
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_error", tax_warning or "")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -3892,6 +3902,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", vendor_credit_id)
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "VendorCredit")
+        _store_sync_token("Purchase Invoice", purchase_invoice_name, data.get("VendorCredit"))
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_status", "Synced")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -4217,6 +4228,7 @@ def manual_amend_bill(purchase_invoice_name):
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", original_qb_id)
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "Bill")
+        _store_sync_token("Purchase Invoice", purchase_invoice_name, response.json().get("Bill"))
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_status", "Synced")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())

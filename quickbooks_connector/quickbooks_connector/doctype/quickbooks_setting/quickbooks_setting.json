@@ -43,6 +43,7 @@
   "column_break_pull",
   "default_income_account",
   "tax_parent_account",
+  "expense_parent_account",
   "section_break_sync",
   "sync_accounts",
   "sync_customers",
@@ -264,7 +265,7 @@
    "fieldname": "enable_auto_pull",
    "fieldtype": "Check",
    "label": "Enable Auto Pull (every 5 minutes)",
-   "description": "Pull new, changed, voided and deleted QuickBooks invoices, then payments, every 5 minutes."
+   "description": "Pull new, changed and deleted QuickBooks invoices, credit memos, bills and vendor credits, then payments, every 5 minutes."
   },
   {
    "fieldname": "last_pull_at",
@@ -290,6 +291,13 @@
    "label": "Parent Group for Pulled Tax Accounts",
    "options": "Account",
    "description": "Tax accounts for QuickBooks tax rates are created under this group. Blank: Duties and Taxes."
+  },
+  {
+   "fieldname": "expense_parent_account",
+   "fieldtype": "Link",
+   "label": "Parent Group for Pulled Expense Accounts",
+   "options": "Account",
+   "description": "Expense accounts used on QuickBooks bill lines are created under this group. Blank: Indirect Expenses."
   },
   {
    "fieldname": "section_break_sync",
@@ -357,7 +365,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 13:09:05.859396",
+ "modified": "2026-12-01 17:40:12.106854",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

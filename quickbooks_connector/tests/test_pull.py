@@ -69,14 +69,14 @@ class TestHelpers(unittest.TestCase):
 			if inv["Id"] == "2":
 				frappe.throw("Closed accounting period")
 
-		with mock.patch.object(ctx, "apply", side_effect=apply), \
+		with mock.patch.object(ctx, "apply", side_effect=lambda entity, inv: apply(inv)), \
 			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch("quickbooks_connector.api.log_action") as log:
 			for i in ("1", "2", "3"):
-				ctx.process({"Id": i, "DocNumber": f"D{i}"})
+				ctx.process("Invoice", {"Id": i, "DocNumber": f"D{i}"})
 			rollback = frappe.db.rollback.call_args_list
 		self.assertEqual(calls, ["1", "2", "3"])
 		self.assertEqual(len(rollback), 1)
-		self.assertEqual(rollback[0].kwargs, {"save_point": "qb_pull_invoice"})
+		self.assertEqual(rollback[0].kwargs, {"save_point": "qb_pull_record"})
 		self.assertEqual(ctx.summary()["failed"], 1)
 		self.assertIn("Closed accounting period", ctx.failed[0]["reason"])
 		self.assertEqual(log.call_args.kwargs["status"], "Failed")
@@ -88,8 +88,10 @@ class TestScheduledPull(unittest.TestCase):
 		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
 			mock.patch.object(qb_pull, "run_pull", side_effect=invoice_error) as pull, \
 			mock.patch("quickbooks_connector.api.sync_payments") as payments, \
+			mock.patch("quickbooks_connector.api.sync_bill_payments") as bill_payments, \
 			mock.patch("quickbooks_connector.api.log_action") as log, mock.patch.object(frappe, "db", mock.MagicMock()):
 			qb_pull.scheduled_pull()
+		self.bill_payments = bill_payments
 		return pull, payments, log
 
 	def test_off_does_nothing(self):
@@ -101,11 +103,12 @@ class TestScheduledPull(unittest.TestCase):
 		pull, payments, _ = self._run(1)
 		pull.assert_called_once()
 		payments.assert_called_once()
+		self.bill_payments.assert_called_once()
 
 	def test_invoice_failure_still_pulls_payments(self):
 		pull, payments, log = self._run(1, invoice_error=Exception("QuickBooks down"))
 		payments.assert_called_once()
-		self.assertIn("invoices failed", log.call_args[0][0])
+		self.assertIn("transactions failed", log.call_args[0][0])
 
 	def test_registered_every_5_minutes(self):
 		from quickbooks_connector import hooks
@@ -117,7 +120,7 @@ class TestVoidAndDelete(unittest.TestCase):
 	def _ctx(self):
 		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		ctx.cancel_linked = mock.MagicMock()
-		ctx.run_in_savepoint = lambda inv, fn: fn()
+		ctx.run_in_savepoint = lambda entity, inv, fn: fn()
 		return ctx
 
 	def test_cdc_deleted_and_voided_cancel_linked_submitted(self):
@@ -130,21 +133,22 @@ class TestVoidAndDelete(unittest.TestCase):
 		]}]}]}
 		linked = {"1": frappe._dict(name="SI-1", docstatus=1), "2": frappe._dict(name="SI-2", docstatus=1),
 			"3": frappe._dict(name="SI-3", docstatus=1), "4": frappe._dict(name="SI-4", docstatus=2)}
-		with mock.patch.object(qb_pull, "linked_sales_invoice", side_effect=lambda i: linked.get(i)):
+		with mock.patch.object(qb_pull, "linked_doc", side_effect=lambda spec, i: linked.get(i)):
 			qb_pull.pull_deleted_and_voided(ctx, "2026-12-01 10:00:00")
-		calls = [(c.args[0], c.args[2]) for c in ctx.cancel_linked.call_args_list]
+		calls = [(c.args[1], c.args[3]) for c in ctx.cancel_linked.call_args_list]
 		self.assertEqual(calls, [("SI-1", "Deleted"), ("SI-2", "Voided")])
 		params = ctx.api.make_request.call_args.kwargs["params"]
-		self.assertEqual(params["entities"], "Invoice")
+		self.assertEqual(params["entities"], "Invoice,CreditMemo,Bill,VendorCredit")
 
 	def test_query_void_on_linked_cancels(self):
 		ctx = self._ctx()
-		ctx.on_linked({"Id": "2", "TotalAmt": 0, "PrivateNote": "Voided"}, frappe._dict(name="SI-2", docstatus=1))
+		ctx.on_linked(qb_pull.SPECS["Invoice"], {"Id": "2", "TotalAmt": 0, "PrivateNote": "Voided"}, frappe._dict(name="SI-2", docstatus=1))
 		ctx.cancel_linked.assert_called_once()
 
 	def test_already_cancelled_is_left_alone(self):
 		ctx = self._ctx()
-		ctx.on_linked({"Id": "2", "TotalAmt": 0, "PrivateNote": "Voided"}, frappe._dict(name="SI-2", docstatus=2))
+		with mock.patch.object(frappe, "db", mock.MagicMock()):
+			ctx.on_linked(qb_pull.SPECS["Invoice"], {"Id": "2", "TotalAmt": 0, "PrivateNote": "Voided"}, frappe._dict(name="SI-2", docstatus=2))
 		ctx.cancel_linked.assert_not_called()
 		self.assertEqual(ctx.skipped[0]["reason"], "already in ERPNext")
 
@@ -189,7 +193,7 @@ class TestEditDetection(unittest.TestCase):
 			mock.patch.object(qb_pull, "financial_changes", return_value=changes), \
 			mock.patch.object(qb_pull, "has_payments", return_value=paid):
 			frappe.db.get_value.return_value = stored_token
-			ctx.on_linked(self._qbo(), frappe._dict(name="SI-1", docstatus=1))
+			ctx.on_linked(qb_pull.SPECS["Invoice"], self._qbo(), frappe._dict(name="SI-1", docstatus=1))
 		return ctx, si
 
 	def test_same_token_skipped(self):
@@ -210,3 +214,103 @@ class TestEditDetection(unittest.TestCase):
 		ctx, si = self._route("4", ["lines"], paid=True)
 		ctx.amend_from_qbo.assert_not_called()
 		self.assertIn("needs manual amend", si.add_comment.call_args[0][1])
+
+
+class TestPurchaseAndReliability(unittest.TestCase):
+	def test_cursor_stays_before_failed_record(self):
+		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		started = frappe.utils.get_datetime("2026-12-01 18:00:00")
+		self.assertEqual(ctx.next_cursor(started), started)
+		failed_at = "2026-12-01T03:30:00-08:00"  # 17:00 IST
+		ctx.note("failed", "Bill", {"Id": "9", "MetaData": {"LastUpdatedTime": failed_at}}, "timeout")
+		cursor = ctx.next_cursor(started)
+		self.assertLess(cursor, qb_pull.from_qbo_datetime(failed_at))
+		self.assertLess(cursor, started)
+
+	def test_missing_token_records_baseline_without_comparing(self):
+		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		ctx.on_edit = mock.MagicMock()
+		with mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.return_value = None  # no stored SyncToken (pushed before tokens existed)
+			ctx.on_linked(qb_pull.SPECS["Bill"], {"Id": "180", "SyncToken": "3"}, frappe._dict(name="PINV-1", docstatus=1))
+			stored = frappe.db.set_value.call_args[0]
+		ctx.on_edit.assert_not_called()
+		self.assertEqual(stored, ("Purchase Invoice", "PINV-1", "quickbooks_sync_token", "3"))
+
+	def test_purchase_lines_compare_account_and_item_lines(self):
+		doc = SimpleNamespace(items=[SimpleNamespace(item_code="QuickBooks Expense", qty=1, amount=150),
+			SimpleNamespace(item_code="W", qty=3, amount=60)], total_taxes_and_charges=0, grand_total=210,
+			currency="USD", posting_date="2026-12-01", supplier="V")
+		record = {"Line": [
+			{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 150, "AccountBasedExpenseLineDetail": {"AccountRef": {"value": "66"}}},
+			{"DetailType": "ItemBasedExpenseLineDetail", "Amount": 60, "ItemBasedExpenseLineDetail": {"ItemRef": {"value": "21"}, "Qty": 3}}],
+			"TotalAmt": 210, "TxnDate": "2026-12-01", "VendorRef": {"value": "77"}, "CurrencyRef": {"value": "USD"}}
+		ids = {("Item", "QuickBooks Expense"): None, ("Item", "W"): "21", ("Supplier", "V"): "77"}
+		with mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.side_effect = lambda dt, name, field: ids[(dt, name)]
+			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["Bill"]), [])
+			record["Line"][0]["Amount"] = 175
+			record["TotalAmt"] = 235
+			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["Bill"]), ["lines", "total"])
+
+	def test_returns_compare_without_sign(self):
+		doc = SimpleNamespace(items=[SimpleNamespace(item_code="KIT", qty=-1, amount=-120)], total_taxes_and_charges=-12.9,
+			grand_total=-132.9, currency="USD", posting_date="2026-12-01", customer="Bay")
+		record = {"Line": [{"DetailType": "SalesItemLineDetail", "Amount": 120, "SalesItemLineDetail": {"ItemRef": {"value": "42"}, "Qty": 1}}],
+			"TxnTaxDetail": {"TotalTax": 12.9}, "TotalAmt": 132.9, "TxnDate": "2026-12-01", "CustomerRef": {"value": "66"}}
+		ids = {("Item", "KIT"): "42", ("Customer", "Bay"): "66"}
+		with mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.side_effect = lambda dt, name, field: ids[(dt, name)]
+			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["CreditMemo"]), [])
+
+	def test_specs(self):
+		self.assertEqual(qb_pull.PULL_ORDER, ("Invoice", "CreditMemo", "Bill", "VendorCredit"))
+		self.assertEqual((qb_pull.SPECS["VendorCredit"].doctype, qb_pull.SPECS["VendorCredit"].is_return), ("Purchase Invoice", 1))
+		self.assertEqual(qb_pull.SPECS["Bill"].party_ref, "VendorRef")
+
+
+class TestApiReliability(unittest.TestCase):
+	def _client(self):
+		from quickbooks_connector import api
+		from quickbooks_connector.tests.utils import make_settings
+
+		client = api.QuickBooksAPI.__new__(api.QuickBooksAPI)
+		client.settings = make_settings(environment="Sandbox", api_endpoint_sandbox=None)
+		client.max_retries, client.timeout = 3, 1
+		return client
+
+	def test_timeout_retried_then_succeeds(self):
+		import requests
+
+		from quickbooks_connector import api
+
+		ok = requests.Response()
+		ok.status_code, ok._content = 200, b'{"Invoice": {"Id": "1"}}'
+		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+			mock.patch.object(api.requests, "request", side_effect=[requests.exceptions.ReadTimeout("slow"), ok]) as req, \
+			mock.patch("time.sleep"):
+			self.assertEqual(self._client().make_request("invoice/1"), {"Invoice": {"Id": "1"}})
+		self.assertEqual(req.call_count, 2)
+
+	def test_timeout_gives_up_after_two_retries(self):
+		import requests
+
+		from quickbooks_connector import api
+
+		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+			mock.patch.object(api.requests, "request", side_effect=requests.exceptions.ReadTimeout("slow")) as req, \
+			mock.patch("time.sleep"), mock.patch.object(frappe, "log_error"):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				self._client().make_request("invoice/1")
+		self.assertEqual(req.call_count, 3)
+		self.assertIn("Network error while calling QuickBooks", str(ctx.exception))
+
+	def test_log_details_are_stored(self):
+		from quickbooks_connector.api import log_action
+
+		log_action("Pull test details", {"qb_id": "249", "error": "boom"}, status="Failed")
+		stored = frappe.db.get_value("Quickbooks Sync Log", {"action": "Pull test details"}, "long_text")
+		frappe.db.rollback()
+		frappe.db.delete("Quickbooks Sync Log", {"action": "Pull test details"})
+		frappe.db.commit()
+		self.assertIn('"qb_id": "249"', stored)

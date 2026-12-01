@@ -172,6 +172,18 @@
   },
   {
     "doctype": "Custom Field",
+    "name": "Purchase Invoice-quickbooks_sync_token",
+    "dt": "Purchase Invoice",
+    "fieldname": "quickbooks_sync_token",
+    "fieldtype": "Data",
+    "label": "QuickBooks SyncToken",
+    "insert_after": "quickbooks_entity",
+    "read_only": 1,
+    "no_copy": 1,
+    "description": "SyncToken of the QuickBooks Bill / VendorCredit at the last push or pull"
+  },
+  {
+    "doctype": "Custom Field",
     "name": "Payment Entry-quickbooks_payment_id",
     "dt": "Payment Entry",
     "fieldname": "quickbooks_payment_id",
