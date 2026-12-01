@@ -516,3 +516,32 @@ class TestDeleteKeepsARecord(unittest.TestCase):
 		doc, logs, _ = self._run("Sales Invoice", "Invoice", 0)
 		self.assertFalse(doc.get("comments"))
 		self.assertNotIn("deleted", logs[0][0][0])
+
+
+class TestCheckCancelledBills(unittest.TestCase):
+	"""bench execute quickbooks_connector.patches.check_cancelled_bills.run"""
+
+	def test_reports_active_and_removed_without_writes(self):
+		from unittest import mock
+
+		import frappe
+
+		from quickbooks_connector.patches import check_cancelled_bills as check
+
+		docs = [
+			frappe._dict(name="PINV-1", quickbooks_id="148", entity="Bill", quickbooks_sync_status="Voided"),
+			frappe._dict(name="SINV-RET-1", quickbooks_id="147", entity="CreditMemo", quickbooks_sync_status="Synced"),
+		]
+		responses = {
+			"148": _response(200, {"Bill": {"Id": "148", "DocNumber": "PINV-1", "TotalAmt": 106.25, "Balance": 106.25}}),
+			"147": _response(400, {"Fault": {"Error": [{"code": "610", "Message": "Object Not Found"}]}}),
+		}
+		with mock.patch.object(check, "candidates", return_value=docs), \
+			mock.patch.object(check, "QuickBooksAPI"), mock.patch.object(check, "get_valid_access_token"), \
+			mock.patch.object(check.requests, "get", side_effect=lambda url, **k: responses[url.split("/")[-1].split("?")[0]]) as get, \
+			mock.patch.object(frappe, "db", mock.MagicMock()) as db, mock.patch("builtins.print"):
+			result = check.run()
+		self.assertEqual(result, {"checked": 2, "still_active": 1, "removed": 1, "errors": 0})
+		self.assertEqual(get.call_count, 2)
+		db.set_value.assert_not_called()
+		db.commit.assert_not_called()
