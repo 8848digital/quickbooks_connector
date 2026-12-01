@@ -186,7 +186,8 @@ class FakeRemoveAPI:
 				frappe.throw("QuickBooks error 610: Object Not Found")
 			entity = endpoint.split("/")[0]
 			name = {"invoice": "Invoice", "creditmemo": "CreditMemo", "bill": "Bill", "vendorcredit": "VendorCredit"}[entity]
-			return {name: {"Id": endpoint.split("/")[1], "SyncToken": "3"}}
+			return {name: {"Id": endpoint.split("/")[1], "SyncToken": "3", "DocNumber": "ACC-1",
+				"TotalAmt": 10.0, "CurrencyRef": {"value": "USD"}, "TxnDate": "2026-12-01"}}
 		return {}
 
 
@@ -205,16 +206,15 @@ class TestCancelRemovesRightEntity(unittest.TestCase):
 		fake = fake or FakeRemoveAPI()
 		with mock.patch.object(api, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
 			mock.patch.object(api, "QuickBooksAPI", return_value=fake), \
-			mock.patch.object(api, "log_action"), \
+			mock.patch.object(api, "log_action") as log, \
 			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "log_error"):
 			api.on_cancel_remove_from_qb(doc)
 			set_value = frappe.db.set_value.call_args
+		self.log_calls = log.call_args_list
 		return fake.calls, set_value
 
 	def _doc(self, doctype, is_return=0, entity=None):
-		import frappe
-
-		return frappe._dict(doctype=doctype, name="DOC-1", quickbooks_id="147", is_return=is_return, quickbooks_entity=entity)
+		return _CommentDoc(doctype=doctype, name="DOC-1", quickbooks_id="147", is_return=is_return, quickbooks_entity=entity)
 
 	def test_credit_note_deletes_credit_memo(self):
 		calls, set_value = self._cancel(self._doc("Sales Invoice", is_return=1, entity="CreditMemo"))
@@ -252,7 +252,7 @@ class TestCancelRemovesRightEntity(unittest.TestCase):
 
 	def test_not_synced_makes_no_call(self):
 		doc = self._doc("Sales Invoice")
-		doc.quickbooks_id = None
+		doc["quickbooks_id"] = None
 		calls, _ = self._cancel(doc)
 		self.assertEqual(calls, [])
 
@@ -459,3 +459,60 @@ class TestAmendmentClearsCopiedFields(unittest.TestCase):
 			frappe.db.get_value.return_value = "177"
 			h.on_sales_invoice_submit(doc)
 			frappe.db.set_value.assert_not_called()
+
+
+
+class _CommentDoc(dict):
+	"""Document stand-in that records add_comment() calls."""
+
+	__getattr__ = dict.get
+
+	def add_comment(self, comment_type, text):
+		self.setdefault("comments", []).append((comment_type, text))
+
+
+class TestDeleteKeepsARecord(unittest.TestCase):
+	"""Before a CreditMemo / VendorCredit / Bill is deleted in QuickBooks, a
+	Comment on the ERPNext document and a Sync Log entry keep its id,
+	DocNumber and amount."""
+
+	def _run(self, doctype, entity, is_return):
+		case = TestCancelRemovesRightEntity()
+		doc = case._doc(doctype, is_return=is_return, entity=entity)
+		calls, _ = case._cancel(doc)
+		return doc, case.log_calls, calls
+
+	def test_credit_memo_comment_and_log(self):
+		doc, logs, calls = self._run("Sales Invoice", "CreditMemo", 1)
+		self.assertEqual(len(doc.comments), 1)
+		kind, text = doc.comments[0]
+		self.assertEqual(kind, "Comment")
+		for part in ("CreditMemo 147", "DocNumber ACC-1", "10.0 USD"):
+			self.assertIn(part, text)
+		first = logs[0]
+		self.assertEqual(first[0][0], "QuickBooks CreditMemo deleted (ERPNext Sales Invoice cancelled)")
+		self.assertEqual(first[0][1]["qb_id"], "147")
+		self.assertEqual(first[0][1]["doc_number"], "ACC-1")
+		self.assertEqual(first[0][1]["amount"], 10.0)
+
+	def test_recorded_before_the_delete_call(self):
+		order = []
+		case = TestCancelRemovesRightEntity()
+		doc = case._doc("Purchase Invoice", entity="Bill")
+		doc.add_comment = lambda *a: order.append("comment")
+		fake = FakeRemoveAPI()
+		original = fake.make_request
+
+		def make_request(endpoint, method="GET", **kw):
+			if method == "POST":
+				order.append("delete")
+			return original(endpoint, method, **kw)
+
+		fake.make_request = make_request
+		case._cancel(doc, fake)
+		self.assertEqual(order, ["comment", "delete"])
+
+	def test_void_adds_no_delete_comment(self):
+		doc, logs, _ = self._run("Sales Invoice", "Invoice", 0)
+		self.assertFalse(doc.get("comments"))
+		self.assertNotIn("deleted", logs[0][0][0])

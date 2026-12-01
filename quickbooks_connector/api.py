@@ -1232,14 +1232,20 @@ def _qb_object_not_found(response):
     return any(str(err.get("code")) == "610" for err in errors)
 
 
-def remove_qb_transaction(api, entity, qb_id):
-    """Void or delete a QuickBooks transaction; returns the operation used."""
+def remove_qb_transaction(api, entity, qb_id, before_remove=None):
+    """Void or delete a QuickBooks transaction; returns the operation used.
+
+    before_remove(operation, current_qbo_record) runs after the record is
+    read and before it is voided / deleted.
+    """
     endpoint = QB_ENTITY_ENDPOINT[entity]
     current = api.make_request(f"{endpoint}/{qb_id}", params={"minorversion": MINOR_VERSION}).get(entity) or {}
     if current.get("SyncToken") is None:
         frappe.throw(_("QuickBooks {0} {1} not found").format(entity, qb_id))
 
     operation = QB_CANCEL_OPERATION[entity]
+    if before_remove:
+        before_remove(operation, current)
     body = {"Id": str(qb_id), "SyncToken": str(current["SyncToken"])}
     if operation == "void":
         body["sparse"] = True
@@ -1250,6 +1256,33 @@ def remove_qb_transaction(api, entity, qb_id):
     return operation
 
 
+def _record_qb_deletion(doc, entity, operation, qbo):
+    """Before a QuickBooks record is deleted (it can't be voided), keep what
+    it was: a Comment on the ERPNext document and a Sync Log entry."""
+    if operation != "delete":
+        return
+    details = {
+        "document": doc.name,
+        "qb_entity": entity,
+        "qb_id": qbo.get("Id"),
+        "doc_number": qbo.get("DocNumber"),
+        "amount": qbo.get("TotalAmt"),
+        "currency": (qbo.get("CurrencyRef") or {}).get("value"),
+        "txn_date": qbo.get("TxnDate"),
+    }
+    doc.add_comment(
+        "Comment",
+        _("Deleting QuickBooks {0} {1} (DocNumber {2}, amount {3} {4}, dated {5}) because this document was cancelled. "
+          "QuickBooks can't void a {0}, so it is deleted.").format(
+            entity, details["qb_id"], details["doc_number"] or "-", details["amount"],
+            details["currency"] or "", details["txn_date"] or "-"),
+    )
+    log_action(
+        f"QuickBooks {entity} deleted (ERPNext {doc.doctype} cancelled)",
+        details, status="Info", entity_type=entity, entity_id=details["qb_id"],
+    )
+
+
 def on_cancel_remove_from_qb(doc):
     """Cancel hook for Sales and Purchase Invoices. Never blocks the cancel:
     a failure is stored on the document and in the Error Log."""
@@ -1258,7 +1291,10 @@ def on_cancel_remove_from_qb(doc):
         return
     entity = qb_entity_of(doc)
     try:
-        operation = remove_qb_transaction(QuickBooksAPI(), entity, doc.quickbooks_id)
+        operation = remove_qb_transaction(
+            QuickBooksAPI(), entity, doc.quickbooks_id,
+            before_remove=lambda op, qbo: _record_qb_deletion(doc, entity, op, qbo),
+        )
     except Exception as e:
         frappe.db.set_value(doc.doctype, doc.name, "quickbooks_sync_error", f"{entity} {doc.quickbooks_id}: {e}")
         frappe.log_error(f"QB {entity} Cancel Error", f"{doc.doctype} {doc.name}, QB ID {doc.quickbooks_id}: {e}")
