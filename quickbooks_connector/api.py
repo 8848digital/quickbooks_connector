@@ -2,6 +2,7 @@ import frappe
 
 from quickbooks_connector.qb_constants import MINOR_VERSION
 import requests
+import copy
 import json
 import base64
 from frappe import _
@@ -3282,12 +3283,55 @@ def log_action(action, details, status="Info", settings_name=None, entity_type=N
             "error": error
         }
 
-        log_doc = frappe.get_doc(log_entry)
-        log_doc.insert(ignore_permissions=True)
-        frappe.db.commit()
+        # No commit here: committing made the caller's half-done work permanent
+        # (e.g. a push that failed after logging). The entry is part of the
+        # caller's transaction; if that is rolled back, it is written again.
+        _keep_log_on_rollback(copy.deepcopy(log_entry))
+        frappe.get_doc(log_entry).insert(ignore_permissions=True)
 
     except Exception as e:
         frappe.log_error(title="QuickBooks Logging Error", message=str(e))
+
+
+_PENDING_LOGS = "quickbooks_sync_logs_pending"
+
+
+def _keep_log_on_rollback(log_entry):
+    """Remember a Sync Log entry until the current transaction ends.
+
+    Commit: forgotten (it is already saved). Rollback: inserted again and
+    committed on its own, so failures stay visible in the audit trail.
+    """
+    pending = getattr(frappe.local, _PENDING_LOGS, None)
+    if pending is None:
+        pending = []
+        setattr(frappe.local, _PENDING_LOGS, pending)
+        frappe.db.after_commit.add(_forget_pending_logs)
+        frappe.db.after_rollback.add(_restore_logs_last)
+    pending.append(log_entry)
+
+
+def _forget_pending_logs():
+    setattr(frappe.local, _PENDING_LOGS, None)
+
+
+def _restore_logs_last():
+    # We are inside after_rollback.run(). _restore_logs commits, and a commit
+    # clears the callbacks still queued, so queue it behind Frappe's own.
+    frappe.db.after_rollback.add(_restore_logs)
+
+
+def _restore_logs():
+    entries = getattr(frappe.local, _PENDING_LOGS, None) or []
+    setattr(frappe.local, _PENDING_LOGS, None)
+    if not entries:
+        return
+    try:
+        for entry in entries:
+            frappe.get_doc(entry).insert(ignore_permissions=True)
+        frappe.db.commit()
+    except Exception as e:
+        frappe.log_error(title="QuickBooks Logging Error", message=f"Restoring sync logs: {e}")
 
 # ============ TASK 7: Scheduled Jobs ============
 
