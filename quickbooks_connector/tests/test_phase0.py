@@ -407,3 +407,55 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 		create.assert_not_called()
 		self.assertFalse(result["success"])
 		self.assertIn("3200", result["error"])
+
+
+class _Doc(dict):
+	"""Minimal Document stand-in: attribute access, get() and set()."""
+
+	__getattr__ = dict.get
+
+	def set(self, key, value):
+		self[key] = value
+
+
+class TestAmendmentClearsCopiedFields(unittest.TestCase):
+	"""A server-side frappe.copy_doc() copies no_copy fields; the amendment
+	must not reuse the original's QuickBooks id (sandbox E5 finding)."""
+
+	def test_copied_bill_id_cleared_before_sync(self):
+		from unittest import mock
+
+		import frappe
+
+		from quickbooks_connector import qb_purchase_hooks as h
+
+		doc = _Doc(doctype="Purchase Invoice", name="PINV-1-1", amended_from="PINV-1", is_return=0,
+			quickbooks_id="180", quickbooks_entity="Bill", quickbooks_sync_status="Deleted")
+		seen = {}
+
+		def amend(name):
+			seen["id_at_amend"] = doc.quickbooks_id
+			return {"success": True}
+
+		with mock.patch.object(frappe, "db", mock.MagicMock()), \
+			mock.patch("quickbooks_connector.api.manual_amend_bill", side_effect=amend):
+			frappe.db.get_value.return_value = "180"
+			h.on_purchase_invoice_submit(doc)
+			cleared = frappe.db.set_value.call_args_list[0][0]
+		self.assertIsNone(seen["id_at_amend"])
+		self.assertEqual(cleared[0:2], ("Purchase Invoice", "PINV-1-1"))
+		self.assertIsNone(cleared[2]["quickbooks_id"])
+
+	def test_clean_amendment_writes_nothing_extra(self):
+		from unittest import mock
+
+		import frappe
+
+		from quickbooks_connector import qb_invoice_hooks as h
+
+		doc = _Doc(doctype="Sales Invoice", name="SINV-1-1", amended_from="SINV-1", is_return=0)
+		with mock.patch.object(frappe, "db", mock.MagicMock()), \
+			mock.patch("quickbooks_connector.api.manual_amend_invoice", return_value={"success": True}):
+			frappe.db.get_value.return_value = "177"
+			h.on_sales_invoice_submit(doc)
+			frappe.db.set_value.assert_not_called()

@@ -32,6 +32,7 @@ def sync_amended_sales_invoice(doc):
     """Invoice: update the original QuickBooks Invoice in place.
     Return: the original CreditMemo was removed on cancel, so create a new one."""
     from quickbooks_connector.api import manual_amend_invoice, manual_create_credit_memo
+    _clear_copied_quickbooks_fields(doc)
 
     if getattr(doc, "is_return", 0):
         result = manual_create_credit_memo(doc.name)
@@ -52,3 +53,14 @@ def on_sales_invoice_cancel(doc, method=None):
     from quickbooks_connector.api import on_cancel_remove_from_qb
 
     on_cancel_remove_from_qb(doc)
+
+
+def _clear_copied_quickbooks_fields(doc):
+    """An amendment must start without QuickBooks fields. The UI amend skips
+    no_copy fields, but a server-side frappe.copy_doc() copies them, and a
+    copied quickbooks_id made the push think it was already synced."""
+    fields = ("quickbooks_id", "quickbooks_entity", "quickbooks_sync_status", "quickbooks_sync_error")
+    if any(doc.get(f) for f in fields):
+        frappe.db.set_value("Sales Invoice", doc.name, {f: None for f in fields})
+        for f in fields:
+            doc.set(f, None)

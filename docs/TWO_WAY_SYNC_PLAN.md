@@ -653,6 +653,22 @@ What follows from these results:
 - **Amending a cancelled Purchase Invoice now creates a new Bill,** because the original was deleted (GET → 610). For bills cancelled before this fix, which still exist, the original Bill is updated as before.
 - **Amending a cancelled credit or debit note creates a new CreditMemo / VendorCredit.**
 
+**Push regression after Phase 0** (1 Dec 2026, auto-sync on for the run, real ERPNext documents and hooks):
+
+| # | ERPNext | QBO | Result |
+|---|---|---|---|
+| E1 | ACC-SINV-2026-00021, new customer + new item | Invoice 182, Customer 64, Item 40 | ✅ total 108.25 and tax 8.25 = ERPNext |
+| E2 | cancel 00021 | Invoice 182 | ✅ voided (total 0); status Voided |
+| E3 | amend → 00021-1 (qty 3), submit | Invoice 182 | ✅ updated **by the submit hook**; 324.75 = ERPNext |
+| E4 | credit note 00023, cancel | CreditMemo 184 | ✅ deleted (GET → 610); status Deleted |
+| E4 | debit note ACC-PINV-2026-00019, cancel | VendorCredit 186 | ✅ deleted; status Deleted |
+| E5 | cancel ACC-PINV-2026-00018 | Bill 185 | ✅ deleted (GET → 610) |
+| E5 | amend → 00018-1 (server-side copy, old ID copied) | new Bill 187 | ✅ copied ID cleared; 100.00 = ERPNext |
+| E5 | amend ACC-PINV-2026-00020 → -1 (UI-style copy) | Bill 188 deleted → new Bill 189 | ✅ 60.00 = ERPNext |
+| E6 | rename customer, set CA address | Customer 64 | ✅ name and BillAddr (CA) updated |
+
+Not part of E1–E6, and still to check by hand: **bills cancelled before P0-6 are still active in QBO.**
+
 ---
 
 ## 9. Sources
