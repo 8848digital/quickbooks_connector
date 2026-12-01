@@ -1,9 +1,19 @@
 import frappe
+
 from quickbooks_connector.api import create_qb_invoice_from_sales_invoice, get_settings
 
 
 def on_sales_invoice_submit(doc, method=None):
-    """Auto sync Sales Invoice to QB on submit if enabled"""
+    """Push a submitted Sales Invoice to QuickBooks.
+
+    Amendment of a synced invoice: always synced (the cancel already voided
+    the original in QuickBooks), whatever the auto-sync setting.
+    Anything else: only when "auto_sync_sales_invoice" is on.
+    """
+    if doc.get("amended_from") and frappe.db.get_value("Sales Invoice", doc.amended_from, "quickbooks_id"):
+        sync_amended_sales_invoice(doc)
+        return
+
     settings = get_settings()
     auto = getattr(settings, "auto_sync_sales_invoice", 0)
     if not auto:
@@ -18,49 +28,39 @@ def on_sales_invoice_submit(doc, method=None):
         frappe.log_error("QB Auto Invoice Sync Error", f"{doc.name}: {str(e)}")
 
 
+def sync_amended_sales_invoice(doc):
+    """Invoice: update the original QuickBooks Invoice in place.
+    Return: the original CreditMemo was removed on cancel, so create a new one."""
+    from quickbooks_connector.api import manual_amend_invoice, manual_create_credit_memo
+    _clear_copied_quickbooks_fields(doc)
+
+    if getattr(doc, "is_return", 0):
+        result = manual_create_credit_memo(doc.name)
+    else:
+        result = manual_amend_invoice(doc.name)
+    if not result.get("success"):
+        frappe.db.set_value(
+            "Sales Invoice", doc.name,
+            {"quickbooks_sync_status": "Error", "quickbooks_sync_error": result.get("error")},
+        )
+        frappe.log_error("QB Invoice Amend Error", f"{doc.name}: {result.get('error')}")
+
+
 def on_sales_invoice_cancel(doc, method=None):
-    """Void Sales Invoice in QB when cancelled in ERPNext"""
-    try:
-        settings = get_settings()
-        if not settings.is_connected:
-            return
-        if not doc.quickbooks_id:
-            return
-        from quickbooks_connector.api import QuickBooksAPI, log_action
-        api = QuickBooksAPI()
-        qb_response = api.make_request(
-            f"invoice/{doc.quickbooks_id}",
-            params={"minorversion": 65}
-        )
-        invoice_data = qb_response.get("Invoice", {})
-        sync_token = invoice_data.get("SyncToken")
-        if not sync_token:
-            return
-        api.make_request(
-            "invoice",
-            method="POST",
-            data={"Id": str(doc.quickbooks_id), "SyncToken": str(sync_token), "sparse": True},
-            params={"minorversion": 65, "operation": "void"}
-        )
-        frappe.db.set_value("Sales Invoice", doc.name, "quickbooks_sync_status", "Voided")
-        frappe.db.set_value("Sales Invoice", doc.name, "quickbooks_sync_error", "")
-        log_action(
-            "ERPNext Invoice Cancelled -> QuickBooks Voided",
-            {"sales_invoice": doc.name, "qb_invoice_id": doc.quickbooks_id},
-            entity_type="Invoice", entity_id=doc.quickbooks_id
-        )
-    except Exception as e:
-        frappe.log_error("QB Invoice Void Error", f"{doc.name}: {str(e)}")
+    """Remove the Sales Invoice's QuickBooks record when it is cancelled: the
+    right entity (quickbooks_entity) with the operation QuickBooks accepts
+    (api.QB_CANCEL_OPERATION). Never blocks the cancel."""
+    from quickbooks_connector.api import on_cancel_remove_from_qb
+
+    on_cancel_remove_from_qb(doc)
 
 
-def on_sales_invoice_amend(doc, method=None):
-    """Update QB Invoice when Sales Invoice is amended"""
-    if not getattr(doc, "amended_from", None):
-        return
-    if doc.docstatus != 1:
-        return
-    try:
-        from quickbooks_connector.api import manual_amend_invoice
-        manual_amend_invoice(doc.name)
-    except Exception as e:
-        frappe.log_error("QB Invoice Amend Error", f"{doc.name}: {str(e)}")
+def _clear_copied_quickbooks_fields(doc):
+    """An amendment must start without QuickBooks fields. The UI amend skips
+    no_copy fields, but a server-side frappe.copy_doc() copies them, and a
+    copied quickbooks_id made the push think it was already synced."""
+    fields = ("quickbooks_id", "quickbooks_entity", "quickbooks_sync_status", "quickbooks_sync_error")
+    if any(doc.get(f) for f in fields):
+        frappe.db.set_value("Sales Invoice", doc.name, {f: None for f in fields})
+        for f in fields:
+            doc.set(f, None)

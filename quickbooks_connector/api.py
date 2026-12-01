@@ -1,5 +1,8 @@
 import frappe
+
+from quickbooks_connector.qb_constants import MINOR_VERSION
 import requests
+import copy
 import json
 import base64
 from frappe import _
@@ -416,7 +419,13 @@ class QuickBooksAPI:
                 return self.make_request(endpoint, method, data, params, retry_count + 1)
 
             response.raise_for_status()
-            return response.json()
+            data = response.json()
+            # QuickBooks reports some failures inside an HTTP 200, e.g. "void"
+            # on a Bill returns {"Fault": {... "code": "10000"}} with status 200.
+            if isinstance(data, dict) and data.get("Fault"):
+                frappe.log_error("QuickBooks Fault in HTTP 200", f"{url}\n{response.text}")
+                frappe.throw(_(qb_fault_message(response.text) or response.text))
+            return data
 
         except requests.exceptions.HTTPError as e:
             # A requests Response is falsy for 4xx/5xx, so `if e.response`
@@ -427,6 +436,8 @@ class QuickBooksAPI:
         except requests.exceptions.RequestException as e:
             frappe.log_error("QuickBooks Network Error", str(e))
             frappe.throw(_("Network error while calling QuickBooks"))
+        except frappe.ValidationError:
+            raise
         except Exception as e:
             frappe.log_error("QuickBooks API Error", str(e))
             frappe.throw(_("Unexpected QuickBooks API error"))
@@ -461,7 +472,7 @@ class QuickBooksAPI:
         
         return self.make_request(
             f"companyinfo/{realm_id}",
-            params={"minorversion": 65}
+            params={"minorversion": MINOR_VERSION}
         )
 
     def get_customers(self, start_position=1, max_results=1000):
@@ -589,7 +600,7 @@ def fetch_us_uses_ast(api):
     logged but never fails the connection test.
     """
     try:
-        prefs = api.make_request("preferences", params={"minorversion": 65})
+        prefs = api.make_request("preferences", params={"minorversion": MINOR_VERSION})
         tax_prefs = (prefs or {}).get("Preferences", {}).get("TaxPrefs", {})
         return 1 if tax_prefs.get("PartnerTaxEnabled") else 0
     except Exception as e:
@@ -607,7 +618,7 @@ def get_us_tax_codes():
     api = QuickBooksAPI()
     response = api.make_request(
         f"query?query={quote('SELECT * FROM TaxCode MAXRESULTS 1000')}",
-        params={"minorversion": 65}
+        params={"minorversion": MINOR_VERSION}
     )
     codes = (response or {}).get("QueryResponse", {}).get("TaxCode", [])
     return [
@@ -1177,6 +1188,127 @@ def push_sales_invoice_to_quickbooks(sales_invoice_name: str):
         return {"success": False, "error": str(e)}
 
 
+
+# ============ CANCEL: VOID / DELETE IN QUICKBOOKS ============
+
+QB_ENTITY_ENDPOINT = {
+    "Invoice": "invoice",
+    "CreditMemo": "creditmemo",
+    "Bill": "bill",
+    "VendorCredit": "vendorcredit",
+}
+
+# What QuickBooks accepts when the ERPNext document is cancelled. Tested on
+# the US sandbox (docs/TWO_WAY_SYNC_PLAN.md §8): Bill, VendorCredit and
+# CreditMemo reject "void", so they are deleted. Invoices are voided.
+QB_CANCEL_OPERATION = {
+    "Invoice": "void",
+    "CreditMemo": "delete",
+    "Bill": "delete",
+    "VendorCredit": "delete",
+}
+
+
+def qb_entity_of(doc):
+    """QuickBooks entity behind doc.quickbooks_id.
+
+    Documents synced before quickbooks_entity existed fall back to the
+    document type: a return is a CreditMemo / VendorCredit.
+    """
+    if doc.get("quickbooks_entity"):
+        return doc.quickbooks_entity
+    if doc.doctype == "Sales Invoice":
+        return "CreditMemo" if doc.get("is_return") else "Invoice"
+    return "VendorCredit" if doc.get("is_return") else "Bill"
+
+
+def _qb_object_not_found(response):
+    """True when a raw QuickBooks response is error 610 (Object Not Found),
+    which is what a deleted transaction returns."""
+    try:
+        errors = (response.json().get("Fault") or {}).get("Error") or []
+    except ValueError:
+        return False
+    return any(str(err.get("code")) == "610" for err in errors)
+
+
+def remove_qb_transaction(api, entity, qb_id, before_remove=None):
+    """Void or delete a QuickBooks transaction; returns the operation used.
+
+    before_remove(operation, current_qbo_record) runs after the record is
+    read and before it is voided / deleted.
+    """
+    endpoint = QB_ENTITY_ENDPOINT[entity]
+    current = api.make_request(f"{endpoint}/{qb_id}", params={"minorversion": MINOR_VERSION}).get(entity) or {}
+    if current.get("SyncToken") is None:
+        frappe.throw(_("QuickBooks {0} {1} not found").format(entity, qb_id))
+
+    operation = QB_CANCEL_OPERATION[entity]
+    if before_remove:
+        before_remove(operation, current)
+    body = {"Id": str(qb_id), "SyncToken": str(current["SyncToken"])}
+    if operation == "void":
+        body["sparse"] = True
+    api.make_request(
+        endpoint, method="POST", data=body,
+        params={"minorversion": MINOR_VERSION, "operation": operation},
+    )
+    return operation
+
+
+def _record_qb_deletion(doc, entity, operation, qbo):
+    """Before a QuickBooks record is deleted (it can't be voided), keep what
+    it was: a Comment on the ERPNext document and a Sync Log entry."""
+    if operation != "delete":
+        return
+    details = {
+        "document": doc.name,
+        "qb_entity": entity,
+        "qb_id": qbo.get("Id"),
+        "doc_number": qbo.get("DocNumber"),
+        "amount": qbo.get("TotalAmt"),
+        "currency": (qbo.get("CurrencyRef") or {}).get("value"),
+        "txn_date": qbo.get("TxnDate"),
+    }
+    doc.add_comment(
+        "Comment",
+        _("Deleting QuickBooks {0} {1} (DocNumber {2}, amount {3} {4}, dated {5}) because this document was cancelled. "
+          "QuickBooks can't void a {0}, so it is deleted.").format(
+            entity, details["qb_id"], details["doc_number"] or "-", details["amount"],
+            details["currency"] or "", details["txn_date"] or "-"),
+    )
+    log_action(
+        f"QuickBooks {entity} deleted (ERPNext {doc.doctype} cancelled)",
+        details, status="Info", entity_type=entity, entity_id=details["qb_id"],
+    )
+
+
+def on_cancel_remove_from_qb(doc):
+    """Cancel hook for Sales and Purchase Invoices. Never blocks the cancel:
+    a failure is stored on the document and in the Error Log."""
+    settings = get_settings()
+    if not settings.is_connected or not doc.get("quickbooks_id"):
+        return
+    entity = qb_entity_of(doc)
+    try:
+        operation = remove_qb_transaction(
+            QuickBooksAPI(), entity, doc.quickbooks_id,
+            before_remove=lambda op, qbo: _record_qb_deletion(doc, entity, op, qbo),
+        )
+    except Exception as e:
+        frappe.db.set_value(doc.doctype, doc.name, "quickbooks_sync_error", f"{entity} {doc.quickbooks_id}: {e}")
+        frappe.log_error(f"QB {entity} Cancel Error", f"{doc.doctype} {doc.name}, QB ID {doc.quickbooks_id}: {e}")
+        return
+    frappe.db.set_value(
+        doc.doctype, doc.name,
+        {"quickbooks_sync_status": "Voided" if operation == "void" else "Deleted", "quickbooks_sync_error": ""},
+    )
+    log_action(
+        f"ERPNext {doc.doctype} Cancelled -> QuickBooks {entity} {operation}",
+        {"document": doc.name, "qb_id": doc.quickbooks_id, "entity": entity, "operation": operation},
+        status="Success", entity_type=entity, entity_id=doc.quickbooks_id,
+    )
+
 # ============ TWO-WAY MASTER DATA SYNC ============
 
 MASTER_DOCTYPES = ("Customer", "Supplier", "Item")
@@ -1354,7 +1486,7 @@ def create_qb_invoice_from_sales_invoice(si):
         try:
             terms_response = api.make_request(
                 "query?query=SELECT * FROM Term",
-                params={"minorversion": 65}
+                params={"minorversion": MINOR_VERSION}
             )
             terms_list = terms_response.get('QueryResponse', {}).get('Term', [])
             template_name = si.payment_terms_template.lower().strip()
@@ -1385,7 +1517,7 @@ def create_qb_invoice_from_sales_invoice(si):
     qb_tax.apply_sales_tax(payload, si, settings)
 
     # Create invoice in QB
-    qb_response = api.make_request("invoice", method="POST", data=payload, params={"minorversion": 65})
+    qb_response = api.make_request("invoice", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
     qb_invoice = qb_response.get("Invoice") or qb_response
     qb_invoice_id = None
@@ -1401,12 +1533,13 @@ def create_qb_invoice_from_sales_invoice(si):
     qb_invoice = _complete_us_ast_override(
         payload, qb_invoice, si, settings,
         lambda update: api.make_request(
-            "invoice", method="POST", data=update, params={"minorversion": 65}
+            "invoice", method="POST", data=update, params={"minorversion": MINOR_VERSION}
         ).get("Invoice")
     )
     tax_warning = _us_sales_tax_warning(qb_invoice, si, settings, "Invoice")
 
     si.db_set("quickbooks_id", qb_invoice_id)
+    si.db_set("quickbooks_entity", "Invoice")
     si.db_set("quickbooks_doc_number", doc_number)
     si.db_set("quickbooks_last_sync", now_datetime())
     si.db_set("quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
@@ -1545,7 +1678,7 @@ def create_qb_bill_from_purchase_invoice(pi):
 
     try:
         # Create the bill
-        qb_response = api.make_request("bill", method="POST", data=payload, params={"minorversion": 65})
+        qb_response = api.make_request("bill", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
         qb_bill = qb_response.get("Bill") or qb_response
         qb_bill_id = qb_bill.get("Id") if isinstance(qb_bill, dict) else None
@@ -1619,6 +1752,7 @@ def _mark_purchase_invoice_sync_success(pi, qb_bill_id=None, doc_number=None):
         
         if qb_bill_id:
             update_fields["quickbooks_id"] = qb_bill_id
+            update_fields["quickbooks_entity"] = "Bill"
         if doc_number:
             update_fields["quickbooks_doc_number"] = doc_number
         
@@ -2886,6 +3020,10 @@ def create_or_update_item(qb_item):
         item_name = qb_item.get('Name')
         if not item_id or not item_name:
             return "skipped"
+        # Categories only group products in QuickBooks; they can't be sold
+        # or bought and must not become ERPNext Items.
+        if qb_item.get('Type') == "Category":
+            return "skipped"
         
         settings = get_settings()
 
@@ -3280,12 +3418,55 @@ def log_action(action, details, status="Info", settings_name=None, entity_type=N
             "error": error
         }
 
-        log_doc = frappe.get_doc(log_entry)
-        log_doc.insert(ignore_permissions=True)
-        frappe.db.commit()
+        # No commit here: committing made the caller's half-done work permanent
+        # (e.g. a push that failed after logging). The entry is part of the
+        # caller's transaction; if that is rolled back, it is written again.
+        _keep_log_on_rollback(copy.deepcopy(log_entry))
+        frappe.get_doc(log_entry).insert(ignore_permissions=True)
 
     except Exception as e:
         frappe.log_error(title="QuickBooks Logging Error", message=str(e))
+
+
+_PENDING_LOGS = "quickbooks_sync_logs_pending"
+
+
+def _keep_log_on_rollback(log_entry):
+    """Remember a Sync Log entry until the current transaction ends.
+
+    Commit: forgotten (it is already saved). Rollback: inserted again and
+    committed on its own, so failures stay visible in the audit trail.
+    """
+    pending = getattr(frappe.local, _PENDING_LOGS, None)
+    if pending is None:
+        pending = []
+        setattr(frappe.local, _PENDING_LOGS, pending)
+        frappe.db.after_commit.add(_forget_pending_logs)
+        frappe.db.after_rollback.add(_restore_logs_last)
+    pending.append(log_entry)
+
+
+def _forget_pending_logs():
+    setattr(frappe.local, _PENDING_LOGS, None)
+
+
+def _restore_logs_last():
+    # We are inside after_rollback.run(). _restore_logs commits, and a commit
+    # clears the callbacks still queued, so queue it behind Frappe's own.
+    frappe.db.after_rollback.add(_restore_logs)
+
+
+def _restore_logs():
+    entries = getattr(frappe.local, _PENDING_LOGS, None) or []
+    setattr(frappe.local, _PENDING_LOGS, None)
+    if not entries:
+        return
+    try:
+        for entry in entries:
+            frappe.get_doc(entry).insert(ignore_permissions=True)
+        frappe.db.commit()
+    except Exception as e:
+        frappe.log_error(title="QuickBooks Logging Error", message=f"Restoring sync logs: {e}")
 
 # ============ TASK 7: Scheduled Jobs ============
 
@@ -3578,7 +3759,7 @@ def manual_create_credit_memo(sales_invoice_name):
 
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
-        url = f"{base_url}/company/{settings.realm_id_company_id}/creditmemo?minorversion=65"
+        url = f"{base_url}/company/{settings.realm_id_company_id}/creditmemo?minorversion={MINOR_VERSION}"
         headers = {
             'Authorization': f'Bearer {access_token}',
             'Accept': 'application/json',
@@ -3607,6 +3788,7 @@ def manual_create_credit_memo(sales_invoice_name):
         tax_warning = _us_sales_tax_warning(credit_memo, si, settings, "CreditMemo")
 
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_id", credit_memo_id)
+        frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_entity", "CreditMemo")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_error", tax_warning or "")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -3675,7 +3857,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
 
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
-        url = f"{base_url}/company/{settings.realm_id_company_id}/vendorcredit?minorversion=65"
+        url = f"{base_url}/company/{settings.realm_id_company_id}/vendorcredit?minorversion={MINOR_VERSION}"
         headers = {
             'Authorization': f'Bearer {access_token}',
             'Accept': 'application/json',
@@ -3694,6 +3876,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
             return {"success": False, "error": f"No ID in response: {data}"}
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", vendor_credit_id)
+        frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "VendorCredit")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_status", "Synced")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -3706,12 +3889,16 @@ def manual_create_vendor_credit(purchase_invoice_name):
 
 @frappe.whitelist()
 def manual_void_bill(purchase_invoice_name):
-    """Manually void a Bill in QB"""
+    """Manually remove a Bill (or VendorCredit) in QB. QuickBooks can't void
+    bills, so this deletes it (see QB_CANCEL_OPERATION)."""
     try:
         pi = frappe.get_doc("Purchase Invoice", purchase_invoice_name)
         from quickbooks_connector.qb_purchase_hooks import on_purchase_invoice_cancel
         on_purchase_invoice_cancel(pi)
-        return {"success": True, "message": "Bill voided successfully"}
+        error = frappe.db.get_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error")
+        if error:
+            return {"success": False, "error": error}
+        return {"success": True, "message": "Bill removed from QuickBooks"}
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -3741,7 +3928,7 @@ def manual_void_payment(payment_entry_name):
         if qb_payment_id:
             # Fetch SyncToken
             r = requests.get(
-                f"{base_url}/payment/{qb_payment_id}?minorversion=65",
+                f"{base_url}/payment/{qb_payment_id}?minorversion={MINOR_VERSION}",
                 headers=headers
             )
             payment_data = r.json().get("Payment", {})
@@ -3758,14 +3945,14 @@ def manual_void_payment(payment_entry_name):
             }
 
             response = requests.post(
-                f"{base_url}/payment?minorversion=65&operation=void",
+                f"{base_url}/payment?minorversion={MINOR_VERSION}&operation=void",
                 headers=headers,
                 json={"Id": str(qb_payment_id), "SyncToken": str(sync_token), "sparse": True}
             )
 
             if response.status_code != 200:
                 response = requests.post(
-                    f"{base_url}/payment?minorversion=65",
+                    f"{base_url}/payment?minorversion={MINOR_VERSION}",
                     headers=headers,
                     json={
                         "Id": str(qb_payment_id),
@@ -3784,7 +3971,7 @@ def manual_void_payment(payment_entry_name):
 
         elif qb_bill_payment_id:
             r = requests.get(
-                f"{base_url}/billpayment/{qb_bill_payment_id}?minorversion=65",
+                f"{base_url}/billpayment/{qb_bill_payment_id}?minorversion={MINOR_VERSION}",
                 headers=headers
             )
             bill_payment_data = r.json().get("BillPayment", {})
@@ -3794,7 +3981,7 @@ def manual_void_payment(payment_entry_name):
                 return {"success": False, "error": f"No SyncToken for Bill Payment ID: {qb_bill_payment_id}"}
 
             response = requests.post(
-                f"{base_url}/billpayment?minorversion=65&operation=void",
+                f"{base_url}/billpayment?minorversion={MINOR_VERSION}&operation=void",
                 headers=headers,
                 json={"Id": str(qb_bill_payment_id), "SyncToken": str(sync_token), "sparse": True}
             )
@@ -3838,7 +4025,7 @@ def manual_amend_invoice(sales_invoice_name):
         # Fetch SyncToken
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
-        url_get = f"{base_url}/company/{settings.realm_id_company_id}/invoice/{original_qb_id}?minorversion=65"
+        url_get = f"{base_url}/company/{settings.realm_id_company_id}/invoice/{original_qb_id}?minorversion={MINOR_VERSION}"
         headers = {
             'Authorization': f'Bearer {access_token}',
             'Accept': 'application/json',
@@ -3889,7 +4076,7 @@ def manual_amend_invoice(sales_invoice_name):
             payload, si, settings, qb_tax_code=qb_tax.returned_tax_code(invoice_data)
         )
 
-        url_update = f"{base_url}/company/{settings.realm_id_company_id}/invoice?minorversion=65"
+        url_update = f"{base_url}/company/{settings.realm_id_company_id}/invoice?minorversion={MINOR_VERSION}"
         response = requests.post(url_update, headers=headers, json=payload)
 
         if response.status_code != 200:
@@ -3907,6 +4094,7 @@ def manual_amend_invoice(sales_invoice_name):
         tax_warning = _us_sales_tax_warning(updated_invoice, si, settings, "Invoice")
 
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_id", original_qb_id)
+        frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_entity", "Invoice")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_sync_error", tax_warning or "")
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
@@ -3941,7 +4129,7 @@ def manual_amend_bill(purchase_invoice_name):
         # Fetch SyncToken
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
-        url_get = f"{base_url}/company/{settings.realm_id_company_id}/bill/{original_qb_id}?minorversion=65"
+        url_get = f"{base_url}/company/{settings.realm_id_company_id}/bill/{original_qb_id}?minorversion={MINOR_VERSION}"
         headers = {
             'Authorization': f'Bearer {access_token}',
             'Accept': 'application/json',
@@ -3951,8 +4139,18 @@ def manual_amend_bill(purchase_invoice_name):
         bill_data = r.json().get("Bill", {})
         sync_token = bill_data.get("SyncToken")
 
+        if not sync_token and _qb_object_not_found(r):
+            # Cancelling a Purchase Invoice deletes its Bill (QuickBooks can't
+            # void bills), so the amendment is pushed as a new Bill.
+            result = create_qb_bill_from_purchase_invoice(pi)
+            return {
+                "success": True,
+                "message": f"QB Bill {original_qb_id} was deleted on cancel; created QB Bill {result.get('qb_bill_id')}",
+                "qb_bill_id": result.get("qb_bill_id"),
+            }
+
         if not sync_token:
-            return {"success": False, "error": f"No SyncToken for QB Bill: {original_qb_id}. Bill may be voided."}
+            return {"success": False, "error": f"No SyncToken for QB Bill: {original_qb_id}: {qb_fault_message(r.text) or r.text}"}
 
         qb_masters.ensure_purchase_masters(pi)
         qb_vendor_id = frappe.db.get_value("Supplier", pi.supplier, "quickbooks_id")
@@ -3995,13 +4193,14 @@ def manual_amend_bill(purchase_invoice_name):
         if getattr(pi, "due_date", None):
             payload["DueDate"] = str(pi.due_date)
 
-        url_update = f"{base_url}/company/{settings.realm_id_company_id}/bill?minorversion=65"
+        url_update = f"{base_url}/company/{settings.realm_id_company_id}/bill?minorversion={MINOR_VERSION}"
         response = requests.post(url_update, headers=headers, json=payload)
 
         if response.status_code != 200:
             return {"success": False, "error": f"QB Error: {response.text}"}
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", original_qb_id)
+        frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "Bill")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_status", "Synced")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())

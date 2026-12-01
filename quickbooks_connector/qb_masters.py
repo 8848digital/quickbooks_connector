@@ -20,7 +20,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, strip_html
 
-MINOR_VERSION = 65
+from quickbooks_connector.qb_constants import MINOR_VERSION
+
 DUPLICATE_NAME_CODE = "6240"
 
 # QuickBooks limits: Item.Name 100, DisplayName 500 (we keep 100 for both).

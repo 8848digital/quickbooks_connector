@@ -491,7 +491,7 @@ class TestPreferencesAndTaxCodes(unittest.TestCase):
 		api = mock.MagicMock()
 		api.make_request.return_value = {"Preferences": {"TaxPrefs": {"PartnerTaxEnabled": True}}}
 		self.assertEqual(fetch_us_uses_ast(api), 1)
-		self.assertEqual(api.make_request.call_args.kwargs["params"], {"minorversion": 65})
+		self.assertEqual(api.make_request.call_args.kwargs["params"], {"minorversion": 75})
 		api.make_request.return_value = {"Preferences": {"TaxPrefs": {"PartnerTaxEnabled": False}}}
 		self.assertEqual(fetch_us_uses_ast(api), 0)
 

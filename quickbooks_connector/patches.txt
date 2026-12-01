@@ -4,3 +4,4 @@
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
+quickbooks_connector.patches.set_no_copy_on_quickbooks_fields
