@@ -758,3 +758,21 @@ class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
 		self.assertEqual(post.kwargs["params"]["operation"], "void")
 		self.assertEqual(post.kwargs["data"], {"Id": "367", "SyncToken": "2", "sparse": True})
 		set_value.assert_called_once_with("Payment Entry", "PE-1", "quickbooks_payment_id", "")
+
+
+class TestOpenIssuesForFailedSyncs(unittest.TestCase):
+	def test_opens_once_per_failed_document(self):
+		from quickbooks_connector.patches import open_issues_for_failed_syncs as patch
+
+		failed = {"Purchase Invoice": [frappe._dict(name="PINV-30-1", docstatus=1, is_return=0, quickbooks_sync_error="Network error"),
+			frappe._dict(name="PINV-31", docstatus=1, is_return=0, quickbooks_sync_error="x")]}
+		with mock.patch.object(frappe.db, "has_column", return_value=True), \
+			mock.patch.object(frappe, "get_all", side_effect=lambda dt, **kw: failed.get(dt, [])), \
+			mock.patch.object(frappe.db, "exists", side_effect=lambda dt, f: f["reference_name"] == "PINV-31"), \
+			mock.patch("quickbooks_connector.qb_issues.record_failure", return_value="ISSUE-1") as record, \
+			mock.patch.object(frappe.db, "commit"), mock.patch("builtins.print"):
+			opened = patch.execute()
+		self.assertEqual(opened, ["Purchase Invoice PINV-30-1"])
+		self.assertEqual(record.call_args.args[:2], ("Push", "Network error"))
+		self.assertEqual(record.call_args.kwargs["entity"], "Bill")
+		self.assertEqual(record.call_args.kwargs["reference_name"], "PINV-30-1")
