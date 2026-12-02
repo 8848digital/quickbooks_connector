@@ -61,6 +61,12 @@ SPECS = {
 PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "Payment", "BillPayment")
 DOCUMENT_ENTITIES = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
 PAYMENT_ENTITIES = ("Payment", "BillPayment")
+# LinkedTxn.TxnType on an Invoice / Bill / credit -> payment entity
+LINKED_PAYMENT_TYPES = {"Payment": "Payment", "BillPayment": "BillPayment",
+	"BillPaymentCheck": "BillPayment", "BillPaymentCreditCard": "BillPayment"}
+# QuickBooks master entity -> api function that creates / updates it in ERPNext
+MASTER_PULL = (("Customer", "create_or_update_customer"), ("Vendor", "create_or_update_supplier"),
+	("Item", "create_or_update_item"))
 
 
 # ------------------------------------------------------------------ entry
@@ -97,7 +103,7 @@ def _run_pull():
 		frappe.throw(_("Not connected to QuickBooks"))
 
 	started = now_datetime()
-	since = get_datetime(settings.get("last_pull_at")) if settings.get("last_pull_at") else add_days(started, -30)
+	since = get_datetime(settings.get("last_pull_at") or settings.get("sync_start_date") or add_days(started, -30))
 	since = add_to_date(since, minutes=-OVERLAP_MINUTES)
 	ctx = PullContext(QuickBooksAPI(), settings)
 
@@ -125,6 +131,91 @@ def _run_pull():
 		entity_type="Transactions")
 	frappe.db.commit()
 	return summary
+
+
+@frappe.whitelist()
+def start_import():
+	"""Button "Import from QuickBooks since <Sync Start Date>": a background
+	job on the long queue (it can take a while on a real company)."""
+	from quickbooks_connector.api import get_settings
+
+	frappe.only_for(("System Manager", "Accounts Manager"))
+	settings = get_settings()
+	if not settings.get("sync_start_date"):
+		frappe.throw(_("Set the Sync Start Date first"))
+	if not settings.is_connected:
+		frappe.throw(_("Not connected to QuickBooks"))
+	frappe.enqueue("quickbooks_connector.qb_pull.run_import", queue="long", timeout=4 * 3600,
+		job_id="quickbooks_import", deduplicate=True)
+	return {"message": _("Import from QuickBooks since {0} started in the background. Results: Sync Log "
+		"(\"QuickBooks Import\") and the Sync Dashboard.").format(frappe.format(settings.sync_start_date, "Date"))}
+
+
+def run_import(since=None):
+	"""Everything changed in QuickBooks since the Sync Start Date: masters
+	(customers, vendors, items), then invoices, credit memos, bills, vendor
+	credits, expenses and payments, page by page, each record through the
+	normal pull (one savepoint per record, a Sync Issue when it fails).
+	Waits for a running pull; doesn't move Last Pull At."""
+	from quickbooks_connector import qb_currency
+	from quickbooks_connector.api import QuickBooksAPI, get_settings, log_action
+
+	lock = frappe.cache().lock("quickbooks_invoice_pull", timeout=4 * 3600, blocking_timeout=900)
+	if not lock.acquire(blocking=True):
+		frappe.throw(_("A QuickBooks pull is still running; try the import again later"))
+	try:
+		settings = get_settings()
+		since = get_datetime(since or settings.get("sync_start_date"))
+		ctx = PullContext(QuickBooksAPI(), settings)
+		masters = {}
+		frappe.flags.in_quickbooks_pull = True
+		try:
+			qb_currency.pull_currencies(ctx)
+			frappe.db.commit()
+			for entity, fn in MASTER_PULL:
+				counts = masters.setdefault(entity, {})
+				for record in query_changed(ctx.api, entity, since):
+					outcome = pull_master(entity, record, fn)
+					counts[outcome] = counts.get(outcome, 0) + 1
+			for entity in PULL_ORDER:
+				for record in query_changed(ctx.api, entity, since):
+					ctx.process(entity, record)
+		finally:
+			frappe.flags.in_quickbooks_pull = False
+		summary = {"since": str(since), "masters": masters, **ctx.summary()}
+		log_action("QuickBooks Import", summary, status="Failed" if summary["failed"] else "Success",
+			entity_type="Transactions")
+		frappe.db.commit()
+		return summary
+	finally:
+		try:
+			lock.release()
+		except Exception:
+			pass
+
+
+def pull_master(entity, record, fn_name):
+	"""One QuickBooks Customer / Vendor / Item, in its own savepoint; a
+	failure opens a Sync Issue (retried like any pull issue)."""
+	from quickbooks_connector import api, qb_issues
+
+	frappe.db.savepoint("qb_pull_master")
+	try:
+		outcome = getattr(api, fn_name)(record)
+		if outcome == "error":
+			frappe.throw(_("Could not create / update ERPNext record for QuickBooks {0} {1}: see Error Log").format(
+				entity, record.get("Id")))
+	except Exception as e:
+		frappe.db.rollback(save_point="qb_pull_master")
+		frappe.clear_messages()
+		qb_issues.record_failure("Pull", str(e)[:500], entity=entity, qbo_id=record.get("Id"),
+			doc_number=record.get("DisplayName") or record.get("Name"), operation="Create / Update",
+			details={"error": str(e), "traceback": frappe.get_traceback()})
+		frappe.db.commit()
+		return "failed"
+	qb_issues.resolve("Pull", entity=entity, qbo_id=record.get("Id"))
+	frappe.db.commit()
+	return outcome or "skipped"
 
 
 def scheduled_pull():
@@ -302,7 +393,30 @@ class PullContext:
 	# -- one record --------------------------------------------------------
 
 	def process(self, entity, record):
-		return self.run_in_savepoint(entity, record, lambda: self.apply(entity, record))
+		outcome = self.run_in_savepoint(entity, record, lambda: self.apply(entity, record))
+		if entity in DOCUMENT_ENTITIES:
+			self.pull_linked_payments(record)
+		return outcome
+
+	def pull_linked_payments(self, record):
+		"""Payments / bill payments QuickBooks links to this document, whatever
+		their date: a payment older than the pull window (or recorded before
+		the document reached ERPNext) would otherwise never arrive. One that
+		is already right in ERPNext is skipped as unchanged."""
+		seen = set()
+		for txn in record.get("LinkedTxn") or []:
+			entity = LINKED_PAYMENT_TYPES.get(txn.get("TxnType"))
+			qb_id = str(txn.get("TxnId") or "")
+			if not entity or not qb_id or (entity, qb_id) in seen:
+				continue
+			seen.add((entity, qb_id))
+			self.run_in_savepoint(entity, {"Id": qb_id}, lambda e=entity, i=qb_id: self._apply_linked_payment(e, i))
+
+	def _apply_linked_payment(self, entity, qb_id):
+		payment = self.api.make_request(f"{entity.lower()}/{qb_id}", params={"minorversion": MINOR_VERSION},
+			missing_ok=True).get(entity)
+		if payment:
+			return self.apply(entity, payment)
 
 	def run_in_savepoint(self, entity, record, fn, operation=None):
 		from quickbooks_connector import qb_issues

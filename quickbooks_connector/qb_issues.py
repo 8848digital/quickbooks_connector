@@ -305,6 +305,16 @@ def _retry_pull(issue):
 	from quickbooks_connector.qb_constants import MINOR_VERSION
 
 	ctx = qb_pull.PullContext(QuickBooksAPI(), get_settings())
+	master = dict(qb_pull.MASTER_PULL).get(issue.qbo_entity)
+	if master:
+		record = ctx.api.make_request(f"{issue.qbo_entity.lower()}/{issue.qbo_id}",
+			params={"minorversion": MINOR_VERSION}).get(issue.qbo_entity)
+		frappe.flags.in_quickbooks_pull = True
+		try:
+			qb_pull.pull_master(issue.qbo_entity, record, master)
+		finally:
+			frappe.flags.in_quickbooks_pull = False
+		return
 	spec = qb_pull.SPECS.get(issue.qbo_entity)
 	if not spec:
 		frappe.throw(_("Retry is not available for QuickBooks {0}").format(issue.qbo_entity))

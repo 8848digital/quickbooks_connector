@@ -240,6 +240,13 @@ function setup_sync_section(frm) {
             sync_group
         );
 
+        // IMPORT EVERYTHING SINCE THE SYNC START DATE
+        frm.add_custom_button(
+            __("Import from QuickBooks"),
+            function() { import_from_quickbooks(frm); },
+            sync_group
+        );
+
         // TWO-WAY MASTER SYNC
         frm.add_custom_button(
             __("Two-way Master Sync"),
@@ -741,4 +748,24 @@ function pull_from_quickbooks(frm) {
             frm.reload_doc();
         }
     });
+}
+
+
+function import_from_quickbooks(frm) {
+    if (!frm.doc.sync_start_date) {
+        frappe.msgprint(__("Set the Sync Start Date (QuickBooks → ERPNext Pull section) and save first."));
+        return;
+    }
+    frappe.confirm(
+        __("Import customers, vendors, items, invoices, credit memos, bills, vendor credits, expenses and payments changed in QuickBooks since {0}? It runs in the background.",
+            [frappe.datetime.str_to_user(frm.doc.sync_start_date)]),
+        function() {
+            frappe.call({
+                method: "quickbooks_connector.qb_pull.start_import",
+                callback: function(r) {
+                    if (r.message) frappe.show_alert({ message: r.message.message, indicator: "blue" }, 10);
+                }
+            });
+        }
+    );
 }

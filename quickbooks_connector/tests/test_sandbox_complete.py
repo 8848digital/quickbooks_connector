@@ -641,3 +641,83 @@ class TestCreditLinks(unittest.TestCase):
 		self.assertEqual(allocations, [])
 		ctx.partial.assert_called_once()
 		self.assertIn("already used against SINV-10", ctx.partial.call_args.args[3])
+
+
+class TestLinkedPaymentsAndImport(unittest.TestCase):
+	def _ctx(self, responses):
+		from quickbooks_connector import qb_pull
+
+		ctx = qb_pull.PullContext.__new__(qb_pull.PullContext)
+		ctx.api = mock.MagicMock()
+		ctx.api.make_request.side_effect = lambda endpoint, **kw: responses.get(endpoint, {})
+		ctx.applied = []
+		ctx.apply = lambda entity, record: ctx.applied.append((entity, record["Id"]))
+		ctx.run_in_savepoint = lambda entity, record, fn, operation=None: fn()
+		return ctx
+
+	def test_document_pull_fetches_its_linked_payments(self):
+		ctx = self._ctx({"payment/164": {"Payment": {"Id": "164"}}, "billpayment/160": {"BillPayment": {"Id": "160"}}})
+		invoice = {"Id": "34", "LinkedTxn": [{"TxnType": "Payment", "TxnId": "164"}, {"TxnType": "Payment", "TxnId": "164"},
+			{"TxnType": "BillPaymentCheck", "TxnId": "160"}, {"TxnType": "Estimate", "TxnId": "9"}]}
+		ctx.process("Invoice", invoice)
+		self.assertEqual(ctx.applied, [("Invoice", "34"), ("Payment", "164"), ("BillPayment", "160")])
+
+	def test_payment_pull_does_not_recurse(self):
+		ctx = self._ctx({})
+		ctx.process("Payment", {"Id": "164", "LinkedTxn": [{"TxnType": "Payment", "TxnId": "1"}]})
+		self.assertEqual(ctx.applied, [("Payment", "164")])
+
+	def test_deleted_linked_payment_is_ignored(self):
+		ctx = self._ctx({})  # GET answers {} (610, missing_ok)
+		ctx.process("Bill", {"Id": "159", "LinkedTxn": [{"TxnType": "BillPaymentCheck", "TxnId": "160"}]})
+		self.assertEqual(ctx.applied, [("Bill", "159")])
+
+	def test_import_order_and_since(self):
+		from quickbooks_connector import qb_pull
+
+		order = []
+		settings = SimpleNamespace(sync_start_date="2025-01-01", get=lambda k: "2025-01-01" if k == "sync_start_date" else None)
+		lock = mock.MagicMock()
+		lock.acquire.return_value = True
+
+		def changed(api, entity, since):
+			order.append((entity, str(since)))
+			return [{"Id": "1"}]
+
+		with mock.patch.object(frappe, "cache") as cache, mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+			mock.patch("quickbooks_connector.api.QuickBooksAPI"), mock.patch.object(qb_pull, "PullContext") as ctx_class, \
+			mock.patch.object(qb_pull, "query_changed", side_effect=changed), \
+			mock.patch.object(qb_pull, "pull_master", return_value="created") as master, \
+			mock.patch("quickbooks_connector.qb_currency.pull_currencies"), mock.patch("quickbooks_connector.api.log_action"), \
+			mock.patch.object(frappe.db, "commit"):
+			cache.return_value.lock.return_value = lock
+			ctx_class.return_value.summary.return_value = {"failed": 0}
+			result = qb_pull.run_import()
+		self.assertEqual([e for e, _ in order], ["Customer", "Vendor", "Item", *qb_pull.PULL_ORDER])
+		self.assertTrue(all(s.startswith("2025-01-01") for _, s in order))
+		self.assertEqual(master.call_count, 3)
+		self.assertEqual(ctx_class.return_value.process.call_count, len(qb_pull.PULL_ORDER))
+		self.assertEqual(result["masters"]["Customer"], {"created": 1})
+		lock.release.assert_called_once()
+
+	def test_master_failure_opens_issue(self):
+		from quickbooks_connector import qb_pull
+
+		with mock.patch("quickbooks_connector.api.create_or_update_customer", return_value="error"), \
+			mock.patch("quickbooks_connector.qb_issues.record_failure") as failure, mock.patch.object(frappe.db, "commit"), \
+			mock.patch.object(frappe.db, "savepoint"), mock.patch.object(frappe.db, "rollback"):
+			self.assertEqual(qb_pull.pull_master("Customer", {"Id": "7", "DisplayName": "X"}, "create_or_update_customer"), "failed")
+		self.assertEqual(failure.call_args.kwargs["entity"], "Customer")
+
+	def test_first_pull_starts_at_sync_start_date(self):
+		from quickbooks_connector import qb_pull
+
+		seen = []
+		settings = frappe._dict(name="QS", is_connected=1, last_pull_at=None, sync_start_date="2025-01-01")
+		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+			mock.patch("quickbooks_connector.api.QuickBooksAPI"), mock.patch.object(qb_pull, "PullContext"), \
+			mock.patch.object(qb_pull, "query_changed", side_effect=lambda api, e, since: seen.append(since) or []), \
+			mock.patch.object(qb_pull, "pull_deleted_and_voided"), mock.patch("quickbooks_connector.qb_currency.pull_currencies"), \
+			mock.patch("quickbooks_connector.api.log_action"), mock.patch.object(frappe.db, "set_value"), mock.patch.object(frappe.db, "commit"):
+			qb_pull._run_pull()
+		self.assertTrue(str(seen[0]).startswith("2024-12-31 23:"))  # minus the overlap
