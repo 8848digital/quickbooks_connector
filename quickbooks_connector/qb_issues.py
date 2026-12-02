@@ -347,7 +347,7 @@ def _retry_push(issue):
 		tracked_cancel(doc)
 	elif doc.docstatus != 1:
 		frappe.throw(_("{0} {1} is not submitted").format(doctype, doc.name))
-	elif doc.get("amended_from") and not doc.get("quickbooks_id"):
+	elif doc.get("amended_from") and (not doc.get("quickbooks_id") or copied_link(doc)):
 		(qb_invoice_hooks.sync_amended_sales_invoice if doctype == "Sales Invoice"
 			else qb_purchase_hooks.sync_amended_purchase_invoice)(doc)
 	elif doctype == "Sales Invoice":
@@ -356,6 +356,20 @@ def _retry_push(issue):
 		(api.manual_create_vendor_credit if doc.is_return else api.push_purchase_invoice_to_quickbooks)(doc.name)
 	else:
 		frappe.throw(_("Retry is not available for {0}").format(doctype))
+
+
+def copied_link(doc):
+	"""True when an amended Purchase Invoice or credit note still carries the
+	QuickBooks id of its cancelled original, whose record was deleted on
+	cancel (amendments made before the amend fix of 1 Dec 2026 copied it).
+	Sales Invoice amendments legitimately keep the voided invoice's id."""
+	if not doc.get("amended_from") or not doc.get("quickbooks_id"):
+		return False
+	if doc.doctype == "Sales Invoice" and not doc.get("is_return"):
+		return False
+	original = frappe.db.get_value(doc.doctype, doc.amended_from, ["quickbooks_id", "quickbooks_sync_status"], as_dict=True)
+	return bool(original and str(original.quickbooks_id) == str(doc.quickbooks_id)
+		and original.quickbooks_sync_status == "Deleted")
 
 
 def tracked_cancel(doc):

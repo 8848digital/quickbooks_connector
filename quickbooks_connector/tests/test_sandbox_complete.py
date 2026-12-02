@@ -776,3 +776,31 @@ class TestOpenIssuesForFailedSyncs(unittest.TestCase):
 		self.assertEqual(record.call_args.args[:2], ("Push", "Network error"))
 		self.assertEqual(record.call_args.kwargs["entity"], "Bill")
 		self.assertEqual(record.call_args.kwargs["reference_name"], "PINV-30-1")
+
+
+class TestCopiedLinks(unittest.TestCase):
+	def _doc(self, doctype="Purchase Invoice", is_return=0):
+		return frappe._dict(doctype=doctype, name="PINV-16-1", amended_from="PINV-16", quickbooks_id="180", is_return=is_return)
+
+	def test_detected_only_when_original_record_was_deleted(self):
+		from quickbooks_connector import qb_issues
+
+		with mock.patch.object(frappe.db, "get_value", return_value=frappe._dict(quickbooks_id="180", quickbooks_sync_status="Deleted")):
+			self.assertTrue(qb_issues.copied_link(self._doc()))
+			self.assertTrue(qb_issues.copied_link(self._doc("Sales Invoice", is_return=1)))
+			self.assertFalse(qb_issues.copied_link(self._doc("Sales Invoice")))  # voided invoice: updated in place
+		with mock.patch.object(frappe.db, "get_value", return_value=frappe._dict(quickbooks_id="180", quickbooks_sync_status="Synced")):
+			self.assertFalse(qb_issues.copied_link(self._doc()))
+
+	def test_retry_pushes_it_as_an_amendment(self):
+		from quickbooks_connector import qb_issues, qb_purchase_hooks
+
+		doc = mock.MagicMock(doctype="Purchase Invoice", docstatus=1)
+		doc.get.side_effect = lambda k: {"amended_from": "PINV-16", "quickbooks_id": "180"}.get(k)
+		issue = SimpleNamespace(reference_doctype="Purchase Invoice", reference_name="PINV-16-1")
+		with mock.patch.object(frappe, "get_doc", return_value=doc), mock.patch.object(qb_issues, "copied_link", return_value=True), \
+			mock.patch.object(qb_purchase_hooks, "sync_amended_purchase_invoice") as amended, \
+			mock.patch("quickbooks_connector.api.push_purchase_invoice_to_quickbooks") as plain:
+			qb_issues._retry_push(issue)
+		amended.assert_called_once_with(doc)
+		plain.assert_not_called()
