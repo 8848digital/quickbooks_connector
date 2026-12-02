@@ -42,8 +42,12 @@ def is_voided_payment(record):
 	return flt(record.get("TotalAmt")) == 0 and "voided" in (record.get("PrivateNote") or "").lower()
 
 
-def linked_payment(spec, qb_id):
-	return frappe.db.get_value("Payment Entry", {spec.id_field: str(qb_id), "docstatus": 1}, "name")
+def linked_payment(spec, qb_id, company):
+	"""The submitted Payment Entry of this QuickBooks payment in the
+	connector's company. Payment Entries in another company (made by an older
+	sync with a different company) are not this QuickBooks company's: they
+	are never amended or cancelled by the pull."""
+	return frappe.db.get_value("Payment Entry", {spec.id_field: str(qb_id), "docstatus": 1, "company": company}, "name")
 
 
 # ------------------------------------------------------------- pull
@@ -51,7 +55,7 @@ def linked_payment(spec, qb_id):
 
 def apply_payment(ctx, entity, record):
 	spec = PAY_SPECS[entity]
-	existing = linked_payment(spec, record["Id"])
+	existing = linked_payment(spec, record["Id"], ctx.company)
 
 	if is_voided_payment(record):
 		if existing:

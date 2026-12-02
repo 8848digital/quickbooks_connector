@@ -272,7 +272,7 @@ def _cancel_deleted_payment(ctx, entity, record):
 	from quickbooks_connector import qb_payments
 
 	pay_spec = qb_payments.PAY_SPECS[entity]
-	name = qb_payments.linked_payment(pay_spec, record.get("Id"))
+	name = qb_payments.linked_payment(pay_spec, record.get("Id"), ctx.company)
 	if name:
 		ctx.run_in_savepoint(entity, record, lambda: qb_payments.cancel_payment(ctx, pay_spec, name, record, "Deleted"),
 			operation="Delete")
@@ -715,8 +715,11 @@ class PullContext:
 				detail = line[kind]
 				qty = flt(detail.get("Qty")) or 1
 				rate = flt(detail.get("UnitPrice")) if detail.get("UnitPrice") is not None else flt(line.get("Amount")) / qty
+				item_code = self.ensure_item(detail["ItemRef"])
+				if qty != int(qty):
+					allow_fractions(item_code)
 				row = {
-					"item_code": self.ensure_item(detail["ItemRef"]),
+					"item_code": item_code,
 					"description": line.get("Description") or detail["ItemRef"].get("name"),
 					"qty": sign * qty,
 					"rate": rate,
@@ -948,6 +951,37 @@ def financial_changes(doc, record, spec=None):
 	if str((record.get(spec.party_ref) or {}).get("value")) != str(party_qb_id):
 		changes.append("customer" if spec.selling else "vendor")
 	return changes
+
+
+FRACTION_UOM = "QuickBooks Unit"
+
+
+def allow_fractions(item_code):
+	"""QuickBooks quantities can be fractional (3.5 hours of design) on any
+	item; ERPNext refuses them when the item's UOM must be a whole number
+	("Nos"). Move the item to a UOM that allows fractions, which ERPNext
+	permits while the item has no stock transactions; otherwise stop with
+	a reason a person can act on."""
+	stock_uom = frappe.db.get_value("Item", item_code, "stock_uom")
+	if not frappe.db.get_value("UOM", stock_uom, "must_be_whole_number"):
+		return
+	if frappe.db.exists("Stock Ledger Entry", {"item_code": item_code, "is_cancelled": 0}):
+		frappe.throw(_("QuickBooks has a fractional quantity of {0}, whose UOM {1} must be a whole number and which "
+			"has stock transactions: allow fractions on UOM {1} or use another item").format(item_code, stock_uom))
+	if not frappe.db.exists("UOM", FRACTION_UOM):
+		uom = frappe.get_doc({"doctype": "UOM", "uom_name": FRACTION_UOM, "must_be_whole_number": 0})
+		uom.flags.ignore_permissions = True
+		uom.insert()
+	item = frappe.get_doc("Item", item_code)
+	for row in item.get("uoms") or []:
+		if row.uom == stock_uom:
+			row.uom = FRACTION_UOM
+	item.stock_uom = FRACTION_UOM
+	item.flags.from_quickbooks = True
+	item.flags.ignore_permissions = True
+	item.save()
+	item.add_comment("Comment", _("Unit changed from {0} to {1}: QuickBooks sells it in fractional quantities.").format(
+		stock_uom, FRACTION_UOM))
 
 
 MANUAL_AMEND_COMMENT = "Edited in QuickBooks, needs manual amend"

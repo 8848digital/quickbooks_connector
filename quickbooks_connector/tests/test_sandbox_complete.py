@@ -804,3 +804,35 @@ class TestCopiedLinks(unittest.TestCase):
 			qb_issues._retry_push(issue)
 		amended.assert_called_once_with(doc)
 		plain.assert_not_called()
+
+
+class TestImportFixes(unittest.TestCase):
+	def test_payment_link_is_per_company(self):
+		from quickbooks_connector import qb_payments
+
+		with mock.patch.object(frappe.db, "get_value", return_value=None) as get_value:
+			qb_payments.linked_payment(qb_payments.PAY_SPECS["Payment"], "32", "US Test Co")
+		self.assertEqual(get_value.call_args.args[1]["company"], "US Test Co")
+
+	def test_fractional_quantity_moves_non_stock_item_to_fraction_uom(self):
+		from quickbooks_connector import qb_pull
+
+		item = mock.MagicMock(uoms=[SimpleNamespace(uom="Nos")], stock_uom="Nos")
+		item.get.side_effect = lambda k: item.uoms if k == "uoms" else None
+		values = {("Item", "Design", "stock_uom"): "Nos", ("UOM", "Nos", "must_be_whole_number"): 1}
+		with mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, n, f: values[(dt, n, f)]), \
+			mock.patch.object(frappe.db, "exists", side_effect=lambda dt, f=None: dt == "UOM"), \
+			mock.patch.object(frappe, "get_doc", return_value=item):
+			qb_pull.allow_fractions("Design")
+		self.assertEqual(item.stock_uom, qb_pull.FRACTION_UOM)
+		self.assertEqual(item.uoms[0].uom, qb_pull.FRACTION_UOM)
+		item.save.assert_called_once()
+
+	def test_fractional_quantity_on_stock_item_with_transactions_stops(self):
+		from quickbooks_connector import qb_pull
+
+		values = {("Item", "Pump", "stock_uom"): "Nos", ("UOM", "Nos", "must_be_whole_number"): 1}
+		with mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, n, f: values[(dt, n, f)]), \
+			mock.patch.object(frappe.db, "exists", return_value=True):
+			with self.assertRaises(frappe.ValidationError):
+				qb_pull.allow_fractions("Pump")
