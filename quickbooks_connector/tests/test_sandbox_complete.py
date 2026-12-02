@@ -218,7 +218,11 @@ class TestPaymentAllocations(unittest.TestCase):
 		from quickbooks_connector import qb_payments
 
 		self.assertTrue(qb_payments.is_voided_payment({"TotalAmt": 0, "PrivateNote": "Voided"}))
-		self.assertFalse(qb_payments.is_voided_payment({"TotalAmt": 0}))
+		# voided through the API: total 0, no lines, no note (Payment 367 on the sandbox)
+		self.assertTrue(qb_payments.is_voided_payment({"TotalAmt": 0, "Line": [], "PrivateNote": None}))
+		# a $0 "link credits to charges" payment is not a void
+		self.assertFalse(qb_payments.is_voided_payment({"TotalAmt": 0, "Line": [{"Amount": 20, "LinkedTxn": [{"TxnType": "CreditMemo"}]}]}))
+		self.assertFalse(qb_payments.is_voided_payment({"TotalAmt": 50, "Line": []}))
 
 
 class TestPaidDocumentEditAndVoid(unittest.TestCase):
@@ -810,9 +814,23 @@ class TestImportFixes(unittest.TestCase):
 	def test_payment_link_is_per_company(self):
 		from quickbooks_connector import qb_payments
 
-		with mock.patch.object(frappe.db, "get_value", return_value=None) as get_value:
+		with mock.patch.object(frappe.db, "get_value", return_value=None) as get_value, \
+			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None):
 			qb_payments.linked_payment(qb_payments.PAY_SPECS["Payment"], "32", "US Test Co")
 		self.assertEqual(get_value.call_args.args[1]["company"], "US Test Co")
+
+	def test_payment_link_falls_back_to_entity_map(self):
+		from quickbooks_connector import qb_entity_map, qb_payments
+
+		def get_value(doctype, filters, fields=None, **kw):
+			if isinstance(filters, dict):
+				return None  # id field was cleared
+			return frappe._dict(docstatus=1, company="US Test Co") if filters == "PE-33" else None
+
+		row = frappe._dict(reference_doctype="Payment Entry", reference_name="PE-33", status="Linked")
+		with mock.patch.object(frappe.db, "get_value", side_effect=get_value), mock.patch.object(qb_entity_map, "get", return_value=row):
+			self.assertEqual(qb_payments.linked_payment(qb_payments.PAY_SPECS["Payment"], "367", "US Test Co"), "PE-33")
+			self.assertIsNone(qb_payments.linked_payment(qb_payments.PAY_SPECS["Payment"], "367", "DTDC (Demo)"))
 
 	def test_fractional_quantity_moves_non_stock_item_to_fraction_uom(self):
 		from quickbooks_connector import qb_pull

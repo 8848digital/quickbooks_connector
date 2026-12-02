@@ -39,7 +39,12 @@ def _money(value):
 
 
 def is_voided_payment(record):
-	return flt(record.get("TotalAmt")) == 0 and "voided" in (record.get("PrivateNote") or "").lower()
+	"""Voided in the QuickBooks UI: total 0 and a "Voided" note. Voided
+	through the API (operation=void): total 0, no lines and no note. A $0
+	"link credits to charges" payment always has lines."""
+	if flt(record.get("TotalAmt")) != 0:
+		return False
+	return "voided" in (record.get("PrivateNote") or "").lower() or not record.get("Line")
 
 
 def linked_payment(spec, qb_id, company):
@@ -47,7 +52,20 @@ def linked_payment(spec, qb_id, company):
 	connector's company. Payment Entries in another company (made by an older
 	sync with a different company) are not this QuickBooks company's: they
 	are never amended or cancelled by the pull."""
-	return frappe.db.get_value("Payment Entry", {spec.id_field: str(qb_id), "docstatus": 1, "company": company}, "name")
+	name = frappe.db.get_value("Payment Entry", {spec.id_field: str(qb_id), "docstatus": 1, "company": company}, "name")
+	if name:
+		return name
+	# The Entity Map keeps the link even when the id field was cleared (the
+	# removed "void payment" action did that while leaving the Payment Entry
+	# submitted).
+	from quickbooks_connector import qb_entity_map
+
+	row = qb_entity_map.get(spec.entity, qb_id)
+	if row and row.reference_doctype == "Payment Entry" and row.status == "Linked":
+		pe = frappe.db.get_value("Payment Entry", row.reference_name, ["docstatus", "company"], as_dict=True)
+		if pe and pe.docstatus == 1 and pe.company == company:
+			return row.reference_name
+	return None
 
 
 # ------------------------------------------------------------- pull
