@@ -244,8 +244,7 @@ def save_tokens(settings, token_data, realm_id=None):
         settings.save(ignore_permissions=True)
         frappe.db.commit()
         _cache_token(token_data.get("access_token"), settings.token_expiry)
-        frappe.cache().set_value(REFRESH_CACHE_KEY, {"refresh_token": token_data.get("refresh_token"),
-            "expiry": str(settings.token_expiry)})
+        clear_legacy_token_cache()
 
         log_action(
             "Tokens Saved",
@@ -266,7 +265,6 @@ def get_company_info():
     api = QuickBooksAPI()
     return api.get_company_info()
 
-TOKEN_CACHE_KEY = "quickbooks_access_token"
 TOKEN_LOCK = "quickbooks_token_refresh"
 
 
@@ -274,8 +272,8 @@ TOKEN_LOCK = "quickbooks_token_refresh"
 def refresh_tokens(force=True, min_valid_seconds=0):
     """Refresh the access token, one process at a time.
 
-    Under a Redis lock the latest committed tokens are re-read (a locking
-    read, so another process's refresh is visible inside this transaction).
+    Redis holds only the lock. After acquiring it, the latest committed
+    tokens are re-read from the database (see _latest_tokens).
     Unless force, a token still valid for min_valid_seconds is kept: another
     process already refreshed it. QuickBooks rotates refresh tokens, so two
     parallel refreshes could lose the new one.
@@ -284,6 +282,7 @@ def refresh_tokens(force=True, min_valid_seconds=0):
     if not lock.acquire(blocking=True):
         return {"success": False, "error": "Another token refresh did not finish in time"}
     try:
+        clear_legacy_token_cache()
         settings = get_settings()
         latest = _latest_tokens(settings.name)
         if not cint(force) and latest.expiry and latest.access_token and \
@@ -327,41 +326,55 @@ def refresh_tokens(force=True, min_valid_seconds=0):
             pass
 
 
-REFRESH_CACHE_KEY = "quickbooks_refresh_token"
+# Redis keys used by earlier versions to share tokens; tokens are no longer
+# kept in Redis (only the refresh lock is). Deleted on refresh and by a patch.
+LEGACY_TOKEN_KEYS = ("quickbooks_access_token", "quickbooks_refresh_token")
+
+
+def clear_legacy_token_cache():
+    for key in LEGACY_TOKEN_KEYS:
+        frappe.cache().delete_value(key)
 
 
 def _latest_tokens(settings_name):
-    """Latest tokens and expiry. A refresh puts them in Redis at once, so
-    this sees another process's refresh even inside an older database
-    transaction (which would still read the old row). Falls back to the
-    database (e.g. after the cache was cleared). No locking reads: they
-    held row locks until the request ended and blocked the refreshing
-    process."""
+    """Latest committed tokens from the Quickbooks Setting Password fields.
+
+    Read on a separate, short-lived database connection: the caller's own
+    connection may be inside a transaction that started before another
+    process committed its refresh, and a consistent read there would return
+    the old (already rotated) refresh token. Committing the caller's work to
+    get a fresh view is not an option (half a submit or pull would be saved),
+    and locking reads deadlocked against the refreshing process. A plain read
+    on a new connection sees the latest commit and takes no locks."""
+    from frappe.database import get_db
     from frappe.utils.password import get_decrypted_password
 
-    # expires=True: read Redis every time; get_value otherwise keeps a
-    # per-process copy, even of a miss, and never sees another's refresh
-    shared = frappe.cache().get_value(REFRESH_CACHE_KEY, expires=True) or {}
-    access = frappe.cache().get_value(TOKEN_CACHE_KEY, expires=True) or {}
-    if shared.get("refresh_token"):
+    conf = frappe.local.conf
+    fresh = get_db(socket=conf.db_socket, host=conf.db_host, port=conf.db_port, user=conf.db_name,
+        password=conf.db_password, cur_db_name=conf.db_name)
+    own = frappe.local.db
+    frappe.local.db = fresh
+    try:
+        expiry = frappe.db.get_value("Quickbooks Setting", settings_name, "token_expiry")
         return frappe._dict(
-            expiry=get_datetime(shared["expiry"]) if shared.get("expiry") else None,
-            access_token=access.get("token"),
-            refresh_token=shared["refresh_token"],
+            expiry=get_datetime(expiry) if expiry else None,
+            access_token=get_decrypted_password("Quickbooks Setting", settings_name, "access_token", raise_exception=False),
+            refresh_token=get_decrypted_password("Quickbooks Setting", settings_name, "refresh_token", raise_exception=False),
         )
-    expiry = frappe.db.get_value("Quickbooks Setting", settings_name, "token_expiry")
-    return frappe._dict(
-        expiry=get_datetime(expiry) if expiry else None,
-        access_token=get_decrypted_password("Quickbooks Setting", settings_name, "access_token", raise_exception=False),
-        refresh_token=get_decrypted_password("Quickbooks Setting", settings_name, "refresh_token", raise_exception=False),
-    )
+    finally:
+        frappe.local.db = own
+        try:
+            fresh.rollback()
+            fresh.close()
+        except Exception:
+            pass
 
 
 def _store_tokens(settings_name, token_data):
-    """Save refreshed tokens with direct writes (no Document.save, so no
-    "Document has been modified" when another process touched the settings),
-    commit at once (QuickBooks has already rotated the refresh token) and
-    share the access token through Redis."""
+    """Save refreshed tokens in the Password fields with direct writes (no
+    Document.save, so no "Document has been modified" when another process
+    touched the settings) and commit at once: QuickBooks has already rotated
+    the refresh token."""
     from frappe.utils.password import set_encrypted_password
 
     expiry = now_datetime() + timedelta(seconds=token_data.get("expires_in", 3600) - TOKEN_REFRESH_BUFFER)
@@ -371,31 +384,26 @@ def _store_tokens(settings_name, token_data):
     frappe.db.set_value("Quickbooks Setting", settings_name, "token_expiry", expiry, update_modified=False)
     frappe.db.commit()
     _cache_token(token_data.get("access_token"), expiry)
-    frappe.cache().set_value(REFRESH_CACHE_KEY, {
-        "refresh_token": token_data.get("refresh_token") or _latest_tokens(settings_name).refresh_token,
-        "expiry": str(expiry),
-    })
     log_action("Tokens Saved", {"expires_at": expiry})
 
 
 def _cache_token(token, expiry):
-    if not token or not expiry:
-        return
-    seconds = int((get_datetime(expiry) - now_datetime()).total_seconds())
-    if seconds > 30:
-        frappe.cache().set_value(TOKEN_CACHE_KEY, {"token": token, "expiry": str(expiry)}, expires_in_sec=seconds)
+    """Keep the token for the rest of this request / job only (process
+    memory, never Redis)."""
+    if token and expiry:
+        frappe.local.qb_access_token = (token, get_datetime(expiry))
 
 
 def _cached_token(min_valid_seconds=60):
-    cached = frappe.cache().get_value(TOKEN_CACHE_KEY, expires=True)
-    if cached and (get_datetime(cached["expiry"]) - now_datetime()).total_seconds() > min_valid_seconds:
-        return cached["token"]
+    cached = getattr(frappe.local, "qb_access_token", None)
+    if cached and (cached[1] - now_datetime()).total_seconds() > min_valid_seconds:
+        return cached[0]
     return None
 
 
 def get_valid_access_token():
-    """A valid access token: the shared one from Redis, else the latest
-    committed one, else refreshed (under the lock, see refresh_tokens)."""
+    """A valid access token: the one this request already used, else the
+    latest committed one, else refreshed (under the lock, see refresh_tokens)."""
     try:
         token = _cached_token()
         if token:

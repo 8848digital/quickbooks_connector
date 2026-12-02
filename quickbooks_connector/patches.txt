@@ -6,3 +6,4 @@
 # Patches added in this section will be executed after doctypes are migrated
 quickbooks_connector.patches.set_no_copy_on_quickbooks_fields
 quickbooks_connector.patches.backfill_entity_map
+quickbooks_connector.patches.clear_token_cache

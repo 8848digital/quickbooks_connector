@@ -94,6 +94,45 @@ class TestTokenRefreshLock(unittest.TestCase):
 			result = api.refresh_tokens()
 		self.assertFalse(result["success"])
 
+	def test_tokens_never_written_to_redis(self):
+		cache = mock.MagicMock()
+		with mock.patch.object(frappe, "cache", return_value=cache), \
+			mock.patch("frappe.utils.password.set_encrypted_password"), mock.patch.object(frappe.db, "set_value"), \
+			mock.patch.object(frappe.db, "commit"), mock.patch.object(api, "log_action"):
+			api._store_tokens("QS", {"access_token": "a2", "refresh_token": "r2", "expires_in": 3600})
+		cache.set_value.assert_not_called()
+		cache.hset.assert_not_called()
+		self.assertEqual(api._cached_token(), "a2")  # this request only
+		frappe.local.qb_access_token = None
+
+	def test_refresh_removes_legacy_token_keys(self):
+		lock = mock.MagicMock()
+		lock.acquire.return_value = True
+		fresh = frappe._dict(expiry=add_to_date(now_datetime(), minutes=50), access_token="new", refresh_token="r")
+		cache = mock.MagicMock()
+		cache.lock.return_value = lock
+		with mock.patch.object(frappe, "cache", return_value=cache), \
+			mock.patch.object(api, "get_settings", return_value=self._settings()), \
+			mock.patch.object(api, "_latest_tokens", return_value=fresh):
+			api.refresh_tokens(force=False)
+		deleted = {c.args[0] for c in cache.delete_value.call_args_list}
+		self.assertEqual(deleted, set(api.LEGACY_TOKEN_KEYS))
+		cache.set_value.assert_not_called()
+		frappe.local.qb_access_token = None
+
+	def test_latest_tokens_read_on_a_separate_connection(self):
+		seen = {}
+		fresh_db = mock.MagicMock()
+		fresh_db.get_value.side_effect = lambda *a, **k: seen.setdefault("db", frappe.local.db) and "2026-12-02 10:00:00"
+		own = frappe.local.db
+		with mock.patch("frappe.database.get_db", return_value=fresh_db), \
+			mock.patch("frappe.utils.password.get_decrypted_password", side_effect=lambda dt, n, f, **k: f"{f}-value"):
+			tokens = api._latest_tokens("QS")
+		self.assertIs(seen["db"], fresh_db)
+		self.assertIs(frappe.local.db, own)
+		fresh_db.close.assert_called_once()
+		self.assertEqual(tokens.refresh_token, "refresh_token-value")
+
 	def test_cached_token_used_first(self):
 		with mock.patch.object(api, "_cached_token", return_value="cached"), mock.patch.object(api, "get_settings") as gs:
 			self.assertEqual(api.get_valid_access_token(), "cached")
