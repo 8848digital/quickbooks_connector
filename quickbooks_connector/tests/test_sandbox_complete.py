@@ -282,3 +282,33 @@ class TestPhase3Purchase(unittest.TestCase):
 			self.assertEqual(api._purchase_item_id(row), "4")
 		frappe.local.qb_purchasable_items = {}
 		self.assertIsNone(api._purchase_item_id(SimpleNamespace(item_code="QuickBooks Expense")))
+
+
+class TestPhase4Currency(unittest.TestCase):
+	def test_payload_gets_currency_only_when_foreign(self):
+		from quickbooks_connector import qb_currency
+
+		with mock.patch.object(qb_currency, "company_currency", return_value="USD"):
+			eur = qb_currency.apply_to_payload({}, SimpleNamespace(currency="EUR", company="C", conversion_rate=1.09))
+			usd = qb_currency.apply_to_payload({}, SimpleNamespace(currency="USD", company="C", conversion_rate=1))
+		self.assertEqual(eur, {"CurrencyRef": {"value": "EUR"}, "ExchangeRate": 1.09})
+		self.assertEqual(usd, {})
+		self.assertEqual(qb_currency.apply_to_payload({}, SimpleNamespace()), {})  # test doubles without currency
+
+	def test_existing_party_account_in_currency_reused(self):
+		from quickbooks_connector import qb_currency
+
+		with mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "get_cached_value", return_value="EUR"):
+			frappe.db.get_value.return_value = "Debtors EUR - C"
+			self.assertEqual(qb_currency.party_account("Customer", "Berlin", "C", "EUR"), "Debtors EUR - C")
+
+	def test_customer_payload_currency(self):
+		from quickbooks_connector import qb_masters
+
+		doc = frappe._dict(name="Lyon", customer_name="Lyon", customer_type="Company", default_currency="EUR")
+		doc.get = lambda k, d=None: dict(doc).get(k, d)
+		api_ = SimpleNamespace(settings=SimpleNamespace(company="C"))
+		with mock.patch.object(qb_masters, "_primary_bill_addr", return_value={}), \
+			mock.patch.object(frappe, "get_cached_value", return_value="USD"):
+			payload = qb_masters._party_payload("Customer", doc, "Lyon", api_)
+		self.assertEqual(payload["CurrencyRef"], {"value": "EUR"})

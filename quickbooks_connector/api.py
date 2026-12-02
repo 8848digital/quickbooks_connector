@@ -11,7 +11,7 @@ from urllib.parse import urlencode, quote
 import secrets
 from datetime import timedelta
 from frappe.utils import cint, flt
-from quickbooks_connector import qb_address, qb_entity_map, qb_issues, qb_masters, qb_tax
+from quickbooks_connector import qb_address, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_tax
 
 # ============ CONSTANTS ============
 DEFAULT_CUSTOMER_TYPE = "Company"
@@ -1635,6 +1635,7 @@ def create_qb_invoice_from_sales_invoice(si):
 
     # Tax handling per region (UK: GlobalTaxCalculation, US: TxnTaxDetail)
     qb_tax.apply_sales_tax(payload, si, settings)
+    qb_currency.apply_to_payload(payload, si)
 
     # Create invoice in QB
     qb_response = api.make_request("invoice", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
@@ -1809,6 +1810,7 @@ def create_qb_bill_from_purchase_invoice(pi):
 
     # Tax handling per region (UK: GlobalTaxCalculation, US: extra tax line)
     qb_tax.apply_purchase_tax(payload, pi, settings, qb_account_id)
+    qb_currency.apply_to_payload(payload, pi)
 
     if pi.name:
         payload["DocNumber"] = pi.name
@@ -3548,6 +3550,7 @@ def manual_create_credit_memo(sales_invoice_name):
             "Line": lines,
         }
         qb_tax.apply_sales_tax(payload, si, settings)
+        qb_currency.apply_to_payload(payload, si)
 
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
@@ -3644,6 +3647,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
         qb_tax.apply_purchase_tax(
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
+        qb_currency.apply_to_payload(payload, pi)
 
         api_obj = QuickBooksAPI()
         base_url = api_obj.get_api_endpoint()
@@ -3867,6 +3871,7 @@ def manual_amend_invoice(sales_invoice_name):
         qb_tax.apply_sales_tax(
             payload, si, settings, qb_tax_code=qb_tax.returned_tax_code(invoice_data)
         )
+        qb_currency.apply_to_payload(payload, si)
 
         url_update = f"{base_url}/company/{settings.realm_id_company_id}/invoice?minorversion={MINOR_VERSION}"
         response = qbo_post(url_update, headers=headers, json=payload)
@@ -3978,6 +3983,7 @@ def manual_amend_bill(purchase_invoice_name):
         qb_tax.apply_purchase_tax(
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
+        qb_currency.apply_to_payload(payload, pi)
 
         if getattr(pi, "due_date", None):
             payload["DueDate"] = str(pi.due_date)

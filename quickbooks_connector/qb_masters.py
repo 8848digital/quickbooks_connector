@@ -206,6 +206,16 @@ def _primary_bill_addr(doctype, doc, settings):
 
 def _party_payload(doctype, doc, display, api):
 	payload = {"DisplayName": display}
+	# QuickBooks fixes a customer's / vendor's currency when it is created
+	currency = doc.get("default_currency")
+	company = getattr(api.settings, "company", None)
+	if currency and company:
+		try:
+			home = frappe.get_cached_value("Company", company, "default_currency")
+		except Exception:
+			home = None
+		if home and currency != home:
+			payload["CurrencyRef"] = {"value": currency}
 	if doc.get(f"{doctype.lower()}_type") == "Company":
 		payload["CompanyName"] = display
 	_contact_fields(doc, payload)

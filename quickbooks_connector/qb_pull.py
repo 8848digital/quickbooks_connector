@@ -103,6 +103,14 @@ def _run_pull():
 
 	frappe.flags.in_quickbooks_pull = True
 	try:
+		try:
+			from quickbooks_connector import qb_currency
+
+			qb_currency.pull_currencies(ctx)
+			frappe.db.commit()
+		except Exception as e:
+			frappe.db.rollback()
+			log_action("QuickBooks currency pull failed", {"error": str(e)}, status="Failed")
 		for entity in PULL_ORDER:
 			for record in query_changed(ctx.api, entity, since):
 				ctx.process(entity, record)
@@ -557,12 +565,23 @@ class PullContext:
 			"quickbooks_sync_token": str(record.get("SyncToken")),
 		})
 		party = self.ensure_party(spec, record[spec.party_ref])
+		home_currency = frappe.get_cached_value("Company", self.company, "default_currency")
+		party_account = None
+		if currency != home_currency:
+			from quickbooks_connector import qb_currency
+
+			party_account = qb_currency.party_account(spec.party_type, party, self.company, currency)
+			doc.plc_conversion_rate = doc.conversion_rate  # price list is in the document currency
 		if spec.selling:
 			doc.customer = party
 			doc.selling_price_list = price_list(currency, selling=True)
+			if party_account:
+				doc.debit_to = party_account
 		else:
 			doc.supplier = party
 			doc.buying_price_list = price_list(currency, selling=False)
+			if party_account:
+				doc.credit_to = party_account
 			doc.bill_no = record.get("DocNumber") or f"QB-{record['Id']}"
 			doc.bill_date = posting_date
 		if amended_from:
@@ -655,6 +674,11 @@ class PullContext:
 		name = frappe.db.get_value(doctype, {"quickbooks_id": ref["value"]})
 		if not name:
 			frappe.throw(_("{0} {1} was not created").format(_(doctype), ref.get("name")))
+		currency = (qbo.get("CurrencyRef") or {}).get("value")
+		if currency and currency != frappe.get_cached_value("Company", self.company, "default_currency"):
+			from quickbooks_connector import qb_currency
+
+			qb_currency.party_account(doctype, name, self.company, currency)
 		return name
 
 	def ensure_customer(self, ref):
