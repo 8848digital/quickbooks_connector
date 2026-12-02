@@ -16,7 +16,7 @@ fixtures = [
         "filters": [
             ["dt", "in", [
                 "Customer", "Supplier", "Item",
-                "Sales Invoice", "Purchase Invoice", "Payment Entry"
+                "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry"
             ]],
             ["fieldname", "like", "quickbooks_%"]
         ]
@@ -54,8 +54,17 @@ doc_events = {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
         "on_cancel": "quickbooks_connector.qb_payment_hooks.on_payment_entry_cancel"
     },
+    "Journal Entry": {
+        "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend"
+    },
     "Customer": {
         "on_update": "quickbooks_connector.qb_customer_hooks.on_customer_update"
+    },
+    "Supplier": {
+        "on_update": "quickbooks_connector.qb_master_push.on_supplier_update"
+    },
+    "Item": {
+        "on_update": "quickbooks_connector.qb_master_push.on_item_update"
     }
 }
  

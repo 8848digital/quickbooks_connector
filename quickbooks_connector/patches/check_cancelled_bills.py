@@ -9,15 +9,14 @@ HTTP 200, and credit / debit note cancels called the wrong endpoint, so
 those records may still be active in QuickBooks.
 
 Nothing is changed: only GET requests to QuickBooks, and no ERPNext
-writes (raw requests, so even "not found" answers add no Error Log). The
+writes ("not found" answers are expected and add no Error Log). The
 one possible write is the normal access-token refresh, which must be
 saved because QuickBooks rotates the refresh token.
 """
 
 import frappe
-import requests
 
-from quickbooks_connector.api import QB_ENTITY_ENDPOINT, QuickBooksAPI, get_valid_access_token, qb_entity_of
+from quickbooks_connector.api import QB_ENTITY_ENDPOINT, QuickBooksAPI, qb_entity_of
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 FIELDS = ["name", "quickbooks_id", "quickbooks_entity", "is_return", "quickbooks_sync_status", "grand_total", "posting_date"]
@@ -52,26 +51,22 @@ def run():
 		return {"checked": 0, "still_active": 0}
 
 	client = QuickBooksAPI()
-	base = f"{client.get_api_endpoint()}/company/{client.settings.realm_id_company_id}"
-	headers = {"Authorization": f"Bearer {get_valid_access_token()}", "Accept": "application/json"}
 
 	active, gone, errors = [], [], []
 	for d in docs:
-		url = f"{base}/{QB_ENTITY_ENDPOINT[d.entity]}/{d.quickbooks_id}?minorversion={MINOR_VERSION}"
 		try:
-			r = requests.get(url, headers=headers, timeout=30)
-			body = r.json()
+			body = client.make_request(f"{QB_ENTITY_ENDPOINT[d.entity]}/{d.quickbooks_id}",
+				params={"minorversion": MINOR_VERSION}, missing_ok=True)
 		except Exception as e:
 			errors.append((d, str(e)))
 			continue
 		record = body.get(d.entity)
-		codes = [str(e.get("code")) for e in (body.get("Fault") or {}).get("Error", [])]
 		if record:
 			active.append((d, record))
-		elif "610" in codes:
+		elif not body:  # 610 Object Not Found: deleted
 			gone.append(d)
 		else:
-			errors.append((d, f"HTTP {r.status_code} {codes}"))
+			errors.append((d, f"unexpected reply: {list(body)}"))
 
 	if active:
 		print("\nSTILL ACTIVE in QuickBooks (cancelled in ERPNext):")

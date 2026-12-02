@@ -624,6 +624,11 @@ Setup:
 | D11 | **Amendments of already-synced documents sync even when auto-sync is off** (cancel already voids or deletes regardless of the setting). Amendments of never-synced documents follow the auto-sync setting. |
 | D12 | **Delete on cancel** is accepted for CreditMemo, VendorCredit and Bill, the only removal QBO allows (§8). Before deleting, a Comment on the ERPNext document and a Sync Log entry record the QBO id, DocNumber, amount, currency and date. |
 | D13 | **Multi-currency:** the owner enables it in sandbox "US 6941" (same realm). Wait for that confirmation before slice 1d. |
+| D14 | (2 Dec 2026) **Expenses (QBO Purchase):** Vendor payee → paid Purchase Invoice; any other payee or none → Journal Entry. |
+| D15 | **Bills pushed with item lines** when the row's item exists in QBO with an expense account; account lines otherwise. QBO Item Name = item_code, Description = item_name. |
+| D16 | **Stock items on pulled bills:** the item's default expense account; "Stock Received But Not Billed" for stock items. |
+| D17 | **Accounts missing on pull** are auto-created under a parent group chosen by QBO AccountType (settings table "Account Type Map", built-in defaults). No mapping UI. |
+| D18 | Multi-currency is **on** in the sandbox (EUR active). Out of scope for the sandbox build: webhooks, load test, UK regression, real-data account mapping, VAT code 12. |
 
 ### Still open
 
@@ -697,6 +702,92 @@ What follows from these results:
 - Command: `bench --site <site> execute quickbooks_connector.patches.check_cancelled_bills.run`.
 - On development.localhost: 6 checked, 0 still active.
 - Run it on client sites; any listed record was cancelled before Phase 0 and needs a manual delete in QBO.
+
+---
+
+## 8a. Sandbox-complete build (2 Dec 2026, branch `feature/sandbox-complete`)
+
+All 242 unit tests and push regression E1–E6 pass after every phase; each phase was also run live on sandbox "US 6941" with fresh demo data.
+
+| Phase | Commit | Delivered | Sandbox evidence |
+|---|---|---|---|
+| 1 Tokens | `042c517` | Redis lock around refresh + re-check after the lock; tokens shared through Redis; `requestid` on every QBO write, reused on retry | 2 rounds × 6 parallel processes: all OK, exactly 1 refresh per round |
+| 2 Paid edits / voids | `783a30a` | Edit of a paid invoice / bill: cancel payments → cancel → amend → submit → payments amended onto the new doc, one transaction, rollback + Sync Issue on failure. Void / delete: payments become unallocated advances, applied when QBO links them later. Payments and BillPayments pulled. Zero QBO calls (tested) | Invoice + $100 payment, qty edit → SINV-00067-1 with PAY-00030-1; void → $100 advance; linked in QBO to a new invoice → applied (SINV-00068). Bill + $80 payment: edit → PINV-00057-1, delete → $80 advance |
+| 3 Purchase | `1443874` | Expenses per D14 (edit = amend, delete = cancel); credit memos / vendor credits applied in QBO → Credit / Debit Note JE against the invoice / bill; bills pushed with item lines (D15); vendor credits pushed with DocNumber; missing accounts auto-created (D17) | Card expense 310 → paid ACC-PINV-2026-00063 (Visa and Fuel accounts created), edit → -1. Cheque expense → JV-00002, delete → cancelled. Credit memo applied: invoice 240 → 190 = QBO. Vendor credit applied: bill 150 → 120. Bill 319 with item + account lines |
+| 4 Multi-currency | `7f17dc5` | CurrencyRef + ExchangeRate both ways; Debtors / Creditors per currency auto-created; QBO party created in its currency; Payment Entries at the QBO rate with ERPNext exchange gain / loss; currency + rate pull | EUR invoice at 1.10 → SINV-00077 (€200 = $220, Debtors EUR); €120 paid at 1.12 → PAY-00032 + gain $2.40 (JV-00006); EUR invoice pushed at 1.09 → QB 332, customer created in EUR; EUR bill at 1.08 → PINV-00071 (Creditors EUR) |
+| 5 Hardening | `035a168` | Supplier / Item edits and disabled status pushed; Customer disabled → Active false; Stale Object (5010) re-read + one retry | Vendor renamed + email + inactive; item description + inactive; customer inactive; vendor update sent with stale SyncToken 2 saved as token 4 after one retry. The sandbox sends **no code** for this error, only `Message: "StaleObjectError"`; both are matched |
+
+### Final round (2 Dec 2026)
+
+| Item | Commit | Result | Sandbox evidence |
+|---|---|---|---|
+| O3 tokens out of Redis | `694416f` | Tokens only in the Quickbooks Setting Password fields; Redis holds only the lock; after the lock the tokens are re-read with `frappe.db.get_value` / `get_decrypted_password` on a separate short-lived DB connection (fresh committed view without committing the caller's work, no locking reads); old Redis keys deleted (patch `clear_token_cache` + on every refresh) | 2 × 6 parallel processes, each inside an open transaction: 6/6 OK, 1 refresh per round, 0 token keys in Redis |
+| O2 one HTTP path | `28dae49` | Manual credit memo, vendor credit, invoice / bill amend, payment void and `check_cancelled_bills` go through `make_request` (requestid, 5010 retry, timeouts); `qbo_post` removed; `make_request(missing_ok=True)` for expected 610s. A test fails on any `requests.` use outside `make_request` and the two OAuth token posts | E1–E6 pass; payment 367 voided via the manual action; check_cancelled_bills 73/73, 0 Error Logs |
+| O4 EUR expense, no vendor | `3d33d87` | **Bug found and fixed:** EUR line amounts were posted unconverted to USD expense accounts, so the Journal Entry was refused (difference −7.25). Rows are now in their account currency, rounding absorbed, edits compared in company currency | Purchase 368, €80.55 at 1.09 → ACC-JV-2026-00007: Meals 54.50 + Office 33.30 Dr / EUR Petty Cash 87.80 (€80.55) Cr; memo edit → token only; rate 1.12 → -00007-1 (90.22) |
+| O1 card refunds | `9b67aea` | Credit = true: vendor → paid Purchase Invoice return; otherwise → reversed Journal Entry; edit amends, delete cancels | Purchase 369 ($25, vendor) → ACC-PINV-2026-00084 (Mastercard Dr / Fuel Cr), edit → -1 ($30); Purchase 370 ($12.40, no payee) → ACC-JV-2026-00008, delete → cancelled |
+| Reconciliation | `b0414c6` | `bench --site <site> execute quickbooks_connector.reconcile.run`: open balance per party per currency, mismatches broken down per document | 42 match, 26 mismatch, each explained (§8b) |
+
+### 8b. Reconciliation on the sandbox (2 Dec 2026)
+
+Customers 23 match / 18 mismatch; vendors 19 match / 8 mismatch. All EUR parties match. Causes:
+
+| Cause | Parties | Expected? |
+|---|---|---|
+| Intuit sample data last changed before the first pull window (Oct 2026); never pulled | 15 customers, 6 vendors (e.g. Invoice 129, Bill 19) | Yes: the first pull covers 30 days (Q4: sync start date) |
+| Payment recorded in QuickBooks on 26–27 Nov, before payments were part of the pull and before the incremental window; the invoice / bill reached ERPNext separately | Weiskopf (SINV-00028 / Inv 34, SINV-00027 / Inv 153, SINV-00006 / Inv 145: Payment 164, 154), United States Treasury (PINV-00013 / Bill 159: BillPayment 160) | No → **O7** |
+| Paid invoice edited in QuickBooks on 30 Nov, when this still meant "comment, manual amend" | Bay Garden Supply (SINV-00040 / Inv 223, 82.90 vs 215.80) | Fixed since phase 2; a re-pull of Invoice 223 would amend it |
+| Test of the manual "void payment" action: Payment 367 voided in QuickBooks, its Payment Entry ACC-PAY-2026-00033 left submitted | Bay Garden Supply (SINV-00091 / Inv 366, 70 vs 120) | Test residue; the next pull cancels the Payment Entry (voided payment) → **O9** |
+| Amendment made before the 1 Dec 12:15 amend fix carried the cancelled original's id (Bill 180, deleted) and was never pushed | E4 Supplier 121132 (PINV-00016-1) | Test residue from before Phase 0 fix |
+| Push failed (sandbox network error, 1 Dec 13:24) before Sync Issues existed: sync status Error, no Sync Issue | E4 Supplier 132319 (PINV-00030-1) | No → **O8** |
+
+### 8c. Import and reconciliation to zero (2 Dec 2026)
+
+| Item | Commit | Result |
+|---|---|---|
+| Weiskopf ACC-SINV-2026-00028 (375.00 vs 158.50) | `fc485aa` | **Bug.** Credit note ACC-SINV-2026-00011 (against already-paid -00010, credit open on itself) was pushed as CreditMemo 163; QuickBooks auto-applied it (Preferences: AutoApplyCredit = true) to Invoices 145 and 34 through the $0 Payment 164. The pull skipped every credit note with a `return_against`, so it could never follow. Same on the purchase side: debit note ACC-PINV-2026-00011 → Bill 159 (US Treasury) via BillPayment 160. Now the note's own open credit decides |
+| O7 linked payments + import | `7fa0a39` | Payments in a pulled document's `LinkedTxn` are pulled whatever their date. "Import from QuickBooks" (setting `sync_start_date`): background job, masters then documents then payments, paged, normal per-record pull with Sync Issues |
+| O9 manual void | `3778948` | `manual_void_payment` removed; void only from Payment Entry cancel; test guards it. Live: cancel ACC-PAY-2026-00034 → Payment 380 voided |
+| O8 old failures | `a42a860` | Patch: Sync Issue for every Error / Failed document without one (1 found: ACC-PINV-2026-00030-1) |
+| Manual-amend leftovers | `b46b816` | Documents an older pull marked "needs manual amend" are re-checked although the SyncToken is unchanged (ACC-SINV-2026-00040, ACC-PINV-2026-00043-1) |
+| Copied links | `89334ba` | Patch + retry route for amendments carrying a deleted original's id (ACC-PINV-2026-00016-1) |
+| Import findings | `89e92f1` | Payments matched per company (15 old Payment Entries in "DTDC (Demo)" carry this realm's payment ids); fractional QuickBooks quantities move a non-stock item to UOM "QuickBooks Unit" |
+| API-voided payments | `1e1481f` | A payment voided through the API (total 0, no lines, no note) is a void; Entity Map fallback when the id field was cleared (ACC-SINV-2026-00091) |
+| Credits applied by hand | `78dd33f` | Credits already allocated by any voucher (Payment Ledger) are not allocated or flagged again (QBI-00495) |
+
+Import since 2025-01-01: run 1: 88 created, 14 updated, 166 skipped, 32 failed (fixed above); run 2: 16 created, 278 skipped, 1 failed (Invoice 42). Leftovers repaired only by the sync: PINV-00016-1 → new Bill 382 and PINV-00030-1 → Bill 381 (automatic retry of their issues), SINV-00040 → -1 (re-pull: amended, payment moved), PINV-00043-1 → -2 (retry), SINV-00091 (re-pull of Payment 367 cancelled ACC-PAY-2026-00033), Weiskopf / US Treasury (credit links pulled with their documents).
+
+**Final reconciliation: customers 43 match / 0 mismatch, vendors 29 match / 0 mismatch** (EUR parties included). E1–E6 pass; 269 tests pass.
+
+### Open (carried to production work)
+
+| # | Item | Notes |
+|---|---|---|
+| ~~O1–O4, O7–O9~~ | | Done (§8a, §8c) |
+| O5 | Credit links only when QBO shows the application | A credit QBO applies without a Payment/BillPayment link stays open in ERPNext (not seen on the sandbox) |
+| O6 | Out of scope by decision (D18) | Webhooks, load test, UK regression, real-data account mapping, VAT code 12 |
+| O10 | QuickBooks "Automatically apply credits" is on in the sandbox | A credit note pushed from ERPNext is applied by QuickBooks to the customer's oldest open invoices, not to its original. The pull now follows QuickBooks, so balances match, but which invoice gets the credit is QuickBooks' choice. Decide per client: turn the preference off, or accept |
+| O11 | 15 Payment Entries in company "DTDC (Demo)" with this realm's payment ids | Made on 26 Nov by the old Sync Payments under another company; now ignored by the pull. Cancelling them needs a fiscal year for DTDC (Demo); a person should decide (test data) |
+| O12 | QuickBooks Invoice 42 (sample "1013", paid) | The API returns it with no item lines (only a subtotal, linked to a StatementCharge); ERPNext can't hold an invoice without lines. Open Sync Issue QBI-00487; no balance effect (balance 0). Its Payment 98 sits as an unallocated advance for Travis Waldron |
+| O13 | Items moved to "QuickBooks Unit" | Done automatically for non-stock items with fractional quantities (Design, Gardening); a stock item with stock transactions fails with a reason instead |
+
+---|---|---|
+| ~~O1~~ | Card refunds | Done (`9b67aea`) |
+| ~~O2~~ | Direct QuickBooks calls without the 5010 retry | Done (`28dae49`) |
+| ~~O3~~ | Tokens in Redis | Done (`694416f`) |
+| ~~O4~~ | Multi-currency expenses as Journal Entry | Tested live; bug fixed (`3d33d87`) |
+| O5 | Credit links only when QBO shows the application | A credit QBO auto-applies without a Payment/BillPayment link stays as an open credit note in ERPNext |
+| O6 | Out of scope by decision (D18) | Webhooks, load test, UK regression, real-data account mapping, VAT code 12 |
+| O7 | Payments older than the pull window | When an invoice / bill is pulled or its payment was made before the window, payments in its `LinkedTxn` are not fetched. Fix: after creating / matching a document, pull the payments it links; plus a one-off "pull payments since sync start" for go-live |
+| O8 | Failed pushes from before Sync Issues | Documents with `quickbooks_sync_status = Error` and no Sync Issue are invisible on the dashboard. Fix: backfill patch opening an issue for each |
+| O9 | Manual "void payment" action | Voids in QuickBooks but leaves the Payment Entry submitted until the next pull cancels it. Fix: run it only from Payment Entry cancel, or cancel the Payment Entry with it |
+
+---|---|---|
+| O1 | Card credits / refunds (QBO Purchase with `Credit: true`) not pulled | Logged as skipped in the pull result; needs a return Purchase Invoice or reversing JE |
+| O2 | 5010 retry only on `make_request` | Writes that still post directly (token endpoint aside) do not retry a stale token |
+| O3 | Tokens shared through Redis | Refresh token sits in Redis in clear text for the cache lifetime; acceptable on a private Redis, review for production |
+| O4 | Multi-currency expenses as Journal Entry | Built and unit-tested; only USD expenses run live |
+| O5 | Credit links only when QBO shows the application | A credit QBO auto-applies without a Payment/BillPayment link stays as an open credit note in ERPNext |
+| O6 | Out of scope by decision (D18) | Webhooks, load test, UK regression, real-data account mapping, VAT code 12 |
 
 ---
 

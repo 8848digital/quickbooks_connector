@@ -40,11 +40,14 @@
   "section_break_pull",
   "enable_auto_pull",
   "last_pull_at",
+  "sync_start_date",
   "auto_retry_failed",
   "column_break_pull",
   "default_income_account",
   "tax_parent_account",
   "expense_parent_account",
+  "section_break_account_map",
+  "account_type_map",
   "section_break_sync",
   "sync_accounts",
   "sync_customers",
@@ -273,7 +276,13 @@
    "fieldtype": "Datetime",
    "label": "Last Pull At",
    "read_only": 1,
-   "description": "Invoices changed in QuickBooks after this time are pulled next. Empty: the last 30 days."
+   "description": "Records changed in QuickBooks after this time are pulled next. Empty: from the Sync Start Date, else the last 30 days."
+  },
+  {
+   "fieldname": "sync_start_date",
+   "fieldtype": "Date",
+   "label": "Sync Start Date",
+   "description": "\"Import from QuickBooks\" pulls customers, vendors, items, invoices, credit memos, bills, vendor credits, expenses and payments changed since this date. Also where the first pull starts when Last Pull At is empty (else the last 30 days)."
   },
   {
    "default": "1",
@@ -306,6 +315,19 @@
    "label": "Parent Group for Pulled Expense Accounts",
    "options": "Account",
    "description": "Expense accounts used on QuickBooks bill lines are created under this group. Blank: Indirect Expenses."
+  },
+  {
+   "fieldname": "section_break_account_map",
+   "fieldtype": "Section Break",
+   "label": "Accounts Created by the Pull",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "account_type_map",
+   "fieldtype": "Table",
+   "label": "Parent Group per QuickBooks Account Type",
+   "options": "QuickBooks Account Type Map",
+   "description": "A QuickBooks account the pull needs but ERPNext doesn't have (same name) is created under this group. Types not listed use the standard group (e.g. Expense → Indirect Expenses, Bank → Bank Accounts, Credit Card → Current Liabilities)."
   },
   {
    "fieldname": "section_break_sync",
@@ -373,7 +395,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 18:46:26.511596",
+ "modified": "2026-12-02 14:27:53.714995",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

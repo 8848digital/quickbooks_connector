@@ -11,7 +11,7 @@ from urllib.parse import urlencode, quote
 import secrets
 from datetime import timedelta
 from frappe.utils import cint, flt
-from quickbooks_connector import qb_address, qb_entity_map, qb_issues, qb_masters, qb_tax
+from quickbooks_connector import qb_address, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_tax
 
 # ============ CONSTANTS ============
 DEFAULT_CUSTOMER_TYPE = "Company"
@@ -243,6 +243,8 @@ def save_tokens(settings, token_data, realm_id=None):
 
         settings.save(ignore_permissions=True)
         frappe.db.commit()
+        _cache_token(token_data.get("access_token"), settings.token_expiry)
+        clear_legacy_token_cache()
 
         log_action(
             "Tokens Saved",
@@ -263,89 +265,163 @@ def get_company_info():
     api = QuickBooksAPI()
     return api.get_company_info()
 
+TOKEN_LOCK = "quickbooks_token_refresh"
+
+
 @frappe.whitelist()
-def refresh_tokens():
-    """Refresh access token"""
+def refresh_tokens(force=True, min_valid_seconds=0):
+    """Refresh the access token, one process at a time.
+
+    Redis holds only the lock. After acquiring it, the latest committed
+    tokens are re-read from the database (see _latest_tokens).
+    Unless force, a token still valid for min_valid_seconds is kept: another
+    process already refreshed it. QuickBooks rotates refresh tokens, so two
+    parallel refreshes could lose the new one.
+    """
+    lock = frappe.cache().lock(TOKEN_LOCK, timeout=120, blocking_timeout=45)
+    if not lock.acquire(blocking=True):
+        return {"success": False, "error": "Another token refresh did not finish in time"}
     try:
+        clear_legacy_token_cache()
         settings = get_settings()
-        
-        if not settings.refresh_token:
-            return {
-                "success": False,
-                "error": "No refresh token available"
-            }
+        latest = _latest_tokens(settings.name)
+        if not cint(force) and latest.expiry and latest.access_token and \
+                (latest.expiry - now_datetime()).total_seconds() > max(cint(min_valid_seconds), 60):
+            _cache_token(latest.access_token, latest.expiry)
+            return {"success": True, "message": "Token already refreshed", "refreshed": False}
+        if not latest.refresh_token:
+            return {"success": False, "error": "No refresh token available"}
 
-    
         client_secret = settings.get_password('client_secret')
-        refresh_token = settings.get_password('refresh_token')
-        
-        if not client_secret or not refresh_token:
-            return {
-                "success": False,
-                "error": "Missing client secret or refresh token"
-            }
-
-        token_url = settings.token_endpoint
-        auth_string = f"{settings.client_id}:{client_secret}"
-        encoded_auth = base64.b64encode(auth_string.encode()).decode()
-
-        headers = {
-            'Accept': 'application/json',
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'Authorization': f'Basic {encoded_auth}'
-        }
-
-        data = {
-            'grant_type': 'refresh_token',
-            'refresh_token': refresh_token
-        }
-
-        response = requests.post(token_url, headers=headers, data=data, timeout=30)
+        if not client_secret:
+            return {"success": False, "error": "Missing client secret"}
+        encoded_auth = base64.b64encode(f"{settings.client_id}:{client_secret}".encode()).decode()
+        response = requests.post(
+            settings.token_endpoint,
+            headers={
+                'Accept': 'application/json',
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Authorization': f'Basic {encoded_auth}'
+            },
+            data={'grant_type': 'refresh_token', 'refresh_token': latest.refresh_token},
+            timeout=30,
+        )
         response.raise_for_status()
-        
-        token_data = response.json()
-        save_tokens(settings, token_data)
-
+        _store_tokens(settings.name, response.json())
         log_action("Tokens Refreshed", {"success": True})
-        
-        return {
-            "success": True,
-            "message": "Tokens refreshed successfully"
-        }
+        return {"success": True, "message": "Tokens refreshed successfully", "refreshed": True}
 
     except requests.exceptions.RequestException as e:
         error_msg = f"Token refresh failed: {str(e)}"
-        log_action("Token Refresh Failed", {"error": error_msg})
+        log_action("Token Refresh Failed", {"error": error_msg}, status="Failed")
         return {"success": False, "error": error_msg}
     except Exception as e:
         error_msg = f"Token refresh error: {str(e)}"
-        log_action("Token Refresh Failed", {"error": error_msg})
+        log_action("Token Refresh Failed", {"error": error_msg}, status="Failed")
         return {"success": False, "error": error_msg}
+    finally:
+        try:
+            lock.release()
+        except Exception:
+            pass
+
+
+# Redis keys used by earlier versions to share tokens; tokens are no longer
+# kept in Redis (only the refresh lock is). Deleted on refresh and by a patch.
+LEGACY_TOKEN_KEYS = ("quickbooks_access_token", "quickbooks_refresh_token")
+
+
+def clear_legacy_token_cache():
+    for key in LEGACY_TOKEN_KEYS:
+        frappe.cache().delete_value(key)
+
+
+def _latest_tokens(settings_name):
+    """Latest committed tokens from the Quickbooks Setting Password fields.
+
+    Read on a separate, short-lived database connection: the caller's own
+    connection may be inside a transaction that started before another
+    process committed its refresh, and a consistent read there would return
+    the old (already rotated) refresh token. Committing the caller's work to
+    get a fresh view is not an option (half a submit or pull would be saved),
+    and locking reads deadlocked against the refreshing process. A plain read
+    on a new connection sees the latest commit and takes no locks."""
+    from frappe.database import get_db
+    from frappe.utils.password import get_decrypted_password
+
+    conf = frappe.local.conf
+    fresh = get_db(socket=conf.db_socket, host=conf.db_host, port=conf.db_port, user=conf.db_name,
+        password=conf.db_password, cur_db_name=conf.db_name)
+    own = frappe.local.db
+    frappe.local.db = fresh
+    try:
+        expiry = frappe.db.get_value("Quickbooks Setting", settings_name, "token_expiry")
+        return frappe._dict(
+            expiry=get_datetime(expiry) if expiry else None,
+            access_token=get_decrypted_password("Quickbooks Setting", settings_name, "access_token", raise_exception=False),
+            refresh_token=get_decrypted_password("Quickbooks Setting", settings_name, "refresh_token", raise_exception=False),
+        )
+    finally:
+        frappe.local.db = own
+        try:
+            fresh.rollback()
+            fresh.close()
+        except Exception:
+            pass
+
+
+def _store_tokens(settings_name, token_data):
+    """Save refreshed tokens in the Password fields with direct writes (no
+    Document.save, so no "Document has been modified" when another process
+    touched the settings) and commit at once: QuickBooks has already rotated
+    the refresh token."""
+    from frappe.utils.password import set_encrypted_password
+
+    expiry = now_datetime() + timedelta(seconds=token_data.get("expires_in", 3600) - TOKEN_REFRESH_BUFFER)
+    set_encrypted_password("Quickbooks Setting", settings_name, token_data.get("access_token"), "access_token")
+    if token_data.get("refresh_token"):
+        set_encrypted_password("Quickbooks Setting", settings_name, token_data["refresh_token"], "refresh_token")
+    frappe.db.set_value("Quickbooks Setting", settings_name, "token_expiry", expiry, update_modified=False)
+    frappe.db.commit()
+    _cache_token(token_data.get("access_token"), expiry)
+    log_action("Tokens Saved", {"expires_at": expiry})
+
+
+def _cache_token(token, expiry):
+    """Keep the token for the rest of this request / job only (process
+    memory, never Redis)."""
+    if token and expiry:
+        frappe.local.qb_access_token = (token, get_datetime(expiry))
+
+
+def _cached_token(min_valid_seconds=60):
+    cached = getattr(frappe.local, "qb_access_token", None)
+    if cached and (cached[1] - now_datetime()).total_seconds() > min_valid_seconds:
+        return cached[0]
+    return None
+
 
 def get_valid_access_token():
-    """Get valid token (refresh if expired)"""
+    """A valid access token: the one this request already used, else the
+    latest committed one, else refreshed (under the lock, see refresh_tokens)."""
     try:
+        token = _cached_token()
+        if token:
+            return token
         settings = get_settings()
-        
         if not settings.access_token:
             frappe.throw(_("Not connected to QuickBooks"))
-
-        
-        if settings.token_expiry:
-            expiry_time = get_datetime(settings.token_expiry)
-            current_time = now_datetime()
-            
-            
-            if current_time >= expiry_time:
-                refresh_result = refresh_tokens()
-                if not refresh_result.get("success"):
-                    frappe.throw(_(f"Failed to refresh token: {refresh_result.get('error')}"))
-
-        access_token = settings.get_password('access_token')
-        if not access_token:
+        latest = _latest_tokens(settings.name)
+        if latest.access_token and latest.expiry and (latest.expiry - now_datetime()).total_seconds() > 60:
+            _cache_token(latest.access_token, latest.expiry)
+            return latest.access_token
+        result = refresh_tokens(force=False)
+        if not result.get("success"):
+            frappe.throw(_("Failed to refresh token: {0}").format(result.get("error")))
+        token = _cached_token(min_valid_seconds=0) or _latest_tokens(settings.name).access_token
+        if not token:
             frappe.throw(_("Access token not found"))
-            
-        return access_token
+        return token
 
     except Exception as e:
         frappe.log_error(
@@ -353,6 +429,19 @@ def get_valid_access_token():
             message=str(e)
         )
         raise
+
+def new_request_id():
+    import uuid
+
+    return uuid.uuid4().hex
+
+
+def _fault_codes(body):
+    try:
+        return {str(err.get("code")) for err in (json.loads(body or "").get("Fault") or {}).get("Error") or []}
+    except (ValueError, AttributeError):
+        return set()
+
 
 def qb_fault_message(body):
     """'QuickBooks error 6240: Duplicate Name Exists Error - The name ...' from
@@ -387,10 +476,17 @@ class QuickBooksAPI:
         else:
             return self.settings.api_endpoint_production or "https://quickbooks.api.intuit.com/v3"
 
-    def make_request(self, endpoint, method='GET', data=None, params=None, retry_count=0):
+    def make_request(self, endpoint, method='GET', data=None, params=None, retry_count=0, missing_ok=False):
+        """missing_ok: a GET answered with error 610 (Object Not Found, e.g. a
+        deleted transaction) returns {} instead of raising."""
+        if method.upper() != "GET":
+            # Idempotency: QuickBooks applies a write with the same requestid
+            # only once. Set on the first try, reused by every retry below.
+            params = dict(params or {})
+            params.setdefault("requestid", new_request_id())
         try:
             access_token = get_valid_access_token()
-            
+
             if not self.settings.realm_id_company_id:
                 frappe.throw(_("Realm ID not found. Please connect first."))
 
@@ -416,7 +512,7 @@ class QuickBooksAPI:
             if response.status_code == 429 and retry_count < self.max_retries:
                 import time
                 time.sleep(60)
-                return self.make_request(endpoint, method, data, params, retry_count + 1)
+                return self.make_request(endpoint, method, data, params, retry_count + 1, missing_ok)
 
             response.raise_for_status()
             data = response.json()
@@ -431,6 +527,14 @@ class QuickBooksAPI:
             # A requests Response is falsy for 4xx/5xx, so `if e.response`
             # always dropped QuickBooks' error body.
             details = e.response.text if e.response is not None else ""
+            if missing_ok and _fault_codes(details) & {"610"}:
+                return {}
+            fresh = self._refresh_stale(endpoint, method, data, details, retry_count)
+            if fresh is not None:
+                # 5010 Stale Object: re-read the record, retry once with its
+                # current SyncToken (a different write, so a new requestid)
+                params = {**(params or {}), "requestid": new_request_id()}
+                return self.make_request(endpoint, method, fresh, params, retry_count=99)
             frappe.log_error("QuickBooks HTTP Error", f"{url}\n{details}")
             frappe.throw(_(qb_fault_message(details) or details or str(e)))
         except requests.exceptions.RequestException as e:
@@ -448,6 +552,25 @@ class QuickBooksAPI:
             frappe.log_error("QuickBooks API Error", str(e))
             frappe.throw(_("Unexpected QuickBooks API error"))
 
+
+    def _refresh_stale(self, endpoint, method, data, details, retry_count):
+        """For a 5010 (Stale Object) on an update: the payload with the
+        record's current SyncToken, else None. Only once per write."""
+        if retry_count == 99 or method.upper() != "POST" or not isinstance(data, dict) or not data.get("Id"):
+            return None
+        try:
+            errors = (json.loads(details or "{}").get("Fault") or {}).get("Error", [])
+        except ValueError:
+            return None
+        # the sandbox sends {"Message": "StaleObjectError", "code": ""}; the docs say code 5010
+        if not any(str(err.get("code")) == "5010" or err.get("Message") == "StaleObjectError" for err in errors):
+            return None
+        current = self.make_request(f"{endpoint.split('?')[0]}/{data['Id']}", params={"minorversion": MINOR_VERSION})
+        record = next((v for v in current.values() if isinstance(v, dict) and "SyncToken" in v), None)
+        if not record:
+            return None
+        frappe.logger("quickbooks").info(f"Stale Object retried: {endpoint} {data['Id']}: SyncToken {data.get('SyncToken')} -> {record['SyncToken']}")
+        return {**data, "SyncToken": record["SyncToken"]}
 
     def get_accounts(self, start_position=1, max_results=1000):
         """Get accounts with pagination"""
@@ -1250,16 +1373,6 @@ def qb_entity_of(doc):
     return "VendorCredit" if doc.get("is_return") else "Bill"
 
 
-def _qb_object_not_found(response):
-    """True when a raw QuickBooks response is error 610 (Object Not Found),
-    which is what a deleted transaction returns."""
-    try:
-        errors = (response.json().get("Fault") or {}).get("Error") or []
-    except ValueError:
-        return False
-    return any(str(err.get("code")) == "610" for err in errors)
-
-
 def remove_qb_transaction(api, entity, qb_id, before_remove=None):
     """Void or delete a QuickBooks transaction; returns the operation used.
 
@@ -1549,6 +1662,7 @@ def create_qb_invoice_from_sales_invoice(si):
 
     # Tax handling per region (UK: GlobalTaxCalculation, US: TxnTaxDetail)
     qb_tax.apply_sales_tax(payload, si, settings)
+    qb_currency.apply_to_payload(payload, si)
 
     # Create invoice in QB
     qb_response = api.make_request("invoice", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
@@ -1624,6 +1738,28 @@ def push_purchase_invoice_to_quickbooks(purchase_invoice_name: str):
         frappe.log_error("QuickBooks Bill Push Error", f"{purchase_invoice_name}: {str(e)}")
         return {"success": False, "error": str(e)}
 
+def _purchase_item_id(row):
+    """QuickBooks id of the row's item when QuickBooks can put it on a bill
+    (the item has an expense account), else None: QuickBooks rejects item
+    lines for sales-only items ("There is no account ..."), so those rows
+    go as account lines. Looked up once per item per request."""
+    if not row.item_code or row.item_code == qb_tax.GENERIC_EXPENSE_ITEM:
+        return None
+    item_id = frappe.db.get_value("Item", row.item_code, "quickbooks_id")
+    if not item_id:
+        return None
+    cache = getattr(frappe.local, "qb_purchasable_items", None)
+    if cache is None:
+        cache = frappe.local.qb_purchasable_items = {}
+    if item_id not in cache:
+        try:
+            qbo_item = QuickBooksAPI().make_request(f"item/{item_id}", params={"minorversion": MINOR_VERSION}).get("Item") or {}
+        except Exception:
+            qbo_item = {}
+        cache[item_id] = bool(qbo_item.get("ExpenseAccountRef"))
+    return str(item_id) if cache[item_id] else None
+
+
 def get_qb_expense_account_id(settings):
     """QuickBooks Id of the expense account used on Bill / VendorCredit lines.
 
@@ -1680,12 +1816,9 @@ def create_qb_bill_from_purchase_invoice(pi):
 
     lines = []
     for idx, row in enumerate(pi.items):
-        line = {
-            "DetailType": "AccountBasedExpenseLineDetail",
-            "Amount": float(row.amount or 0),
-            "Description": f"{row.item_code}: {row.description or row.item_name or ''}",
-            "AccountBasedExpenseLineDetail": qb_tax.expense_line_detail(qb_account_id, tax_code_id)
-        }
+        # item line when the row's item is in QuickBooks, else account line
+        line = qb_tax.purchase_line(row, qb_account_id, tax_code_id, float(row.amount or 0),
+            f"{row.item_code}: {row.description or row.item_name or ''}", _purchase_item_id(row))
         lines.append(line)
 
     if not lines:
@@ -1704,6 +1837,7 @@ def create_qb_bill_from_purchase_invoice(pi):
 
     # Tax handling per region (UK: GlobalTaxCalculation, US: extra tax line)
     qb_tax.apply_purchase_tax(payload, pi, settings, qb_account_id)
+    qb_currency.apply_to_payload(payload, pi)
 
     if pi.name:
         payload["DocNumber"] = pi.name
@@ -2341,271 +2475,11 @@ def sync_bill_payments():
         }
 
 def create_or_update_bill_payment_entry(qb_bill_payment):
-    """
-    Create or update payment entry for bill payment in ERPNext - CORRECTED ACCOUNTS
-    """
-    try:
-        payment_id = qb_bill_payment.get("Id")
-        if not payment_id:
-            return "skipped"
+    """Pull one QuickBooks BillPayment into ERPNext (create, re-allocate or
+    cancel the Payment Entry). Same code as the transaction pull."""
+    from quickbooks_connector import qb_pull
 
-        if frappe.db.exists(
-            "Payment Entry",
-            {"quickbooks_bill_payment_id": payment_id}
-        ):
-            return "skipped"
-
-        total_amount = flt(qb_bill_payment.get("TotalAmt", 0))
-        if total_amount <= 0:
-            return "skipped"
-
-        # -----------------------------
-        # SUPPLIER/VENDOR
-        # -----------------------------
-        vendor_ref = qb_bill_payment.get("VendorRef", {})
-        vendor_id = vendor_ref.get("value")
-        vendor_name = vendor_ref.get("name", "")
-        
-        if not vendor_id:
-            return "skipped"
-
-    
-        supplier = frappe.db.get_value(
-            "Supplier",
-            {"quickbooks_id": vendor_id},
-            "name"
-        )
-        
-        if not supplier:
-            
-            if vendor_name:
-                supplier = frappe.db.get_value(
-                    "Supplier",
-                    {"supplier_name": vendor_name},
-                    "name"
-                )
-            
-            if not supplier:
-                frappe.logger().debug(f"Supplier not found for QB Vendor: {vendor_name} (ID: {vendor_id})")
-                return "skipped"
-
-        settings = get_settings()
-        company = settings.company
-        
-        if not company:
-            return "skipped"
-
-        payable_account = frappe.db.get_value(
-            "Company",
-            company,
-            "default_payable_account"
-        )
-
-        bank_account = settings.default_account
-        if not bank_account:
-            bank_account = frappe.db.get_value(
-                "Company",
-                company,
-                "default_bank_account"
-            )
-        
-        if not payable_account:
-            frappe.throw(f"Default Payable Account not set for company: {company}")
-        
-        if not bank_account:
-            frappe.throw(f"Default Bank Account not set. Please set in QuickBooks Settings or Company.")
-
-        payable_account_to_use = payable_account
-        
-        # -----------------------------
-        # FIND AND LINK PURCHASE INVOICES
-        # -----------------------------
-        references = []
-        linked_bills_info = []
-        
-        lines = qb_bill_payment.get("Line", [])
-        if not isinstance(lines, list):
-            lines = [lines] if lines else []
-        
-        for line in lines:
-            line_amount = flt(line.get("Amount", 0))
-            if line_amount <= 0:
-                continue
-            
-            linked_txns = line.get("LinkedTxn", [])
-            if not isinstance(linked_txns, list):
-                linked_txns = [linked_txns] if linked_txns else []
-            
-            for txn in linked_txns:
-                if isinstance(txn, dict) and txn.get("TxnType") == "Bill":
-                    qb_bill_id = txn.get("TxnId")
-                    
-                    if qb_bill_id:
-                        purchase_invoice = frappe.db.get_value(
-                            "Purchase Invoice",
-                            # an amended bill shares the QB id with the cancelled original
-                            {"quickbooks_id": qb_bill_id, "docstatus": 1},
-                            ["name", "outstanding_amount", "grand_total", "credit_to"],
-                            as_dict=True
-                        )
-                        
-                        if purchase_invoice:
-                            frappe.logger().info(f"Found Purchase Invoice: {purchase_invoice.name}")
-                            
-                            if purchase_invoice.credit_to:
-                                payable_account_to_use = purchase_invoice.credit_to
-                                frappe.logger().info(f"Using PI's payable account: {payable_account_to_use}")
-                            
-                            
-                            pi_doc = frappe.get_doc("Purchase Invoice", purchase_invoice.name)
-                            
-                            outstanding = flt(purchase_invoice.outstanding_amount) if purchase_invoice.outstanding_amount else flt(pi_doc.grand_total)
-                            
-                            allocate_amount = min(line_amount, outstanding)
-                            
-                            references.append({
-                                "reference_doctype": "Purchase Invoice",
-                                "reference_name": purchase_invoice.name,
-                                "allocated_amount": allocate_amount,
-                                "outstanding_amount": outstanding,
-                                "total_amount": flt(pi_doc.grand_total),
-                                "payable_account": payable_account_to_use
-                            })
-                            
-                            linked_bills_info.append({
-                                "qb_bill_id": qb_bill_id,
-                                "purchase_invoice": purchase_invoice.name,
-                                "amount": allocate_amount,
-                                "outstanding": outstanding,
-                                "payable_account": payable_account_to_use
-                            })
-                            
-                            line_amount -= allocate_amount
-                            
-                            frappe.logger().info(
-                                f"Linked payment {allocate_amount} to PI: {purchase_invoice.name} "
-                                f"(QB Bill: {qb_bill_id}, Payable: {payable_account_to_use})"
-                            )
-                        else:
-                            frappe.logger().warning(
-                                f"No Purchase Invoice found with QB Bill ID: {qb_bill_id}"
-                            )
-        
-        if not references:
-            frappe.logger().warning(
-                f"No purchase invoices linked to QB Bill Payment {payment_id}. "
-                f"Cannot create payment entry."
-            )
-            return "skipped"
-        
-        # Dates
-        posting_date = qb_bill_payment.get("TxnDate")
-        if not posting_date:
-            posting_date = now_datetime().date()
-        
-        # Reference number
-        ref_no = qb_bill_payment.get("PaymentRefNum") or f"QB-BP-{payment_id}"
-
-        # Payment method
-        payment_method_ref = qb_bill_payment.get("PaymentMethodRef", {})
-        payment_method = payment_method_ref.get("name", "Check")
-        
-        # Mode of Payment
-        mode_of_payment = get_or_create_mode_of_payment(payment_method, company)
-
-        # -----------------------------
-        # CREATE PAYMENT ENTRY - CORRECT ACCOUNTS
-        # -----------------------------
-        pe_data = {
-            "doctype": "Payment Entry",
-            "payment_type": "Pay",  
-            "party_type": "Supplier",
-            "party": supplier,
-            "company": company,
-            "paid_from": bank_account,     
-            "paid_to": payable_account_to_use,  
-            "paid_amount": total_amount,
-            "received_amount": total_amount,
-            "posting_date": posting_date,
-            "mode_of_payment": mode_of_payment,
-            "reference_no": ref_no,
-            "reference_date": posting_date,
-            "remarks": f"QuickBooks Bill Payment {ref_no} - {payment_method}",
-            "quickbooks_bill_payment_id": payment_id,
-        }
-        
-        pe = frappe.get_doc(pe_data)
-
-        for ref in references:
-            pe.append("references", {
-                "reference_doctype": ref["reference_doctype"],
-                "reference_name": ref["reference_name"],
-                "allocated_amount": ref["allocated_amount"],
-                "outstanding_amount": ref["outstanding_amount"],
-                "total_amount": ref["total_amount"]
-            })
-        
-        pe.insert(ignore_permissions=True)
-        qb_entity_map.record("Payment Entry", pe.name, "BillPayment", qb_bill_payment, "Pull")
-        
-        # -----------------------------
-        # AUTO-SUBMIT
-        # -----------------------------
-        try:
-            if pe.references and len(pe.references) > 0:
-                pe.submit()
-                status = "Submitted"
-                frappe.logger().info(f"Payment Entry {pe.name} submitted successfully")
-                
-   
-                for ref in pe.references:
-                    pi = frappe.get_doc("Purchase Invoice", ref.reference_name)
-                    new_outstanding = flt(pi.outstanding_amount) - flt(ref.allocated_amount)
-                    frappe.logger().info(
-                        f"Updated PI {ref.reference_name} outstanding: "
-                        f"{pi.outstanding_amount} → {new_outstanding}"
-                    )
-                    
-            else:
-                status = "Draft (No references)"
-                pe.db_set("remarks", f"{pe.remarks} [UNALLOCATED]")
-                frappe.logger().warning(f"Payment Entry {pe.name} kept as draft")
-                
-        except Exception as submit_error:
-            status = "Draft (Submit Failed)"
-            error_msg = str(submit_error)
-            pe.db_set("remarks", f"{pe.remarks} [SUBMIT FAILED: {error_msg}]")
-            frappe.logger().error(f"Failed to submit Payment Entry {pe.name}: {error_msg}")
-        
-        frappe.db.commit()
-        
-        log_action(
-            "Bill Payment Created",
-            {
-                "payment_entry": pe.name,
-                "qb_payment_id": payment_id,
-                "supplier": supplier,
-                "amount": total_amount,
-                "status": status,
-                "references_count": len(references),
-                "linked_bills": linked_bills_info,
-                "paid_from": bank_account,
-                "paid_to": payable_account_to_use,
-                "mode_of_payment": mode_of_payment
-            },
-            entity_type="Payment Entry",
-            entity_id=pe.name
-        )
-
-        return "created"
-
-    except Exception as e:
-        frappe.log_error(
-            "QuickBooks Bill Payment Processing Error",
-            f"Bill Payment ID {qb_bill_payment.get('Id')}: {str(e)}\nTraceback: {frappe.get_traceback()}"
-        )
-        return "error"    
-
+    return qb_pull.pull_one("BillPayment", qb_bill_payment)
 
 def get_or_create_mode_of_payment(qb_payment_method, company):
     """
@@ -3224,109 +3098,11 @@ def sync_payments():
         }
 
 def create_or_update_payment_entry(qb_payment):
+    """Pull one QuickBooks Payment into ERPNext (create, re-allocate or
+    cancel the Payment Entry). Same code as the transaction pull."""
+    from quickbooks_connector import qb_pull
 
-    try:
-        payment_id = qb_payment.get("Id")
-        if not payment_id:
-            return "skipped"
-
-        
-        if frappe.db.exists(
-            "Payment Entry",
-            {"quickbooks_payment_id": payment_id}
-        ):
-            return "skipped"
-
-        total_amount = flt(qb_payment.get("TotalAmt", 0))
-        if total_amount <= 0:
-            return "skipped"
-
-        # -----------------------------
-        # CUSTOMER
-        # -----------------------------
-        customer_id = qb_payment.get("CustomerRef", {}).get("value")
-        customer = frappe.db.get_value(
-            "Customer",
-            {"quickbooks_id": customer_id},
-            "name"
-        )
-        if not customer:
-            return "skipped"
-
-        settings = get_settings()
-
-        receivable_account = frappe.db.get_value(
-            "Company",
-            settings.company,
-            "default_receivable_account"
-        )
-
-        bank_account = settings.default_account
-
-        if not receivable_account or not bank_account:
-            frappe.throw("Missing default accounts")
-
-        posting_date = qb_payment.get("TxnDate")
-        ref_no = qb_payment.get("PaymentRefNum") or f"QB-{payment_id}"
-
-        # -----------------------------
-        # CREATE PAYMENT ENTRY
-        # -----------------------------
-        pe = frappe.get_doc({
-            "doctype": "Payment Entry",
-            # without company ERPNext uses the user's default company and then
-            # can't find the invoice ("has already been fully paid")
-            "company": settings.company,
-            "payment_type": "Receive",
-            "party_type": "Customer",
-            "party": customer,
-            "paid_from": receivable_account,
-            "paid_to": bank_account,
-            "paid_amount": total_amount,
-            "received_amount": total_amount,
-            "posting_date": posting_date,
-            "reference_no": ref_no,
-            "reference_date": posting_date,
-            "quickbooks_payment_id": payment_id,
-            "remarks": f"QuickBooks Payment {ref_no}",
-            "references": []
-        })
-
-        # -----------------------------
-        # ALLOCATE AGAINST INVOICE
-        # -----------------------------
-        for line in qb_payment.get("Line", []):
-            for txn in line.get("LinkedTxn", []):
-                if txn.get("TxnType") == "Invoice":
-                    qb_invoice_id = txn.get("TxnId")
-
-                    # an amended invoice shares the QB id with the cancelled original
-                    erp_invoice = frappe.db.get_value(
-                        "Sales Invoice",
-                        {"quickbooks_id": qb_invoice_id, "docstatus": 1},
-                        "name"
-                    )
-
-                    if erp_invoice:
-                        pe.append("references", {
-                            "reference_doctype": "Sales Invoice",
-                            "reference_name": erp_invoice,
-                            "allocated_amount": flt(line.get("Amount"))
-                        })
-
-        pe.insert(ignore_permissions=True)
-        pe.submit()
-        qb_entity_map.record("Payment Entry", pe.name, "Payment", qb_payment, "Pull")
-
-        return "created"
-
-    except Exception as e:
-        frappe.log_error(
-            "QuickBooks Payment Processing Error",
-            f"Payment ID {qb_payment.get('Id')}: {str(e)}"
-        )
-        return "error"
-
+    return qb_pull.pull_one("Payment", qb_payment)
 
 def map_payment_method(qb_payment_method):
     """Map QuickBooks payment method to ERPNext mode of payment"""
@@ -3524,7 +3300,7 @@ def scheduled_token_refresh():
             
             # Refresh if expires in less than 1 hour
             if (expiry_time - current_time).total_seconds() < 3600:
-                refresh_result = refresh_tokens()
+                refresh_result = refresh_tokens(force=False, min_valid_seconds=3600)
                 if refresh_result.get("success"):
                     log_action("Scheduled Token Refresh", {"success": True})
                 else:
@@ -3768,7 +3544,6 @@ def manual_create_credit_memo(sales_invoice_name):
             return {"success": False, "error": "This is not a return invoice"}
 
         settings = get_settings()
-        access_token = get_valid_access_token()
 
         qb_masters.ensure_sales_masters(si)
         qb_customer_id = frappe.db.get_value("Customer", si.customer, "quickbooks_id")
@@ -3801,31 +3576,16 @@ def manual_create_credit_memo(sales_invoice_name):
             "Line": lines,
         }
         qb_tax.apply_sales_tax(payload, si, settings)
+        qb_currency.apply_to_payload(payload, si)
 
         api_obj = QuickBooksAPI()
-        base_url = api_obj.get_api_endpoint()
-        url = f"{base_url}/company/{settings.realm_id_company_id}/creditmemo?minorversion={MINOR_VERSION}"
-        headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Accept': 'application/json',
-            'Content-Type': 'application/json'
-        }
-
-        response = requests.post(url, headers=headers, json=payload)
-
-        if response.status_code != 200:
-            return {"success": False, "error": f"QB Error: {response.text}"}
-
-        credit_memo = response.json().get("CreditMemo", {})
+        credit_memo = api_obj.make_request("creditmemo", method="POST", data=payload, params={"minorversion": MINOR_VERSION}).get("CreditMemo", {})
         credit_memo_id = credit_memo.get("Id")
         if not credit_memo_id:
             return {"success": False, "error": "No ID in response"}
 
         def post_credit_memo_update(update):
-            r = requests.post(url, headers=headers, json=update)
-            if r.status_code != 200:
-                raise Exception(f"QB Error: {r.text}")
-            return r.json().get("CreditMemo")
+            return api_obj.make_request("creditmemo", method="POST", data=update, params={"minorversion": MINOR_VERSION}).get("CreditMemo")
 
         credit_memo = _complete_us_ast_override(
             payload, credit_memo, si, settings, post_credit_memo_update
@@ -3861,7 +3621,6 @@ def manual_create_vendor_credit(purchase_invoice_name):
             return {"success": False, "error": "This is not a return invoice"}
 
         settings = get_settings()
-        access_token = get_valid_access_token()
 
         qb_masters.ensure_purchase_masters(pi)
         qb_vendor_id = frappe.db.get_value("Supplier", pi.supplier, "quickbooks_id")
@@ -3883,12 +3642,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
             amount = abs(float(row.amount or 0))
             if amount <= 0:
                 continue
-            lines.append({
-                "DetailType": "AccountBasedExpenseLineDetail",
-                "Amount": amount,
-                "Description": str(row.item_code),
-                "AccountBasedExpenseLineDetail": qb_tax.expense_line_detail(str(qb_account_id), tax_code_id)
-            })
+            lines.append(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount, str(row.item_code), _purchase_item_id(row)))
 
         if not lines:
             return {"success": False, "error": "No valid lines found"}
@@ -3896,27 +3650,15 @@ def manual_create_vendor_credit(purchase_invoice_name):
         payload = {
             "VendorRef": {"value": str(qb_vendor_id)},
             "TxnDate": str(pi.posting_date),
+            "DocNumber": str(pi.name)[:21],  # QuickBooks number = ERPNext debit note
             "Line": lines,
         }
         qb_tax.apply_purchase_tax(
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
+        qb_currency.apply_to_payload(payload, pi)
 
-        api_obj = QuickBooksAPI()
-        base_url = api_obj.get_api_endpoint()
-        url = f"{base_url}/company/{settings.realm_id_company_id}/vendorcredit?minorversion={MINOR_VERSION}"
-        headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Accept': 'application/json',
-            'Content-Type': 'application/json'
-        }
-
-        response = requests.post(url, headers=headers, json=payload)
-        
-        if response.status_code != 200:
-            return {"success": False, "error": f"QB Error: {response.text}"}
-
-        data = response.json()
+        data = QuickBooksAPI().make_request("vendorcredit", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
         vendor_credit_id = data.get("VendorCredit", {}).get("Id")
 
         if not vendor_credit_id:
@@ -3951,103 +3693,6 @@ def manual_void_bill(purchase_invoice_name):
         return {"success": False, "error": str(e)}
 
 
-@frappe.whitelist()
-def manual_void_payment(payment_entry_name):
-    """Manually void a Payment in QB"""
-    try:
-      
-
-        pe = frappe.get_doc("Payment Entry", payment_entry_name)
-        settings = get_settings()
-        access_token = get_valid_access_token()
-
-        qb_payment_id = getattr(pe, "quickbooks_payment_id", None)
-        qb_bill_payment_id = getattr(pe, "quickbooks_bill_payment_id", None)
-
-        headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Accept': 'application/json',
-            'Content-Type': 'application/json'
-        }
-
-        api_obj = QuickBooksAPI()
-        base_url = f"{api_obj.get_api_endpoint()}/company/{settings.realm_id_company_id}"
-
-        if qb_payment_id:
-            # Fetch SyncToken
-            r = requests.get(
-                f"{base_url}/payment/{qb_payment_id}?minorversion={MINOR_VERSION}",
-                headers=headers
-            )
-            payment_data = r.json().get("Payment", {})
-            sync_token = payment_data.get("SyncToken")
-
-            if not sync_token:
-                return {"success": False, "error": f"No SyncToken for Payment ID: {qb_payment_id}"}
-
-            payload = {
-                "Id": str(qb_payment_id),
-                "SyncToken": str(sync_token),
-                "sparse": True,
-                "TotalAmt": 0
-            }
-
-            response = requests.post(
-                f"{base_url}/payment?minorversion={MINOR_VERSION}&operation=void",
-                headers=headers,
-                json={"Id": str(qb_payment_id), "SyncToken": str(sync_token), "sparse": True}
-            )
-
-            if response.status_code != 200:
-                response = requests.post(
-                    f"{base_url}/payment?minorversion={MINOR_VERSION}",
-                    headers=headers,
-                    json={
-                        "Id": str(qb_payment_id),
-                        "SyncToken": str(sync_token),
-                        "TotalAmt": 0,
-                        "Line": [],
-                        "sparse": True
-                    }
-                )
-
-            if response.status_code != 200:
-                return {"success": False, "error": f"QB Error: {response.text}"}
-
-            frappe.db.set_value("Payment Entry", payment_entry_name, "quickbooks_payment_id", "")
-            return {"success": True, "message": f"Payment {qb_payment_id} voided successfully"}
-
-        elif qb_bill_payment_id:
-            r = requests.get(
-                f"{base_url}/billpayment/{qb_bill_payment_id}?minorversion={MINOR_VERSION}",
-                headers=headers
-            )
-            bill_payment_data = r.json().get("BillPayment", {})
-            sync_token = bill_payment_data.get("SyncToken")
-
-            if not sync_token:
-                return {"success": False, "error": f"No SyncToken for Bill Payment ID: {qb_bill_payment_id}"}
-
-            response = requests.post(
-                f"{base_url}/billpayment?minorversion={MINOR_VERSION}&operation=void",
-                headers=headers,
-                json={"Id": str(qb_bill_payment_id), "SyncToken": str(sync_token), "sparse": True}
-            )
-
-            if response.status_code != 200:
-                return {"success": False, "error": f"QB Error: {response.text}"}
-
-            frappe.db.set_value("Payment Entry", payment_entry_name, "quickbooks_bill_payment_id", "")
-            return {"success": True, "message": f"Bill Payment {qb_bill_payment_id} voided successfully"}
-
-        return {"success": False, "error": "No QB Payment ID found"}
-
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-
-
-
-
     
 
 
@@ -4064,7 +3709,6 @@ def manual_amend_invoice(sales_invoice_name):
             return {"success": False, "error": "This is not an amended invoice"}
 
         settings = get_settings()
-        access_token = get_valid_access_token()
 
         # Original QB ID from amended_from
         original_qb_id = frappe.db.get_value("Sales Invoice", si.amended_from, "quickbooks_id")
@@ -4073,15 +3717,7 @@ def manual_amend_invoice(sales_invoice_name):
 
         # Fetch SyncToken
         api_obj = QuickBooksAPI()
-        base_url = api_obj.get_api_endpoint()
-        url_get = f"{base_url}/company/{settings.realm_id_company_id}/invoice/{original_qb_id}?minorversion={MINOR_VERSION}"
-        headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Accept': 'application/json',
-            'Content-Type': 'application/json'
-        }
-        r = requests.get(url_get, headers=headers)
-        invoice_data = r.json().get("Invoice", {})
+        invoice_data = api_obj.make_request(f"invoice/{original_qb_id}", params={"minorversion": MINOR_VERSION}).get("Invoice", {})
         sync_token = invoice_data.get("SyncToken")
 
         if not sync_token:
@@ -4124,21 +3760,15 @@ def manual_amend_invoice(sales_invoice_name):
         qb_tax.apply_sales_tax(
             payload, si, settings, qb_tax_code=qb_tax.returned_tax_code(invoice_data)
         )
+        qb_currency.apply_to_payload(payload, si)
 
-        url_update = f"{base_url}/company/{settings.realm_id_company_id}/invoice?minorversion={MINOR_VERSION}"
-        response = requests.post(url_update, headers=headers, json=payload)
-
-        if response.status_code != 200:
-            return {"success": False, "error": f"QB Error: {response.text}"}
+        saved = api_obj.make_request("invoice", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
         def post_invoice_update(update):
-            r = requests.post(url_update, headers=headers, json=update)
-            if r.status_code != 200:
-                raise Exception(f"QB Error: {r.text}")
-            return r.json().get("Invoice")
+            return api_obj.make_request("invoice", method="POST", data=update, params={"minorversion": MINOR_VERSION}).get("Invoice")
 
         updated_invoice = _complete_us_ast_override(
-            payload, response.json().get("Invoice", {}), si, settings, post_invoice_update
+            payload, saved.get("Invoice", {}), si, settings, post_invoice_update
         )
         tax_warning = _us_sales_tax_warning(updated_invoice, si, settings, "Invoice")
 
@@ -4171,26 +3801,18 @@ def manual_amend_bill(purchase_invoice_name):
             return {"success": False, "error": "This is not an amended invoice"}
 
         settings = get_settings()
-        access_token = get_valid_access_token()
 
         original_qb_id = frappe.db.get_value("Purchase Invoice", pi.amended_from, "quickbooks_id")
         if not original_qb_id:
             return {"success": False, "error": f"Original invoice '{pi.amended_from}' has no QB ID"}
 
-        # Fetch SyncToken
+        # Fetch SyncToken ({} when the Bill was deleted)
         api_obj = QuickBooksAPI()
-        base_url = api_obj.get_api_endpoint()
-        url_get = f"{base_url}/company/{settings.realm_id_company_id}/bill/{original_qb_id}?minorversion={MINOR_VERSION}"
-        headers = {
-            'Authorization': f'Bearer {access_token}',
-            'Accept': 'application/json',
-            'Content-Type': 'application/json'
-        }
-        r = requests.get(url_get, headers=headers)
-        bill_data = r.json().get("Bill", {})
+        found = api_obj.make_request(f"bill/{original_qb_id}", params={"minorversion": MINOR_VERSION}, missing_ok=True)
+        bill_data = found.get("Bill", {})
         sync_token = bill_data.get("SyncToken")
 
-        if not sync_token and _qb_object_not_found(r):
+        if not found:
             # Cancelling a Purchase Invoice deletes its Bill (QuickBooks can't
             # void bills), so the amendment is pushed as a new Bill.
             result = create_qb_bill_from_purchase_invoice(pi)
@@ -4201,7 +3823,7 @@ def manual_amend_bill(purchase_invoice_name):
             }
 
         if not sync_token:
-            return {"success": False, "error": f"No SyncToken for QB Bill: {original_qb_id}: {qb_fault_message(r.text) or r.text}"}
+            return {"success": False, "error": f"No SyncToken for QB Bill: {original_qb_id}"}
 
         qb_masters.ensure_purchase_masters(pi)
         qb_vendor_id = frappe.db.get_value("Supplier", pi.supplier, "quickbooks_id")
@@ -4223,12 +3845,7 @@ def manual_amend_bill(purchase_invoice_name):
             amount = float(row.amount or 0)
             if amount <= 0:
                 continue
-            lines.append({
-                "DetailType": "AccountBasedExpenseLineDetail",
-                "Amount": amount,
-                "Description": str(row.item_code),
-                "AccountBasedExpenseLineDetail": qb_tax.expense_line_detail(str(qb_account_id), tax_code_id)
-            })
+            lines.append(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount, str(row.item_code), _purchase_item_id(row)))
 
         payload = {
             "Id": str(original_qb_id),
@@ -4240,19 +3857,16 @@ def manual_amend_bill(purchase_invoice_name):
         qb_tax.apply_purchase_tax(
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
+        qb_currency.apply_to_payload(payload, pi)
 
         if getattr(pi, "due_date", None):
             payload["DueDate"] = str(pi.due_date)
 
-        url_update = f"{base_url}/company/{settings.realm_id_company_id}/bill?minorversion={MINOR_VERSION}"
-        response = requests.post(url_update, headers=headers, json=payload)
-
-        if response.status_code != 200:
-            return {"success": False, "error": f"QB Error: {response.text}"}
+        saved = api_obj.make_request("bill", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", original_qb_id)
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "Bill")
-        _store_sync_token("Purchase Invoice", purchase_invoice_name, response.json().get("Bill"), "Bill")
+        _store_sync_token("Purchase Invoice", purchase_invoice_name, saved.get("Bill"), "Bill")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_status", "Synced")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())

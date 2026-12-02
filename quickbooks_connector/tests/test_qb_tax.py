@@ -272,10 +272,10 @@ class TestUSPayloads(unittest.TestCase):
 			payload["Line"],
 			[
 				{
-					"DetailType": "AccountBasedExpenseLineDetail",
+					"DetailType": "ItemBasedExpenseLineDetail",
 					"Amount": 100.0,
 					"Description": "ITEM-1: ITEM-1 description",
-					"AccountBasedExpenseLineDetail": {"AccountRef": {"value": "77"}},
+					"ItemBasedExpenseLineDetail": {"ItemRef": {"value": "11"}, "Qty": 2.0, "UnitPrice": 50.0},
 				},
 				US_TAX_LINE,
 			],
@@ -370,7 +370,7 @@ class TestUSAstOverride(unittest.TestCase):
 			from quickbooks_connector import api
 
 			self.assertTrue(api.manual_create_credit_memo(doc.name)["success"])
-			sent = cap.posted_raw_all("/creditmemo")
+			sent = cap.posted_all("creditmemo")
 		self.assertEqual(len(sent), 2)
 		self.assertEqual(sent[1]["TxnTaxDetail"], {"TxnTaxCodeRef": {"value": "8"}, "TotalTax": 20.0})
 		self.assertEqual(sent[1]["SyncToken"], "0")
@@ -384,7 +384,7 @@ class TestUSAstOverride(unittest.TestCase):
 			from quickbooks_connector import api
 
 			self.assertTrue(api.manual_amend_invoice(doc.name)["success"])
-			sent = cap.posted_raw_all("/invoice?")
+			sent = cap.posted_all("invoice")
 		self.assertEqual(len(sent), 1)
 		self.assertEqual(sent[0]["TxnTaxDetail"], {"TxnTaxCodeRef": {"value": "8"}, "TotalTax": 20.0})
 
@@ -661,34 +661,12 @@ class TestExpenseAccountLookup(unittest.TestCase):
 
 
 class TestCustomerPaymentEntry(unittest.TestCase):
-	def test_sets_company_and_ignores_cancelled_invoice(self):
+	"""Payment pull moved to qb_payments (see test_sandbox_complete)."""
+
+	def test_delegates_to_the_pull(self):
 		from quickbooks_connector import api
 
-		lookups = []
+		with mock.patch("quickbooks_connector.qb_pull.pull_one", return_value="created") as one:
+			self.assertEqual(api.create_or_update_payment_entry({"Id": "150"}), "created")
+		one.assert_called_once_with("Payment", {"Id": "150"})
 
-		def get_value(doctype, filters=None, fieldname=None, *args, **kwargs):
-			lookups.append((doctype, filters))
-			return {"Customer": "Cust A", "Company": "Debtors - UTC", "Sales Invoice": "SINV-0001-1"}.get(doctype)
-
-		pe = mock.MagicMock()
-		qb_payment = {
-			"Id": "150",
-			"TotalAmt": 162.38,
-			"TxnDate": "2026-11-26",
-			"CustomerRef": {"value": "29"},
-			"Line": [{"Amount": 162.38, "LinkedTxn": [{"TxnId": "146", "TxnType": "Invoice"}]}],
-		}
-		settings = make_settings(company="US Test Co", default_account="Cash - UTC")
-		with mock.patch.object(api, "get_settings", return_value=settings), mock.patch.object(
-			frappe, "db", mock.MagicMock()
-		), mock.patch.object(frappe, "get_doc", return_value=pe) as get_doc, mock.patch.object(api.qb_entity_map, "record"):
-			frappe.db.exists.return_value = False
-			frappe.db.get_value.side_effect = get_value
-			self.assertEqual(api.create_or_update_payment_entry(qb_payment), "created")
-		self.assertEqual(get_doc.call_args.args[0]["company"], "US Test Co")
-		self.assertIn(("Sales Invoice", {"quickbooks_id": "146", "docstatus": 1}), lookups)
-		pe.append.assert_called_once_with(
-			"references",
-			{"reference_doctype": "Sales Invoice", "reference_name": "SINV-0001-1", "allocated_amount": 162.38},
-		)
-		pe.submit.assert_called_once()

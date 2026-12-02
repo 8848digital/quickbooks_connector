@@ -164,7 +164,7 @@
     "fieldname": "quickbooks_entity",
     "fieldtype": "Select",
     "label": "QuickBooks Entity",
-    "options": "\nBill\nVendorCredit",
+    "options": "\nBill\nVendorCredit\nPurchase",
     "insert_after": "quickbooks_id",
     "read_only": 1,
     "no_copy": 1,
@@ -230,6 +230,51 @@
     "fieldname": "quickbooks_id",
     "fieldtype": "Data",
     "label": "QuickBooks ID",
+    "read_only": 1,
+    "no_copy": 1
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Journal Entry-quickbooks_id",
+    "dt": "Journal Entry",
+    "fieldname": "quickbooks_id",
+    "fieldtype": "Data",
+    "label": "QuickBooks ID",
+    "insert_after": "title",
+    "read_only": 1,
+    "no_copy": 1
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Journal Entry-quickbooks_entity",
+    "dt": "Journal Entry",
+    "fieldname": "quickbooks_entity",
+    "fieldtype": "Select",
+    "label": "QuickBooks Entity",
+    "insert_after": "quickbooks_id",
+    "read_only": 1,
+    "no_copy": 1,
+    "options": "\nPurchase\nCreditApplication"
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Journal Entry-quickbooks_sync_token",
+    "dt": "Journal Entry",
+    "fieldname": "quickbooks_sync_token",
+    "fieldtype": "Data",
+    "label": "QuickBooks SyncToken",
+    "insert_after": "quickbooks_entity",
+    "read_only": 1,
+    "no_copy": 1
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Journal Entry-quickbooks_doc_number",
+    "dt": "Journal Entry",
+    "fieldname": "quickbooks_doc_number",
+    "fieldtype": "Data",
+    "label": "QuickBooks Number",
+    "insert_after": "quickbooks_sync_token",
     "read_only": 1,
     "no_copy": 1
   }

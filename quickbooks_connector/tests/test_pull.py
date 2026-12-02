@@ -99,16 +99,15 @@ class TestScheduledPull(unittest.TestCase):
 		pull.assert_not_called()
 		payments.assert_not_called()
 
-	def test_on_runs_invoices_then_payments(self):
+	def test_on_runs_the_pull_which_includes_payments(self):
 		pull, payments, _ = self._run(1)
 		pull.assert_called_once()
-		payments.assert_called_once()
-		self.bill_payments.assert_called_once()
+		payments.assert_not_called()  # payments are part of run_pull now
+		self.bill_payments.assert_not_called()
 
-	def test_invoice_failure_still_pulls_payments(self):
+	def test_failure_is_logged(self):
 		pull, payments, log = self._run(1, invoice_error=Exception("QuickBooks down"))
-		payments.assert_called_once()
-		self.assertIn("transactions failed", log.call_args[0][0])
+		self.assertIn("transactions and payments failed", log.call_args[0][0])
 
 	def test_registered_every_5_minutes(self):
 		from quickbooks_connector import hooks
@@ -138,7 +137,7 @@ class TestVoidAndDelete(unittest.TestCase):
 		calls = [(c.args[1], c.args[3]) for c in ctx.cancel_linked.call_args_list]
 		self.assertEqual(calls, [("SI-1", "Deleted"), ("SI-2", "Voided")])
 		params = ctx.api.make_request.call_args.kwargs["params"]
-		self.assertEqual(params["entities"], "Invoice,CreditMemo,Bill,VendorCredit")
+		self.assertEqual(params["entities"], "Invoice,CreditMemo,Bill,VendorCredit,Purchase,Payment,BillPayment")
 
 	def test_query_void_on_linked_cancels(self):
 		ctx = self._ctx()
@@ -184,15 +183,19 @@ class TestEditDetection(unittest.TestCase):
 		qbo = self._qbo(TxnDate="2026-12-02", CustomerRef={"value": "99"})
 		self.assertEqual(self._changes(self._si(), qbo), ["date", "customer"])
 
-	def _route(self, stored_token, changes, paid=False):
+	def _route(self, stored_token, changes, paid=False, only_payment_entries=False, awaiting=False):
 		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		si = mock.MagicMock(name="si")
 		si.name = "SI-1"
 		ctx.amend_from_qbo = mock.MagicMock()
+		ctx.amend_with_payments = mock.MagicMock()
+		ctx._only_paid_by_payment_entries = mock.MagicMock(return_value=only_payment_entries)
+		ctx.partial = mock.MagicMock()
 		with mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "get_doc", return_value=si), \
 			mock.patch.object(qb_pull, "financial_changes", return_value=changes), \
 			mock.patch.object(qb_pull, "has_payments", return_value=paid):
 			frappe.db.get_value.return_value = stored_token
+			frappe.db.exists.return_value = awaiting  # "needs manual amend" comment
 			ctx.on_linked(qb_pull.SPECS["Invoice"], self._qbo(), frappe._dict(name="SI-1", docstatus=1))
 		return ctx, si
 
@@ -210,10 +213,28 @@ class TestEditDetection(unittest.TestCase):
 		ctx, si = self._route("4", ["lines"])
 		ctx.amend_from_qbo.assert_called_once()
 
-	def test_financial_with_payments_comments(self):
+	def test_financial_with_other_allocations_comments(self):
 		ctx, si = self._route("4", ["lines"], paid=True)
 		ctx.amend_from_qbo.assert_not_called()
+		ctx.amend_with_payments.assert_not_called()
 		self.assertIn("needs manual amend", si.add_comment.call_args[0][1])
+
+	def test_same_token_but_awaiting_manual_amend_is_handled_now(self):
+		# SINV-00040: an older version stored the edit's token and only asked
+		# for a manual amend; a re-pull must amend it (payments moved)
+		ctx, si = self._route("5", ["lines", "tax", "total"], paid=True, only_payment_entries=True, awaiting=True)
+		ctx.amend_with_payments.assert_called_once()
+		self.assertEqual(ctx.skipped, [])
+
+	def test_manual_amend_comment_not_repeated(self):
+		ctx, si = self._route("4", ["lines"], paid=True, awaiting=True)
+		si.add_comment.assert_not_called()
+		ctx.partial.assert_called_once()
+
+	def test_financial_with_payment_entries_amends_with_payments(self):
+		ctx, si = self._route("4", ["lines"], paid=True, only_payment_entries=True)
+		ctx.amend_with_payments.assert_called_once()
+		ctx.amend_from_qbo.assert_not_called()
 
 
 class TestPurchaseAndReliability(unittest.TestCase):
@@ -264,7 +285,7 @@ class TestPurchaseAndReliability(unittest.TestCase):
 			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["CreditMemo"]), [])
 
 	def test_specs(self):
-		self.assertEqual(qb_pull.PULL_ORDER, ("Invoice", "CreditMemo", "Bill", "VendorCredit"))
+		self.assertEqual(qb_pull.PULL_ORDER, ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "Payment", "BillPayment"))
 		self.assertEqual((qb_pull.SPECS["VendorCredit"].doctype, qb_pull.SPECS["VendorCredit"].is_return), ("Purchase Invoice", 1))
 		self.assertEqual(qb_pull.SPECS["Bill"].party_ref, "VendorRef")
 
