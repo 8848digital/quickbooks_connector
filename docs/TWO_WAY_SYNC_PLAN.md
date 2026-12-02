@@ -740,10 +740,37 @@ Customers 23 match / 18 mismatch; vendors 19 match / 8 mismatch. All EUR parties
 | Amendment made before the 1 Dec 12:15 amend fix carried the cancelled original's id (Bill 180, deleted) and was never pushed | E4 Supplier 121132 (PINV-00016-1) | Test residue from before Phase 0 fix |
 | Push failed (sandbox network error, 1 Dec 13:24) before Sync Issues existed: sync status Error, no Sync Issue | E4 Supplier 132319 (PINV-00030-1) | No → **O8** |
 
+### 8c. Import and reconciliation to zero (2 Dec 2026)
+
+| Item | Commit | Result |
+|---|---|---|
+| Weiskopf ACC-SINV-2026-00028 (375.00 vs 158.50) | `fc485aa` | **Bug.** Credit note ACC-SINV-2026-00011 (against already-paid -00010, credit open on itself) was pushed as CreditMemo 163; QuickBooks auto-applied it (Preferences: AutoApplyCredit = true) to Invoices 145 and 34 through the $0 Payment 164. The pull skipped every credit note with a `return_against`, so it could never follow. Same on the purchase side: debit note ACC-PINV-2026-00011 → Bill 159 (US Treasury) via BillPayment 160. Now the note's own open credit decides |
+| O7 linked payments + import | `7fa0a39` | Payments in a pulled document's `LinkedTxn` are pulled whatever their date. "Import from QuickBooks" (setting `sync_start_date`): background job, masters then documents then payments, paged, normal per-record pull with Sync Issues |
+| O9 manual void | `3778948` | `manual_void_payment` removed; void only from Payment Entry cancel; test guards it. Live: cancel ACC-PAY-2026-00034 → Payment 380 voided |
+| O8 old failures | `a42a860` | Patch: Sync Issue for every Error / Failed document without one (1 found: ACC-PINV-2026-00030-1) |
+| Manual-amend leftovers | `b46b816` | Documents an older pull marked "needs manual amend" are re-checked although the SyncToken is unchanged (ACC-SINV-2026-00040, ACC-PINV-2026-00043-1) |
+| Copied links | `89334ba` | Patch + retry route for amendments carrying a deleted original's id (ACC-PINV-2026-00016-1) |
+| Import findings | `89e92f1` | Payments matched per company (15 old Payment Entries in "DTDC (Demo)" carry this realm's payment ids); fractional QuickBooks quantities move a non-stock item to UOM "QuickBooks Unit" |
+| API-voided payments | `1e1481f` | A payment voided through the API (total 0, no lines, no note) is a void; Entity Map fallback when the id field was cleared (ACC-SINV-2026-00091) |
+| Credits applied by hand | `78dd33f` | Credits already allocated by any voucher (Payment Ledger) are not allocated or flagged again (QBI-00495) |
+
+Import since 2025-01-01: run 1: 88 created, 14 updated, 166 skipped, 32 failed (fixed above); run 2: 16 created, 278 skipped, 1 failed (Invoice 42). Leftovers repaired only by the sync: PINV-00016-1 → new Bill 382 and PINV-00030-1 → Bill 381 (automatic retry of their issues), SINV-00040 → -1 (re-pull: amended, payment moved), PINV-00043-1 → -2 (retry), SINV-00091 (re-pull of Payment 367 cancelled ACC-PAY-2026-00033), Weiskopf / US Treasury (credit links pulled with their documents).
+
+**Final reconciliation: customers 43 match / 0 mismatch, vendors 29 match / 0 mismatch** (EUR parties included). E1–E6 pass; 269 tests pass.
+
 ### Open (carried to production work)
 
 | # | Item | Notes |
 |---|---|---|
+| ~~O1–O4, O7–O9~~ | | Done (§8a, §8c) |
+| O5 | Credit links only when QBO shows the application | A credit QBO applies without a Payment/BillPayment link stays open in ERPNext (not seen on the sandbox) |
+| O6 | Out of scope by decision (D18) | Webhooks, load test, UK regression, real-data account mapping, VAT code 12 |
+| O10 | QuickBooks "Automatically apply credits" is on in the sandbox | A credit note pushed from ERPNext is applied by QuickBooks to the customer's oldest open invoices, not to its original. The pull now follows QuickBooks, so balances match, but which invoice gets the credit is QuickBooks' choice. Decide per client: turn the preference off, or accept |
+| O11 | 15 Payment Entries in company "DTDC (Demo)" with this realm's payment ids | Made on 26 Nov by the old Sync Payments under another company; now ignored by the pull. Cancelling them needs a fiscal year for DTDC (Demo); a person should decide (test data) |
+| O12 | QuickBooks Invoice 42 (sample "1013", paid) | The API returns it with no item lines (only a subtotal, linked to a StatementCharge); ERPNext can't hold an invoice without lines. Open Sync Issue QBI-00487; no balance effect (balance 0). Its Payment 98 sits as an unallocated advance for Travis Waldron |
+| O13 | Items moved to "QuickBooks Unit" | Done automatically for non-stock items with fractional quantities (Design, Gardening); a stock item with stock transactions fails with a reason instead |
+
+---|---|---|
 | ~~O1~~ | Card refunds | Done (`9b67aea`) |
 | ~~O2~~ | Direct QuickBooks calls without the 5010 retry | Done (`28dae49`) |
 | ~~O3~~ | Tokens in Redis | Done (`694416f`) |
