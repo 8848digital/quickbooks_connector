@@ -53,8 +53,13 @@ SPECS = {
 	"CreditMemo": Spec("CreditMemo", "Sales Invoice", 1, "Customer", "CustomerRef", "credit memo"),
 	"Bill": Spec("Bill", "Purchase Invoice", 0, "Supplier", "VendorRef", "bill"),
 	"VendorCredit": Spec("VendorCredit", "Purchase Invoice", 1, "Supplier", "VendorRef", "vendor credit"),
+	"Payment": Spec("Payment", "Payment Entry", 0, "Customer", "CustomerRef", "payment"),
+	"BillPayment": Spec("BillPayment", "Payment Entry", 0, "Supplier", "VendorRef", "bill payment"),
 }
-PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
+# documents first, payments last (they allocate to the documents)
+PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Payment", "BillPayment")
+DOCUMENT_ENTITIES = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
+PAYMENT_ENTITIES = ("Payment", "BillPayment")
 
 
 # ------------------------------------------------------------------ entry
@@ -62,7 +67,7 @@ PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
 
 @frappe.whitelist()
 def pull_invoices():
-	"""Button ("Pull from QuickBooks"): all four document types."""
+	"""Button ("Pull from QuickBooks"): documents, then payments."""
 	frappe.only_for(("System Manager", "Accounts Manager"))
 	return run_pull()
 
@@ -116,12 +121,12 @@ def _run_pull():
 def scheduled_pull():
 	"""Every 5 minutes (hooks.py cron): transactions, then customer payments
 	and bill payments, when "Enable Auto Pull" is on. Errors are logged."""
-	from quickbooks_connector.api import get_settings, log_action, sync_bill_payments, sync_payments
+	from quickbooks_connector.api import get_settings, log_action
 
 	settings = get_settings()
 	if not settings.is_connected or not frappe.utils.cint(settings.get("enable_auto_pull")):
 		return
-	for step, fn in (("transactions", run_pull), ("payments", sync_payments), ("bill payments", sync_bill_payments)):
+	for step, fn in (("transactions and payments", run_pull),):
 		try:
 			fn()
 		except Exception as e:
@@ -142,6 +147,10 @@ def pull_deleted_and_voided(ctx, since):
 			for entity in PULL_ORDER:
 				for record in block.get(entity, []):
 					deleted = record.get("status") == "Deleted"
+					if entity in PAYMENT_ENTITIES:
+						if deleted:
+							_cancel_deleted_payment(ctx, entity, record)
+						continue
 					if not (deleted or (entity == "Invoice" and is_voided(record))):
 						continue
 					spec = SPECS[entity]
@@ -150,6 +159,33 @@ def pull_deleted_and_voided(ctx, since):
 						continue
 					ctx.run_in_savepoint(entity, record, lambda s=spec, r=record, n=linked.name, d=deleted:
 						ctx.cancel_linked(s, n, r, "Deleted" if d else "Voided"), operation="Delete" if deleted else "Void")
+
+
+def _cancel_deleted_payment(ctx, entity, record):
+	from quickbooks_connector import qb_payments
+
+	pay_spec = qb_payments.PAY_SPECS[entity]
+	name = qb_payments.linked_payment(pay_spec, record.get("Id"))
+	if name:
+		ctx.run_in_savepoint(entity, record, lambda: qb_payments.cancel_payment(ctx, pay_spec, name, record, "Deleted"),
+			operation="Delete")
+
+
+def pull_one(entity, record):
+	"""Pull one QuickBooks record (used by the older Sync Payments buttons).
+	Returns created / updated / skipped / error."""
+	from quickbooks_connector.api import QuickBooksAPI, get_settings
+
+	ctx = PullContext(QuickBooksAPI(), get_settings())
+	frappe.flags.in_quickbooks_pull = True
+	try:
+		ctx.process(entity, record)
+	finally:
+		frappe.flags.in_quickbooks_pull = False
+	for bucket in ("failed", "created", "updated", "skipped"):
+		if getattr(ctx, bucket):
+			return "error" if bucket == "failed" else bucket
+	return "skipped"
 
 
 # ---------------------------------------------------------------- QuickBooks
@@ -296,6 +332,10 @@ class PullContext:
 			operation="Update", status="Partial", error_type=error_type)
 
 	def apply(self, entity, record):
+		if entity in PAYMENT_ENTITIES:
+			from quickbooks_connector import qb_payments
+
+			return qb_payments.apply_payment(self, entity, record)
 		spec = SPECS[entity]
 		linked = linked_doc(spec, str(record["Id"]))
 		if linked:
@@ -346,6 +386,8 @@ class PullContext:
 			qb_entity_map.record(spec.doctype, name, spec.entity, record, "Pull")
 			self.note("updated", spec.entity, record, "edited in QuickBooks (not financial): remarks/token updated", name)
 			return
+		if has_payments(doc) and self._only_paid_by_payment_entries(doc):
+			return self.amend_with_payments(spec, doc, record, changes)
 		if has_payments(doc):
 			doc.db_set("quickbooks_sync_token", token)
 			doc.add_comment("Comment", _("Edited in QuickBooks, needs manual amend ({0}). It has payments, "
@@ -356,6 +398,51 @@ class PullContext:
 				", ".join(changes)), "Has Payments")
 			return
 		self.amend_from_qbo(spec, doc, record, changes)
+
+	@staticmethod
+	def _only_paid_by_payment_entries(doc):
+		"""True when Payment Entries explain everything paid on the document
+		(no credit note or journal entry allocated): those can be moved."""
+		from quickbooks_connector import qb_payments
+
+		names = qb_payments.payments_of(doc.doctype, doc.name)
+		if not names:
+			return False
+		allocated = flt(frappe.db.sql(
+			"""select sum(allocated_amount) from `tabPayment Entry Reference`
+			where reference_doctype=%s and reference_name=%s and docstatus=1""", (doc.doctype, doc.name))[0][0])
+		return abs(flt(doc.grand_total) - flt(doc.outstanding_amount) - allocated) < 0.01
+
+	def amend_with_payments(self, spec, doc, record, changes):
+		"""Edit of a paid document: cancel its payments, cancel it, amend and
+		submit it from QuickBooks, then amend the payments against the new
+		document. One savepoint: if any step fails, all of it is rolled back
+		and a Sync Issue is opened. Nothing is sent to QuickBooks."""
+		from quickbooks_connector import qb_entity_map, qb_payments
+		from quickbooks_connector.api import log_action
+
+		cancelled = qb_payments.cancel_payments(qb_payments.payments_of(doc.doctype, doc.name))
+		doc.reload()  # cancelling the payments updated its outstanding amount
+		doc.flags.from_quickbooks = True
+		doc.flags.ignore_permissions = True
+		doc.cancel()
+		new = self.build(spec, record, amended_from=doc.name)
+		new.insert(ignore_permissions=True)
+		new.submit()
+		qb_entity_map.record(spec.doctype, new.name, spec.entity, record, "Pull")
+		moved = qb_payments.reissue_payments(cancelled, {doc.name: new.name})
+		new.add_comment("Comment", _("Amended from {0} because the {1} was edited in QuickBooks ({2}). "
+			"Payments moved: {3}.").format(doc.name, spec.label, ", ".join(changes),
+			", ".join(f"{p.amended_from} → {p.name}" for p in moved)))
+		mismatch = check_totals(new, record)
+		if mismatch:
+			self.partial(spec, record, new.name, mismatch, "Total Mismatch")
+		log_action(f"QuickBooks {spec.entity} edited -> ERPNext {spec.doctype} amended with payments",
+			{"qb_id": record.get("Id"), "cancelled": doc.name, "amended": new.name, "changes": changes,
+			 "payments": [(p.amended_from, p.name, [(r.reference_name, r.allocated_amount) for r in p.references]) for p in moved]},
+			status="Success", entity_type=spec.entity, entity_id=record.get("Id"))
+		self.note("updated", spec.entity, record,
+			f"edited in QuickBooks: amended with {len(moved)} payment(s) moved ({', '.join(changes)})", new.name)
 
 	def amend_from_qbo(self, spec, doc, record, changes):
 		from quickbooks_connector.api import log_action
@@ -384,10 +471,19 @@ class PullContext:
 		without pushing anything back (from_quickbooks + pull flag)."""
 		from quickbooks_connector.api import log_action
 
+		from quickbooks_connector import qb_payments
+
 		doc = frappe.get_doc(spec.doctype, name)
+		cancelled = qb_payments.cancel_payments(qb_payments.payments_of(spec.doctype, name))
+		if cancelled:
+			doc.reload()  # cancelling the payments updated its outstanding amount
 		doc.flags.from_quickbooks = True
 		doc.flags.ignore_permissions = True
 		doc.cancel()
+		advances = qb_payments.reissue_payments(cancelled, {name: None})
+		if advances:
+			doc.add_comment("Comment", _("Its payments are kept as unallocated advances: {0}. They are applied "
+				"again when QuickBooks links them to an invoice.").format(", ".join(p.name for p in advances)))
 		doc.db_set({"quickbooks_sync_status": how, "quickbooks_last_sync": now_datetime()})
 		from quickbooks_connector import qb_entity_map
 

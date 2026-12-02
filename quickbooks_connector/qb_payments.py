@@ -1,0 +1,331 @@
+"""QuickBooks Payment / BillPayment → ERPNext Payment Entry (pull side),
+and moving payments when a paid invoice or bill is edited or voided in
+QuickBooks.
+
+Everything here runs inside the pull (qb_pull.PullContext): one savepoint
+per record, flags.from_quickbooks on every document, so no push hook calls
+QuickBooks while payments are cancelled or amended.
+"""
+
+from dataclasses import dataclass
+
+import frappe
+from frappe import _
+from frappe.utils import flt, getdate, now_datetime
+
+
+@dataclass(frozen=True)
+class PaySpec:
+	entity: str            # QuickBooks entity
+	payment_type: str      # Payment Entry payment_type
+	party_type: str
+	party_ref: str
+	id_field: str          # Payment Entry field holding the QuickBooks id
+	doc_type: str          # QuickBooks transaction it pays (Invoice / Bill)
+	credit_type: str       # QuickBooks credit it can apply (CreditMemo / VendorCredit)
+	ref_doctype: str       # ERPNext doctype of what it pays
+
+
+PAY_SPECS = {
+	"Payment": PaySpec("Payment", "Receive", "Customer", "CustomerRef", "quickbooks_payment_id",
+		"Invoice", "CreditMemo", "Sales Invoice"),
+	"BillPayment": PaySpec("BillPayment", "Pay", "Supplier", "VendorRef", "quickbooks_bill_payment_id",
+		"Bill", "VendorCredit", "Purchase Invoice"),
+}
+
+
+def _money(value):
+	return round(flt(value), 2)
+
+
+def is_voided_payment(record):
+	return flt(record.get("TotalAmt")) == 0 and "voided" in (record.get("PrivateNote") or "").lower()
+
+
+def linked_payment(spec, qb_id):
+	return frappe.db.get_value("Payment Entry", {spec.id_field: str(qb_id), "docstatus": 1}, "name")
+
+
+# ------------------------------------------------------------- pull
+
+
+def apply_payment(ctx, entity, record):
+	spec = PAY_SPECS[entity]
+	existing = linked_payment(spec, record["Id"])
+
+	if is_voided_payment(record):
+		if existing:
+			cancel_payment(ctx, spec, existing, record, "Voided")
+		else:
+			ctx.note("skipped", entity, record, "voided in QuickBooks, not in ERPNext")
+		return
+
+	credit_links = _credit_links(spec, record)
+	if credit_links:
+		from quickbooks_connector import qb_credits
+
+		qb_credits.link_credit_notes(ctx, spec, record, credit_links)
+
+	total = flt(record.get("TotalAmt"))
+	if total <= 0:
+		if not credit_links:
+			ctx.note("skipped", entity, record, "zero amount")
+		return
+
+	party = ctx.ensure_party(_party_spec(spec), record[spec.party_ref])
+	allocations = desired_allocations(spec, record)
+
+	if not existing:
+		pe = build_payment_entry(ctx, spec, record, party, allocations)
+		pe.insert(ignore_permissions=True)
+		pe.submit()
+		_after(ctx, spec, pe, record, "created")
+		return
+
+	pe = frappe.get_doc("Payment Entry", existing)
+	if _same(pe, allocations, total, spec):
+		ctx.note("skipped", entity, record, "already in ERPNext", existing)
+		return
+	new = amend_payment(pe, allocations, total=total, record=record, ctx=ctx, spec=spec)
+	_after(ctx, spec, new, record, "updated", note=_("changed in QuickBooks: payment re-allocated"))
+
+
+def cancel_payment(ctx, spec, name, record, how):
+	from quickbooks_connector import qb_entity_map
+
+	pe = frappe.get_doc("Payment Entry", name)
+	pe.flags.from_quickbooks = True
+	pe.flags.ignore_permissions = True
+	pe.cancel()
+	pe.add_comment("Comment", _("Cancelled because the QuickBooks {0} {1} was {2}.").format(
+		spec.entity, record.get("Id"), how.lower()))
+	qb_entity_map.record("Payment Entry", name, spec.entity, record, "Pull",
+		status="Deleted in QuickBooks" if how == "Deleted" else "Cancelled")
+	ctx.note("updated", spec.entity, record, f"{how.lower()} in QuickBooks: payment cancelled", name)
+
+
+def _after(ctx, spec, pe, record, bucket, note=None):
+	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.api import log_action
+
+	qb_entity_map.record("Payment Entry", pe.name, spec.entity, record, "Pull")
+	log_action(f"QuickBooks {spec.entity} -> ERPNext Payment Entry {bucket}",
+		{"qb_id": record.get("Id"), "payment_entry": pe.name, "paid_amount": pe.paid_amount,
+		 "allocated": [(r.reference_name, r.allocated_amount) for r in pe.references],
+		 "unallocated": pe.unallocated_amount},
+		status="Success", entity_type=spec.entity, entity_id=record.get("Id"))
+	ctx.note(bucket, spec.entity, record, note or bucket, pe.name)
+
+
+def _party_spec(spec):
+	from quickbooks_connector.qb_pull import SPECS
+
+	return SPECS["Invoice"] if spec.party_type == "Customer" else SPECS["Bill"]
+
+
+def _credit_links(spec, record):
+	"""(credit QuickBooks id, amount) applied by this payment."""
+	out = []
+	for line in record.get("Line", []):
+		for txn in line.get("LinkedTxn", []):
+			if txn.get("TxnType") == spec.credit_type:
+				out.append((str(txn.get("TxnId")), flt(line.get("Amount"))))
+	return out
+
+
+def desired_allocations(spec, record):
+	"""{ERPNext document: amount} the QuickBooks payment pays with money,
+	after credits applied in the same payment, capped at the payment total."""
+	lines = []
+	credits = 0.0
+	for line in record.get("Line", []):
+		for txn in line.get("LinkedTxn", []):
+			if txn.get("TxnType") == spec.doc_type:
+				name = frappe.db.get_value(spec.ref_doctype,
+					{"quickbooks_id": str(txn.get("TxnId")), "docstatus": 1, "is_return": 0}, "name")
+				if name:
+					lines.append((name, flt(line.get("Amount"))))
+			elif txn.get("TxnType") == spec.credit_type:
+				credits += flt(line.get("Amount"))
+	money = flt(record.get("TotalAmt"))
+	out = {}
+	for name, amount in lines:
+		if credits > 0:  # the credit covers part of this invoice
+			used = min(credits, amount)
+			amount -= used
+			credits -= used
+		amount = min(amount, money)
+		if amount > 0:
+			out[name] = out.get(name, 0) + _money(amount)
+			money -= amount
+	return out
+
+
+def _same(pe, allocations, total, spec):
+	current = {}
+	for r in pe.references:
+		if r.reference_doctype == spec.ref_doctype:
+			current[r.reference_name] = current.get(r.reference_name, 0) + _money(r.allocated_amount)
+	paid = pe.paid_amount if spec.payment_type == "Receive" else pe.received_amount
+	return current == {k: _money(v) for k, v in allocations.items()} and abs(_money(paid) - _money(total)) < 0.01
+
+
+# ------------------------------------------------------------- build
+
+
+def build_payment_entry(ctx, spec, record, party, allocations):
+	"""Payment Entry in the party's currency; the bank side is in the company
+	currency at QuickBooks' exchange rate."""
+	from erpnext.accounts.party import get_party_account
+
+	company = ctx.company
+	company_currency = frappe.get_cached_value("Company", company, "default_currency")
+	currency = (record.get("CurrencyRef") or {}).get("value") or company_currency
+	rate = flt(record.get("ExchangeRate")) or 1
+	party_account = get_party_account(spec.party_type, party, company)
+	if currency != company_currency:
+		from quickbooks_connector import qb_currency
+
+		party_account = qb_currency.party_account(spec.party_type, party, company, currency)
+	bank = ctx.settings.get("default_account")
+	if not bank:
+		frappe.throw(_("Set 'Default Account' (the bank or cash account for payments) in Quickbooks Setting"))
+	total = flt(record.get("TotalAmt"))
+	posting_date = getdate(record.get("TxnDate"))
+	ref_no = record.get("PaymentRefNum") or record.get("DocNumber") or f"QB-{record['Id']}"
+
+	pe = frappe.new_doc("Payment Entry")
+	pe.flags.from_quickbooks = True
+	pe.flags.ignore_permissions = True
+	pe.update({
+		"company": company,
+		"payment_type": spec.payment_type,
+		"party_type": spec.party_type,
+		"party": party,
+		"posting_date": posting_date,
+		"reference_no": ref_no,
+		"reference_date": posting_date,
+		spec.id_field: str(record["Id"]),
+		"quickbooks_sync_status": "Synced",
+		"quickbooks_sync_timestamp": now_datetime(),
+		"remarks": f"QuickBooks {spec.entity} {ref_no}",
+	})
+	if spec.payment_type == "Receive":
+		pe.update({"paid_from": party_account, "paid_to": bank, "paid_amount": total,
+			"source_exchange_rate": rate, "target_exchange_rate": 1, "received_amount": flt(total * rate, 2)})
+	else:
+		pe.update({"paid_from": bank, "paid_to": party_account, "received_amount": total,
+			"target_exchange_rate": rate, "source_exchange_rate": 1, "paid_amount": flt(total * rate, 2)})
+	_set_references(pe, spec, allocations)
+	return pe
+
+
+def _set_references(pe, spec, allocations):
+	pe.set("references", [])
+	for name, amount in allocations.items():
+		outstanding = flt(frappe.db.get_value(spec.ref_doctype, name, "outstanding_amount"))
+		amount = min(amount, outstanding) if outstanding > 0 else 0
+		if amount > 0:
+			pe.append("references", {"reference_doctype": spec.ref_doctype, "reference_name": name,
+				"allocated_amount": amount})
+
+
+def amend_payment(pe, allocations=None, total=None, record=None, ctx=None, spec=None, repoint=None):
+	"""Cancel a Payment Entry and submit its amendment.
+
+	allocations: the new {document: amount}; or repoint: {old doc: new doc}
+	to move the same allocations to an amended invoice / bill (capped at its
+	outstanding; any rest stays unallocated as an advance)."""
+	pe.flags.from_quickbooks = True
+	pe.flags.ignore_permissions = True
+	pe.cancel()
+
+	new = _draft_copy(pe)
+	if repoint is not None:
+		kept = []
+		for r in pe.references:
+			name = repoint.get(r.reference_name, r.reference_name)
+			if name is None:  # the document is gone: the money becomes an advance
+				continue
+			kept.append((r.reference_doctype, name, flt(r.allocated_amount)))
+		new.set("references", [])
+		for doctype, name, amount in kept:
+			outstanding = flt(frappe.db.get_value(doctype, name, "outstanding_amount"))
+			amount = min(amount, outstanding) if outstanding > 0 else 0
+			if amount > 0:
+				new.append("references", {"reference_doctype": doctype, "reference_name": name, "allocated_amount": amount})
+	else:
+		if total is not None:
+			rate_from, rate_to = flt(new.source_exchange_rate) or 1, flt(new.target_exchange_rate) or 1
+			if new.payment_type == "Receive":
+				new.paid_amount, new.received_amount = total, flt(total * rate_from, 2)
+			else:
+				new.received_amount, new.paid_amount = total, flt(total * rate_to, 2)
+		_set_references(new, spec, allocations or {})
+	new.insert(ignore_permissions=True)
+	new.submit()
+	return new
+
+
+# ------------------------------------------------------------- paid documents
+
+
+def payments_of(doctype, name):
+	"""Submitted Payment Entries allocated to an invoice / bill."""
+	return frappe.get_all("Payment Entry Reference",
+		filters={"reference_doctype": doctype, "reference_name": name, "docstatus": 1},
+		pluck="parent", distinct=True)
+
+
+def cancel_payments(pe_names):
+	"""Cancel the payments so their invoice can be cancelled; returns the
+	cancelled documents (still holding their references)."""
+	out = []
+	for name in pe_names:
+		pe = frappe.get_doc("Payment Entry", name)
+		pe.flags.from_quickbooks = True
+		pe.flags.ignore_permissions = True
+		pe.cancel()
+		out.append(pe)
+	return out
+
+
+def reissue_payments(cancelled, repoint):
+	"""Amend cancelled payments: allocations moved per repoint ({old: new or
+	None}); amounts without a target stay unallocated (advance)."""
+	from quickbooks_connector import qb_entity_map
+
+	out = []
+	for pe in cancelled:
+		new = _draft_copy(pe)
+		new.set("references", [])
+		for r in pe.references:
+			target = repoint.get(r.reference_name, r.reference_name)
+			if not target:
+				continue
+			outstanding = flt(frappe.db.get_value(r.reference_doctype, target, "outstanding_amount"))
+			amount = min(flt(r.allocated_amount), outstanding) if outstanding > 0 else 0
+			if amount > 0:
+				new.append("references", {"reference_doctype": r.reference_doctype, "reference_name": target,
+					"allocated_amount": amount})
+		new.insert(ignore_permissions=True)
+		new.submit()
+		qb_id = new.get("quickbooks_payment_id") or new.get("quickbooks_bill_payment_id")
+		if qb_id:
+			entity = "Payment" if new.get("quickbooks_payment_id") else "BillPayment"
+			qb_entity_map.record("Payment Entry", new.name, entity, qb_id, "Pull")
+		out.append(new)
+	return out
+
+
+def _draft_copy(pe):
+	"""Amendment of a cancelled Payment Entry: a draft copy (copy_doc keeps
+	the cancelled docstatus, which can't be inserted)."""
+	new = frappe.copy_doc(pe)
+	new.docstatus = 0
+	for row in new.get_all_children():
+		row.docstatus = 0
+	new.amended_from = pe.name
+	new.flags.from_quickbooks = True
+	new.flags.ignore_permissions = True
+	return new
