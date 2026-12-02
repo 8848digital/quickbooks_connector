@@ -243,6 +243,9 @@ def save_tokens(settings, token_data, realm_id=None):
 
         settings.save(ignore_permissions=True)
         frappe.db.commit()
+        _cache_token(token_data.get("access_token"), settings.token_expiry)
+        frappe.cache().set_value(REFRESH_CACHE_KEY, {"refresh_token": token_data.get("refresh_token"),
+            "expiry": str(settings.token_expiry)})
 
         log_action(
             "Tokens Saved",
@@ -263,89 +266,154 @@ def get_company_info():
     api = QuickBooksAPI()
     return api.get_company_info()
 
+TOKEN_CACHE_KEY = "quickbooks_access_token"
+TOKEN_LOCK = "quickbooks_token_refresh"
+
+
 @frappe.whitelist()
-def refresh_tokens():
-    """Refresh access token"""
+def refresh_tokens(force=True, min_valid_seconds=0):
+    """Refresh the access token, one process at a time.
+
+    Under a Redis lock the latest committed tokens are re-read (a locking
+    read, so another process's refresh is visible inside this transaction).
+    Unless force, a token still valid for min_valid_seconds is kept: another
+    process already refreshed it. QuickBooks rotates refresh tokens, so two
+    parallel refreshes could lose the new one.
+    """
+    lock = frappe.cache().lock(TOKEN_LOCK, timeout=120, blocking_timeout=45)
+    if not lock.acquire(blocking=True):
+        return {"success": False, "error": "Another token refresh did not finish in time"}
     try:
         settings = get_settings()
-        
-        if not settings.refresh_token:
-            return {
-                "success": False,
-                "error": "No refresh token available"
-            }
+        latest = _latest_tokens(settings.name)
+        if not cint(force) and latest.expiry and latest.access_token and \
+                (latest.expiry - now_datetime()).total_seconds() > max(cint(min_valid_seconds), 60):
+            _cache_token(latest.access_token, latest.expiry)
+            return {"success": True, "message": "Token already refreshed", "refreshed": False}
+        if not latest.refresh_token:
+            return {"success": False, "error": "No refresh token available"}
 
-    
         client_secret = settings.get_password('client_secret')
-        refresh_token = settings.get_password('refresh_token')
-        
-        if not client_secret or not refresh_token:
-            return {
-                "success": False,
-                "error": "Missing client secret or refresh token"
-            }
-
-        token_url = settings.token_endpoint
-        auth_string = f"{settings.client_id}:{client_secret}"
-        encoded_auth = base64.b64encode(auth_string.encode()).decode()
-
-        headers = {
-            'Accept': 'application/json',
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'Authorization': f'Basic {encoded_auth}'
-        }
-
-        data = {
-            'grant_type': 'refresh_token',
-            'refresh_token': refresh_token
-        }
-
-        response = requests.post(token_url, headers=headers, data=data, timeout=30)
+        if not client_secret:
+            return {"success": False, "error": "Missing client secret"}
+        encoded_auth = base64.b64encode(f"{settings.client_id}:{client_secret}".encode()).decode()
+        response = requests.post(
+            settings.token_endpoint,
+            headers={
+                'Accept': 'application/json',
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Authorization': f'Basic {encoded_auth}'
+            },
+            data={'grant_type': 'refresh_token', 'refresh_token': latest.refresh_token},
+            timeout=30,
+        )
         response.raise_for_status()
-        
-        token_data = response.json()
-        save_tokens(settings, token_data)
-
+        _store_tokens(settings.name, response.json())
         log_action("Tokens Refreshed", {"success": True})
-        
-        return {
-            "success": True,
-            "message": "Tokens refreshed successfully"
-        }
+        return {"success": True, "message": "Tokens refreshed successfully", "refreshed": True}
 
     except requests.exceptions.RequestException as e:
         error_msg = f"Token refresh failed: {str(e)}"
-        log_action("Token Refresh Failed", {"error": error_msg})
+        log_action("Token Refresh Failed", {"error": error_msg}, status="Failed")
         return {"success": False, "error": error_msg}
     except Exception as e:
         error_msg = f"Token refresh error: {str(e)}"
-        log_action("Token Refresh Failed", {"error": error_msg})
+        log_action("Token Refresh Failed", {"error": error_msg}, status="Failed")
         return {"success": False, "error": error_msg}
+    finally:
+        try:
+            lock.release()
+        except Exception:
+            pass
+
+
+REFRESH_CACHE_KEY = "quickbooks_refresh_token"
+
+
+def _latest_tokens(settings_name):
+    """Latest tokens and expiry. A refresh puts them in Redis at once, so
+    this sees another process's refresh even inside an older database
+    transaction (which would still read the old row). Falls back to the
+    database (e.g. after the cache was cleared). No locking reads: they
+    held row locks until the request ended and blocked the refreshing
+    process."""
+    from frappe.utils.password import get_decrypted_password
+
+    # expires=True: read Redis every time; get_value otherwise keeps a
+    # per-process copy, even of a miss, and never sees another's refresh
+    shared = frappe.cache().get_value(REFRESH_CACHE_KEY, expires=True) or {}
+    access = frappe.cache().get_value(TOKEN_CACHE_KEY, expires=True) or {}
+    if shared.get("refresh_token"):
+        return frappe._dict(
+            expiry=get_datetime(shared["expiry"]) if shared.get("expiry") else None,
+            access_token=access.get("token"),
+            refresh_token=shared["refresh_token"],
+        )
+    expiry = frappe.db.get_value("Quickbooks Setting", settings_name, "token_expiry")
+    return frappe._dict(
+        expiry=get_datetime(expiry) if expiry else None,
+        access_token=get_decrypted_password("Quickbooks Setting", settings_name, "access_token", raise_exception=False),
+        refresh_token=get_decrypted_password("Quickbooks Setting", settings_name, "refresh_token", raise_exception=False),
+    )
+
+
+def _store_tokens(settings_name, token_data):
+    """Save refreshed tokens with direct writes (no Document.save, so no
+    "Document has been modified" when another process touched the settings),
+    commit at once (QuickBooks has already rotated the refresh token) and
+    share the access token through Redis."""
+    from frappe.utils.password import set_encrypted_password
+
+    expiry = now_datetime() + timedelta(seconds=token_data.get("expires_in", 3600) - TOKEN_REFRESH_BUFFER)
+    set_encrypted_password("Quickbooks Setting", settings_name, token_data.get("access_token"), "access_token")
+    if token_data.get("refresh_token"):
+        set_encrypted_password("Quickbooks Setting", settings_name, token_data["refresh_token"], "refresh_token")
+    frappe.db.set_value("Quickbooks Setting", settings_name, "token_expiry", expiry, update_modified=False)
+    frappe.db.commit()
+    _cache_token(token_data.get("access_token"), expiry)
+    frappe.cache().set_value(REFRESH_CACHE_KEY, {
+        "refresh_token": token_data.get("refresh_token") or _latest_tokens(settings_name).refresh_token,
+        "expiry": str(expiry),
+    })
+    log_action("Tokens Saved", {"expires_at": expiry})
+
+
+def _cache_token(token, expiry):
+    if not token or not expiry:
+        return
+    seconds = int((get_datetime(expiry) - now_datetime()).total_seconds())
+    if seconds > 30:
+        frappe.cache().set_value(TOKEN_CACHE_KEY, {"token": token, "expiry": str(expiry)}, expires_in_sec=seconds)
+
+
+def _cached_token(min_valid_seconds=60):
+    cached = frappe.cache().get_value(TOKEN_CACHE_KEY, expires=True)
+    if cached and (get_datetime(cached["expiry"]) - now_datetime()).total_seconds() > min_valid_seconds:
+        return cached["token"]
+    return None
+
 
 def get_valid_access_token():
-    """Get valid token (refresh if expired)"""
+    """A valid access token: the shared one from Redis, else the latest
+    committed one, else refreshed (under the lock, see refresh_tokens)."""
     try:
+        token = _cached_token()
+        if token:
+            return token
         settings = get_settings()
-        
         if not settings.access_token:
             frappe.throw(_("Not connected to QuickBooks"))
-
-        
-        if settings.token_expiry:
-            expiry_time = get_datetime(settings.token_expiry)
-            current_time = now_datetime()
-            
-            
-            if current_time >= expiry_time:
-                refresh_result = refresh_tokens()
-                if not refresh_result.get("success"):
-                    frappe.throw(_(f"Failed to refresh token: {refresh_result.get('error')}"))
-
-        access_token = settings.get_password('access_token')
-        if not access_token:
+        latest = _latest_tokens(settings.name)
+        if latest.access_token and latest.expiry and (latest.expiry - now_datetime()).total_seconds() > 60:
+            _cache_token(latest.access_token, latest.expiry)
+            return latest.access_token
+        result = refresh_tokens(force=False)
+        if not result.get("success"):
+            frappe.throw(_("Failed to refresh token: {0}").format(result.get("error")))
+        token = _cached_token(min_valid_seconds=0) or _latest_tokens(settings.name).access_token
+        if not token:
             frappe.throw(_("Access token not found"))
-            
-        return access_token
+        return token
 
     except Exception as e:
         frappe.log_error(
@@ -353,6 +421,19 @@ def get_valid_access_token():
             message=str(e)
         )
         raise
+
+def new_request_id():
+    import uuid
+
+    return uuid.uuid4().hex
+
+
+def qbo_post(url, **kwargs):
+    """requests.post to QuickBooks with a requestid (idempotent write)."""
+    params = dict(kwargs.pop("params", None) or {})
+    params.setdefault("requestid", new_request_id())
+    return requests.post(url, params=params, **kwargs)
+
 
 def qb_fault_message(body):
     """'QuickBooks error 6240: Duplicate Name Exists Error - The name ...' from
@@ -388,6 +469,11 @@ class QuickBooksAPI:
             return self.settings.api_endpoint_production or "https://quickbooks.api.intuit.com/v3"
 
     def make_request(self, endpoint, method='GET', data=None, params=None, retry_count=0):
+        if method.upper() != "GET":
+            # Idempotency: QuickBooks applies a write with the same requestid
+            # only once. Set on the first try, reused by every retry below.
+            params = dict(params or {})
+            params.setdefault("requestid", new_request_id())
         try:
             access_token = get_valid_access_token()
             
@@ -3524,7 +3610,7 @@ def scheduled_token_refresh():
             
             # Refresh if expires in less than 1 hour
             if (expiry_time - current_time).total_seconds() < 3600:
-                refresh_result = refresh_tokens()
+                refresh_result = refresh_tokens(force=False, min_valid_seconds=3600)
                 if refresh_result.get("success"):
                     log_action("Scheduled Token Refresh", {"success": True})
                 else:
@@ -3811,7 +3897,7 @@ def manual_create_credit_memo(sales_invoice_name):
             'Content-Type': 'application/json'
         }
 
-        response = requests.post(url, headers=headers, json=payload)
+        response = qbo_post(url, headers=headers, json=payload)
 
         if response.status_code != 200:
             return {"success": False, "error": f"QB Error: {response.text}"}
@@ -3822,7 +3908,7 @@ def manual_create_credit_memo(sales_invoice_name):
             return {"success": False, "error": "No ID in response"}
 
         def post_credit_memo_update(update):
-            r = requests.post(url, headers=headers, json=update)
+            r = qbo_post(url, headers=headers, json=update)
             if r.status_code != 200:
                 raise Exception(f"QB Error: {r.text}")
             return r.json().get("CreditMemo")
@@ -3911,7 +3997,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
             'Content-Type': 'application/json'
         }
 
-        response = requests.post(url, headers=headers, json=payload)
+        response = qbo_post(url, headers=headers, json=payload)
         
         if response.status_code != 200:
             return {"success": False, "error": f"QB Error: {response.text}"}
@@ -3992,14 +4078,14 @@ def manual_void_payment(payment_entry_name):
                 "TotalAmt": 0
             }
 
-            response = requests.post(
+            response = qbo_post(
                 f"{base_url}/payment?minorversion={MINOR_VERSION}&operation=void",
                 headers=headers,
                 json={"Id": str(qb_payment_id), "SyncToken": str(sync_token), "sparse": True}
             )
 
             if response.status_code != 200:
-                response = requests.post(
+                response = qbo_post(
                     f"{base_url}/payment?minorversion={MINOR_VERSION}",
                     headers=headers,
                     json={
@@ -4028,7 +4114,7 @@ def manual_void_payment(payment_entry_name):
             if not sync_token:
                 return {"success": False, "error": f"No SyncToken for Bill Payment ID: {qb_bill_payment_id}"}
 
-            response = requests.post(
+            response = qbo_post(
                 f"{base_url}/billpayment?minorversion={MINOR_VERSION}&operation=void",
                 headers=headers,
                 json={"Id": str(qb_bill_payment_id), "SyncToken": str(sync_token), "sparse": True}
@@ -4126,13 +4212,13 @@ def manual_amend_invoice(sales_invoice_name):
         )
 
         url_update = f"{base_url}/company/{settings.realm_id_company_id}/invoice?minorversion={MINOR_VERSION}"
-        response = requests.post(url_update, headers=headers, json=payload)
+        response = qbo_post(url_update, headers=headers, json=payload)
 
         if response.status_code != 200:
             return {"success": False, "error": f"QB Error: {response.text}"}
 
         def post_invoice_update(update):
-            r = requests.post(url_update, headers=headers, json=update)
+            r = qbo_post(url_update, headers=headers, json=update)
             if r.status_code != 200:
                 raise Exception(f"QB Error: {r.text}")
             return r.json().get("Invoice")
@@ -4245,7 +4331,7 @@ def manual_amend_bill(purchase_invoice_name):
             payload["DueDate"] = str(pi.due_date)
 
         url_update = f"{base_url}/company/{settings.realm_id_company_id}/bill?minorversion={MINOR_VERSION}"
-        response = requests.post(url_update, headers=headers, json=payload)
+        response = qbo_post(url_update, headers=headers, json=payload)
 
         if response.status_code != 200:
             return {"success": False, "error": f"QB Error: {response.text}"}
