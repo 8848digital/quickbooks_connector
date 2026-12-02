@@ -6,8 +6,12 @@
 - Otherwise (customer, employee or no payee): a Journal Entry, expense
   accounts debited, the bank / card account credited.
 
+Card refunds / credits (Credit = true) are the reverse: a vendor payee
+gives a paid Purchase Invoice return (debit note, money back into the
+card account), any other payee a Journal Entry with the sides swapped.
+
 Edits (new SyncToken with a financial change) cancel and amend; deletes
-(CDC) cancel. Card credits (Credit = true) are not pulled yet.
+(CDC) cancel.
 """
 
 import frappe
@@ -35,10 +39,11 @@ def wants_purchase_invoice(record):
 	return (record.get("EntityRef") or {}).get("type") == "Vendor"
 
 
+def is_refund(record):
+	return bool(record.get("Credit"))
+
+
 def apply_purchase(ctx, record):
-	if record.get("Credit"):
-		ctx.note("skipped", ENTITY, record, "card credit / refund: not pulled yet")
-		return
 	found = linked(record["Id"])
 	token = str(record.get("SyncToken"))
 	if found:
@@ -114,15 +119,18 @@ def financial_changes(doc, record):
 	changes = []
 	if doc.doctype == "Purchase Invoice":
 		erp_lines = sorted(round(abs(flt(r.amount)), 2) for r in doc.items)
-		total = doc.grand_total
+		total = abs(flt(doc.grand_total))
 		qbo_lines, qbo_total = _lines(record), flt(record.get("TotalAmt"))
 		same_lines = erp_lines == qbo_lines
 	else:
-		# company currency: rows may be in different currencies
+		# company currency: rows may be in different currencies. Expense
+		# lines are the debits (credits for a refund), the paying account
+		# the other side.
 		rate = flt(record.get("ExchangeRate")) or 1
-		erp_lines = sorted(round(flt(r.debit), 2) for r in doc.accounts if flt(r.debit))
+		line_side, pay_side = ("credit", "debit") if is_refund(record) else ("debit", "credit")
+		erp_lines = sorted(round(flt(r.get(line_side)), 2) for r in doc.accounts if flt(r.get(line_side)))
 		qbo_lines = sorted(round(x * rate, 2) for x in _lines(record))
-		total, qbo_total = sum(flt(r.credit) for r in doc.accounts), flt(record.get("TotalAmt")) * rate
+		total, qbo_total = sum(flt(r.get(pay_side)) for r in doc.accounts), flt(record.get("TotalAmt")) * rate
 		# a cent of rounding may sit on one line (_absorb_rounding)
 		same_lines = len(erp_lines) == len(qbo_lines) and all(abs(x - y) <= 0.011 for x, y in zip(erp_lines, qbo_lines))
 	if not same_lines:
@@ -133,6 +141,8 @@ def financial_changes(doc, record):
 		changes.append("date")
 	if (doc.doctype == "Purchase Invoice") != wants_purchase_invoice(record):
 		changes.append("payee")
+	elif doc.doctype == "Purchase Invoice" and bool(getattr(doc, "is_return", 0)) != is_refund(record):
+		changes.append("refund")
 	return changes
 
 
@@ -158,7 +168,8 @@ def _build_purchase_invoice(ctx, record, amended_from):
 	pay_account = qb_accounts.ensure_account(ctx, record["AccountRef"])
 	bill_like = dict(record)
 	bill_like["VendorRef"] = record["EntityRef"]
-	doc = ctx.build(SPECS["Bill"], bill_like, amended_from=amended_from)
+	# a refund is a return (negative quantities), built like a vendor credit
+	doc = ctx.build(SPECS["VendorCredit" if is_refund(record) else "Bill"], bill_like, amended_from=amended_from)
 	doc.update({
 		**_common(record),
 		"is_paid": 1,
@@ -169,7 +180,9 @@ def _build_purchase_invoice(ctx, record, amended_from):
 	doc.remarks = record.get("PrivateNote") or doc.remarks
 	doc.run_method("set_missing_values")
 	doc.run_method("calculate_taxes_and_totals")
-	doc.paid_amount = doc.grand_total  # paid in full from the QuickBooks bank / card account
+	# paid in full from the QuickBooks bank / card account (a refund: negative,
+	# i.e. the money goes back into that account)
+	doc.paid_amount = doc.grand_total
 	return doc
 
 
@@ -185,7 +198,8 @@ def _build_journal_entry(ctx, record, amended_from):
 		"company": ctx.company,
 		"voucher_type": "Journal Entry",
 		"posting_date": getdate(record.get("TxnDate")),
-		"user_remark": " · ".join(x for x in (f"QuickBooks expense {record.get('DocNumber') or record['Id']}",
+		"user_remark": " · ".join(x for x in (
+			f"QuickBooks {'card refund' if is_refund(record) else 'expense'} {record.get('DocNumber') or record['Id']}",
 			f"payee {payee}" if payee else None, record.get("PrivateNote")) if x),
 		**_common(record),
 	})
@@ -227,6 +241,10 @@ def _build_journal_entry(ctx, record, amended_from):
 	if not total:
 		frappe.throw(_("QuickBooks expense {0} has no lines ERPNext can use").format(record.get("Id")))
 	je.append("accounts", row(pay_account, credit=total))
+	if is_refund(record):
+		# money back into the paying account, expenses reduced
+		for r in je.accounts:
+			r.debit_in_account_currency, r.credit_in_account_currency = r.credit_in_account_currency, r.debit_in_account_currency
 	if any(r.exchange_rate != 1 for r in je.accounts):
 		je.multi_currency = 1
 		_absorb_rounding(je)
@@ -240,11 +258,15 @@ def _absorb_rounding(je):
 	difference = flt(sum(base(r, "credit") - base(r, "debit") for r in je.accounts), 2)
 	if not difference:
 		return
-	rows = [r for r in je.accounts if r.exchange_rate == 1 and flt(r.debit_in_account_currency)]
-	if not rows or abs(difference) > 0.01 * len(je.accounts):
+	if abs(difference) > 0.01 * len(je.accounts):
 		return  # not rounding: let ERPNext report the difference
-	target = max(rows, key=lambda r: flt(r.debit_in_account_currency))
-	target.debit_in_account_currency = flt(flt(target.debit_in_account_currency) + difference, 2)
+	# company-currency expense rows: debits, or credits on a refund
+	for field, sign in (("debit_in_account_currency", 1), ("credit_in_account_currency", -1)):
+		rows = [r for r in je.accounts if r.exchange_rate == 1 and flt(r.get(field))]
+		if rows:
+			target = max(rows, key=lambda r: flt(r.get(field)))
+			target.set(field, flt(flt(target.get(field)) + sign * difference, 2))
+			return
 
 
 def item_expense_account(item_code, company):

@@ -378,6 +378,45 @@ class TestPhase3Purchase(unittest.TestCase):
 			record["ExchangeRate"] = 1.12
 			self.assertIn("total", qb_expenses.financial_changes(je, record))
 
+	def test_card_refund_journal_entry_is_reversed(self):
+		from quickbooks_connector import qb_accounts, qb_expenses
+
+		def get_cached_value(doctype, name, field):
+			if doctype == "Account":
+				return "USD" if field == "account_currency" else ("Balance Sheet" if name == "Visa" else "Profit and Loss")
+			return {"default_currency": "USD", "cost_center": "Main - C"}[field]
+
+		record = {"Id": "9", "SyncToken": "0", "TxnDate": "2026-12-02", "Credit": True, "PaymentType": "CreditCard",
+			"AccountRef": {"value": "1"}, "TotalAmt": 25, "Line": [
+				{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 25, "AccountBasedExpenseLineDetail": {"AccountRef": {"value": "2"}}}]}
+		with mock.patch.object(qb_accounts, "ensure_account", side_effect=lambda ctx, ref: {"1": "Visa", "2": "Fuel"}[ref["value"]]), \
+			mock.patch.object(frappe, "get_cached_value", side_effect=get_cached_value):
+			je = qb_expenses._build_journal_entry(SimpleNamespace(company="C"), record, None)
+		rows = {r.account: (r.debit_in_account_currency, r.credit_in_account_currency) for r in je.accounts}
+		self.assertEqual(rows, {"Visa": (25, 0), "Fuel": (0, 25)})
+		self.assertIn("card refund", je.user_remark)
+		for r in je.accounts:
+			r.debit, r.credit = r.debit_in_account_currency, r.credit_in_account_currency
+		self.assertEqual(qb_expenses.financial_changes(je, record), [])
+
+	def test_card_refund_to_vendor_is_a_paid_return(self):
+		from quickbooks_connector import qb_expenses
+
+		ctx = mock.MagicMock()
+		built = SimpleNamespace(update=lambda d: None, run_method=lambda m: None, grand_total=-25, remarks=None)
+		ctx.build.return_value = built
+		record = {"Id": "9", "Credit": True, "PaymentType": "CreditCard", "EntityRef": {"value": "5", "type": "Vendor"},
+			"AccountRef": {"value": "1"}, "Line": []}
+		with mock.patch.object(qb_expenses.qb_accounts, "ensure_account", return_value="Visa"), \
+			mock.patch.object(qb_expenses, "mode_of_payment", return_value="Credit Card"):
+			doc = qb_expenses._build_purchase_invoice(ctx, record, None)
+		self.assertEqual(ctx.build.call_args.args[0].entity, "VendorCredit")  # negative quantities
+		self.assertEqual(doc.paid_amount, -25)
+		pi = SimpleNamespace(doctype="Purchase Invoice", items=[SimpleNamespace(amount=-25)], grand_total=-25,
+			posting_date="2026-12-02", is_return=1)
+		record.update({"TotalAmt": 25, "TxnDate": "2026-12-02", "Line": [{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 25}]})
+		self.assertEqual(qb_expenses.financial_changes(pi, record), [])
+
 	def test_purchase_line_item_or_account(self):
 		from quickbooks_connector import qb_tax
 
