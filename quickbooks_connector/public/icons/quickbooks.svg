@@ -1,0 +1,12 @@
+<svg id="quickbooks-connector-symbols" aria-hidden="true" style="position: absolute; width: 0; height: 0; overflow: hidden;" class="d-block" xmlns="http://www.w3.org/2000/svg">
+	<!-- QuickBooks-style mark for the "QuickBooks Integration" workspace:
+	     green disc with a white "qb". Replace with the official SVG from
+	     Intuit's brand assets if required. -->
+	<symbol viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" id="icon-quickbooks">
+		<circle cx="12" cy="12" r="11.5" fill="#2CA01C"/>
+		<circle cx="8.4" cy="12.6" r="3.4" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+		<path d="M11.8 9.2 V18.6" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+		<circle cx="15.6" cy="11.4" r="3.4" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+		<path d="M12.2 5.4 V14.8" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+	</symbol>
+</svg>

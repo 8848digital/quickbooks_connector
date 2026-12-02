@@ -681,7 +681,7 @@ class TestCustomerPaymentEntry(unittest.TestCase):
 		settings = make_settings(company="US Test Co", default_account="Cash - UTC")
 		with mock.patch.object(api, "get_settings", return_value=settings), mock.patch.object(
 			frappe, "db", mock.MagicMock()
-		), mock.patch.object(frappe, "get_doc", return_value=pe) as get_doc:
+		), mock.patch.object(frappe, "get_doc", return_value=pe) as get_doc, mock.patch.object(api.qb_entity_map, "record"):
 			frappe.db.exists.return_value = False
 			frappe.db.get_value.side_effect = get_value
 			self.assertEqual(api.create_or_update_payment_entry(qb_payment), "created")

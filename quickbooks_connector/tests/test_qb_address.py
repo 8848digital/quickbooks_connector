@@ -157,7 +157,7 @@ class TestInboundCustomerSync(unittest.TestCase):
 			frappe, "db", mock.MagicMock()
 		), mock.patch.object(frappe, "get_doc", return_value=new_doc) as get_doc, mock.patch.object(
 			api, "_update_party_address"
-		):
+		), mock.patch.object(api.qb_entity_map, "record"):
 			frappe.db.get_value.return_value = None  # not synced before
 			frappe.db.exists.return_value = True  # default group / territory exist
 			result = api.create_or_update_customer(qb_customer)

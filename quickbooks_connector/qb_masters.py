@@ -132,6 +132,10 @@ def ensure_master(doctype, name, api=None):
 		qb_id = _create(api, doctype, doc, display)
 
 	frappe.db.set_value(doctype, name, "quickbooks_id", qb_id, update_modified=False)
+	from quickbooks_connector import qb_entity_map
+
+	qb_entity_map.record(doctype, name, spec["entity"], qb_id, "Push",
+		origin="ERPNext" if action == "Created" else "QuickBooks")
 	_log(f"{doctype} {action} in QuickBooks", doctype, name, {"quickbooks_id": qb_id, "name": display})
 	return qb_id
 

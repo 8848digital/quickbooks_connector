@@ -40,6 +40,7 @@
   "section_break_pull",
   "enable_auto_pull",
   "last_pull_at",
+  "auto_retry_failed",
   "column_break_pull",
   "default_income_account",
   "tax_parent_account",
@@ -275,6 +276,13 @@
    "description": "Invoices changed in QuickBooks after this time are pulled next. Empty: the last 30 days."
   },
   {
+   "default": "1",
+   "fieldname": "auto_retry_failed",
+   "fieldtype": "Check",
+   "label": "Retry Failed Syncs Automatically",
+   "description": "Open QuickBooks Sync Issues are retried after 1 min, 5 min, 30 min, 2 h and 6 h; then they wait for a manual Retry."
+  },
+  {
    "fieldname": "column_break_pull",
    "fieldtype": "Column Break"
   },
@@ -365,7 +373,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 17:40:12.106854",
+ "modified": "2026-12-01 18:46:26.511596",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",
