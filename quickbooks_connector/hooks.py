@@ -24,6 +24,9 @@ fixtures = [
 ]
 
 
+# icon sprite for the "QuickBooks Integration" workspace (icon "quickbooks")
+app_include_icons = ["quickbooks_connector/icons/quickbooks.svg"]
+
 doctype_js = {
     "Quickbooks Setting": "public/js/quickbooks_setting.js",
     "Sales Invoice": "public/js/sales_invoice.js",

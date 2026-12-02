@@ -1,0 +1,274 @@
+{
+ "doctype": "Workspace",
+ "name": "QuickBooks Integration",
+ "label": "QuickBooks Integration",
+ "title": "QuickBooks Integration",
+ "icon": "quickbooks",
+ "indicator_color": "green",
+ "module": "Quickbooks Connector",
+ "public": 1,
+ "is_hidden": 0,
+ "hide_custom": 0,
+ "for_user": "",
+ "parent_page": "",
+ "restrict_to_domain": "",
+ "sequence_id": 30.0,
+ "type": "Workspace",
+ "content": "[{\"id\": \"c59e308123\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>QuickBooks Integration</b></span>\", \"col\": 12}}, {\"id\": \"d13533bc5b\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"QuickBooks Open Sync Issues\", \"col\": 3}}, {\"id\": \"2789734f21\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"QuickBooks Open Pull Issues\", \"col\": 3}}, {\"id\": \"2424017c7c\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"QuickBooks Open Push Issues\", \"col\": 3}}, {\"id\": \"6a7863441c\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"QuickBooks Linked Records\", \"col\": 3}}, {\"id\": \"0551e7a101\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"095f59e065\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Quick Access</b></span>\", \"col\": 12}}, {\"id\": \"0d3e42817a\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sync Dashboard\", \"col\": 3}}, {\"id\": \"5eb9837552\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Open Sync Issues\", \"col\": 3}}, {\"id\": \"ca25f84222\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"QuickBooks Setting\", \"col\": 3}}, {\"id\": \"4ce2b74bcd\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Linked Records\", \"col\": 3}}, {\"id\": \"221e6c27ab\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sync Log\", \"col\": 3}}, {\"id\": \"d041f9a698\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Sales Invoices with Sync Errors\", \"col\": 3}}, {\"id\": \"c6d43051ae\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Purchase Invoices with Sync Errors\", \"col\": 3}}, {\"id\": \"c2bd0281f9\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Payment Entry\", \"col\": 3}}, {\"id\": \"db9f5d29e7\", \"type\": \"spacer\", \"data\": {\"col\": 12}}, {\"id\": \"0e3942e3ca\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Setup, Documents &amp; Masters</b></span>\", \"col\": 12}}, {\"id\": \"9303386d13\", \"type\": \"card\", \"data\": {\"card_name\": \"Setup & Monitoring\", \"col\": 4}}, {\"id\": \"18827aec03\", \"type\": \"card\", \"data\": {\"card_name\": \"Synced Documents\", \"col\": 4}}, {\"id\": \"282ff364ba\", \"type\": \"card\", \"data\": {\"card_name\": \"Masters\", \"col\": 4}}]",
+ "shortcuts": [
+  {
+   "type": "Page",
+   "link_to": "quickbooks-dashboard",
+   "label": "Sync Dashboard",
+   "color": "Green"
+  },
+  {
+   "type": "DocType",
+   "link_to": "QuickBooks Sync Issue",
+   "label": "Open Sync Issues",
+   "doc_view": "List",
+   "color": "Red",
+   "stats_filter": "{\n    \"resolution\": \"Open\"\n}",
+   "format": "{} Open"
+  },
+  {
+   "type": "DocType",
+   "link_to": "Quickbooks Setting",
+   "label": "QuickBooks Setting",
+   "doc_view": "List",
+   "color": "Grey"
+  },
+  {
+   "type": "DocType",
+   "link_to": "QuickBooks Entity Map",
+   "label": "Linked Records",
+   "doc_view": "List",
+   "color": "Blue"
+  },
+  {
+   "type": "DocType",
+   "link_to": "Quickbooks Sync Log",
+   "label": "Sync Log",
+   "doc_view": "List",
+   "color": "Grey"
+  },
+  {
+   "type": "DocType",
+   "link_to": "Sales Invoice",
+   "label": "Sales Invoices with Sync Errors",
+   "doc_view": "List",
+   "color": "Orange",
+   "stats_filter": "{\n    \"quickbooks_sync_status\": \"Error\"\n}",
+   "format": "{} Errors"
+  },
+  {
+   "type": "DocType",
+   "link_to": "Purchase Invoice",
+   "label": "Purchase Invoices with Sync Errors",
+   "doc_view": "List",
+   "color": "Orange",
+   "stats_filter": "{\n    \"quickbooks_sync_status\": \"Error\"\n}",
+   "format": "{} Errors"
+  },
+  {
+   "type": "DocType",
+   "link_to": "Payment Entry",
+   "label": "Payment Entry",
+   "doc_view": "List",
+   "color": "Grey"
+  }
+ ],
+ "links": [
+  {
+   "type": "Card Break",
+   "label": "Setup & Monitoring",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 5,
+   "onboard": 0
+  },
+  {
+   "type": "Link",
+   "label": "QuickBooks Setting",
+   "link_to": "Quickbooks Setting",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Link",
+   "label": "Sync Dashboard",
+   "link_to": "quickbooks-dashboard",
+   "link_type": "Page",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Link",
+   "label": "Sync Issues",
+   "link_to": "QuickBooks Sync Issue",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Link",
+   "label": "Linked Records (Entity Map)",
+   "link_to": "QuickBooks Entity Map",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Link",
+   "label": "Sync Log",
+   "link_to": "Quickbooks Sync Log",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Card Break",
+   "label": "Synced Documents",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 3,
+   "onboard": 0
+  },
+  {
+   "type": "Link",
+   "label": "Sales Invoice",
+   "link_to": "Sales Invoice",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Link",
+   "label": "Purchase Invoice",
+   "link_to": "Purchase Invoice",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Link",
+   "label": "Payment Entry",
+   "link_to": "Payment Entry",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Card Break",
+   "label": "Masters",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 4,
+   "onboard": 0
+  },
+  {
+   "type": "Link",
+   "label": "Customer",
+   "link_to": "Customer",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Link",
+   "label": "Supplier",
+   "link_to": "Supplier",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Link",
+   "label": "Item",
+   "link_to": "Item",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  },
+  {
+   "type": "Link",
+   "label": "Account",
+   "link_to": "Account",
+   "link_type": "DocType",
+   "hidden": 0,
+   "is_query_report": 0,
+   "link_count": 0,
+   "onboard": 0,
+   "dependencies": ""
+  }
+ ],
+ "number_cards": [
+  {
+   "label": "Open Sync Issues",
+   "number_card_name": "QuickBooks Open Sync Issues"
+  },
+  {
+   "label": "Open Pull Issues",
+   "number_card_name": "QuickBooks Open Pull Issues"
+  },
+  {
+   "label": "Open Push Issues",
+   "number_card_name": "QuickBooks Open Push Issues"
+  },
+  {
+   "label": "Linked Records",
+   "number_card_name": "QuickBooks Linked Records"
+  }
+ ],
+ "charts": [],
+ "custom_blocks": [],
+ "quick_lists": [],
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Accounts Manager"
+  }
+ ],
+ "creation": "2026-12-02 12:41:34.828149",
+ "modified": "2026-12-02 12:41:34.828149",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "docstatus": 0,
+ "idx": 0
+}
