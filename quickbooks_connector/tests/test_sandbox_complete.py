@@ -222,3 +222,63 @@ class TestPaidDocumentEditAndVoid(unittest.TestCase):
 		self.assertEqual((advance.docstatus, advance.unallocated_amount), (1, 60))
 		self.assertEqual(frappe.get_all("Payment Entry Reference", filters={"parent": advance.name}), [])
 		self.assertEqual(self.blocked, [])
+
+
+class TestPhase3Purchase(unittest.TestCase):
+	def test_parent_group_from_settings_then_default(self):
+		from quickbooks_connector import qb_accounts
+
+		ctx = SimpleNamespace(company="C", settings=SimpleNamespace(get=lambda k: [frappe._dict(qbo_account_type="Expense", parent_account="Ops - C")] if k == "account_type_map" else None))
+		self.assertEqual(qb_accounts.parent_group(ctx, "Expense"), "Ops - C")
+		ctx.settings = SimpleNamespace(get=lambda k: None)
+		with mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.side_effect = lambda dt, f, field="name": f"{f['account_name']} - C"
+			self.assertEqual(qb_accounts.parent_group(ctx, "Credit Card"), "Current Liabilities - C")
+			self.assertEqual(qb_accounts.parent_group(ctx, "Bank"), "Bank Accounts - C")
+			with self.assertRaises(frappe.ValidationError):
+				qb_accounts.parent_group(ctx, "Unknown Type")
+
+	def test_expense_payee_decides_document(self):
+		from quickbooks_connector import qb_expenses
+
+		self.assertTrue(qb_expenses.wants_purchase_invoice({"EntityRef": {"type": "Vendor", "value": "1"}}))
+		self.assertFalse(qb_expenses.wants_purchase_invoice({"EntityRef": {"type": "Customer", "value": "1"}}))
+		self.assertFalse(qb_expenses.wants_purchase_invoice({}))
+
+	def test_expense_financial_changes(self):
+		from quickbooks_connector import qb_expenses
+
+		pi = SimpleNamespace(doctype="Purchase Invoice", items=[SimpleNamespace(amount=70), SimpleNamespace(amount=45.5)],
+			grand_total=115.5, posting_date="2026-12-02")
+		record = {"EntityRef": {"type": "Vendor"}, "TotalAmt": 115.5, "TxnDate": "2026-12-02", "Line": [
+			{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 70}, {"DetailType": "AccountBasedExpenseLineDetail", "Amount": 45.5}]}
+		self.assertEqual(qb_expenses.financial_changes(pi, record), [])
+		record["Line"][0]["Amount"] = 90
+		record["TotalAmt"] = 135.5
+		self.assertEqual(qb_expenses.financial_changes(pi, record), ["lines", "total"])
+		record["EntityRef"] = {"type": "Customer"}
+		self.assertIn("payee", qb_expenses.financial_changes(pi, record))
+
+	def test_purchase_line_item_or_account(self):
+		from quickbooks_connector import qb_tax
+
+		row = SimpleNamespace(item_code="HOSE", qty=2, amount=36)
+		item = qb_tax.purchase_line(row, "80", None, 36.0, "d", item_id="55")
+		self.assertEqual(item["DetailType"], "ItemBasedExpenseLineDetail")
+		self.assertEqual(item["ItemBasedExpenseLineDetail"], {"ItemRef": {"value": "55"}, "Qty": 2.0, "UnitPrice": 18.0})
+		account = qb_tax.purchase_line(row, "80", "12", 36.0, "d", item_id=None)
+		self.assertEqual(account["AccountBasedExpenseLineDetail"], {"AccountRef": {"value": "80"}, "TaxCodeRef": {"value": "12"}})
+
+	def test_sales_only_quickbooks_item_goes_as_account_line(self):
+		frappe.local.qb_purchasable_items = {}
+		row = SimpleNamespace(item_code="Design")
+		client = mock.MagicMock()
+		client.make_request.return_value = {"Item": {"Id": "4", "IncomeAccountRef": {"value": "1"}}}
+		with mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(api, "QuickBooksAPI", return_value=client):
+			frappe.db.get_value.return_value = "4"
+			self.assertIsNone(api._purchase_item_id(row))
+			frappe.local.qb_purchasable_items = {}
+			client.make_request.return_value = {"Item": {"Id": "4", "ExpenseAccountRef": {"value": "80"}}}
+			self.assertEqual(api._purchase_item_id(row), "4")
+		frappe.local.qb_purchasable_items = {}
+		self.assertIsNone(api._purchase_item_id(SimpleNamespace(item_code="QuickBooks Expense")))

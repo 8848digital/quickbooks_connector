@@ -231,7 +231,8 @@ def item_payload(doc, display, api):
 		"Type": "NonInventory" if cint(doc.get("is_stock_item")) else "Service",
 		"Active": not cint(doc.get("disabled")),
 	}
-	description = strip_html(doc.get("description") or "").strip() or doc.get("item_name")
+	# QuickBooks Name = item_code; the item name is the description
+	description = doc.get("item_name") or strip_html(doc.get("description") or "").strip()
 	if description:
 		payload["Description"] = description[:4000]
 

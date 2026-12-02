@@ -1710,6 +1710,28 @@ def push_purchase_invoice_to_quickbooks(purchase_invoice_name: str):
         frappe.log_error("QuickBooks Bill Push Error", f"{purchase_invoice_name}: {str(e)}")
         return {"success": False, "error": str(e)}
 
+def _purchase_item_id(row):
+    """QuickBooks id of the row's item when QuickBooks can put it on a bill
+    (the item has an expense account), else None: QuickBooks rejects item
+    lines for sales-only items ("There is no account ..."), so those rows
+    go as account lines. Looked up once per item per request."""
+    if not row.item_code or row.item_code == qb_tax.GENERIC_EXPENSE_ITEM:
+        return None
+    item_id = frappe.db.get_value("Item", row.item_code, "quickbooks_id")
+    if not item_id:
+        return None
+    cache = getattr(frappe.local, "qb_purchasable_items", None)
+    if cache is None:
+        cache = frappe.local.qb_purchasable_items = {}
+    if item_id not in cache:
+        try:
+            qbo_item = QuickBooksAPI().make_request(f"item/{item_id}", params={"minorversion": MINOR_VERSION}).get("Item") or {}
+        except Exception:
+            qbo_item = {}
+        cache[item_id] = bool(qbo_item.get("ExpenseAccountRef"))
+    return str(item_id) if cache[item_id] else None
+
+
 def get_qb_expense_account_id(settings):
     """QuickBooks Id of the expense account used on Bill / VendorCredit lines.
 
@@ -1766,12 +1788,9 @@ def create_qb_bill_from_purchase_invoice(pi):
 
     lines = []
     for idx, row in enumerate(pi.items):
-        line = {
-            "DetailType": "AccountBasedExpenseLineDetail",
-            "Amount": float(row.amount or 0),
-            "Description": f"{row.item_code}: {row.description or row.item_name or ''}",
-            "AccountBasedExpenseLineDetail": qb_tax.expense_line_detail(qb_account_id, tax_code_id)
-        }
+        # item line when the row's item is in QuickBooks, else account line
+        line = qb_tax.purchase_line(row, qb_account_id, tax_code_id, float(row.amount or 0),
+            f"{row.item_code}: {row.description or row.item_name or ''}", _purchase_item_id(row))
         lines.append(line)
 
     if not lines:
@@ -3611,12 +3630,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
             amount = abs(float(row.amount or 0))
             if amount <= 0:
                 continue
-            lines.append({
-                "DetailType": "AccountBasedExpenseLineDetail",
-                "Amount": amount,
-                "Description": str(row.item_code),
-                "AccountBasedExpenseLineDetail": qb_tax.expense_line_detail(str(qb_account_id), tax_code_id)
-            })
+            lines.append(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount, str(row.item_code), _purchase_item_id(row)))
 
         if not lines:
             return {"success": False, "error": "No valid lines found"}
@@ -3624,6 +3638,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
         payload = {
             "VendorRef": {"value": str(qb_vendor_id)},
             "TxnDate": str(pi.posting_date),
+            "DocNumber": str(pi.name)[:21],  # QuickBooks number = ERPNext debit note
             "Line": lines,
         }
         qb_tax.apply_purchase_tax(
@@ -3951,12 +3966,7 @@ def manual_amend_bill(purchase_invoice_name):
             amount = float(row.amount or 0)
             if amount <= 0:
                 continue
-            lines.append({
-                "DetailType": "AccountBasedExpenseLineDetail",
-                "Amount": amount,
-                "Description": str(row.item_code),
-                "AccountBasedExpenseLineDetail": qb_tax.expense_line_detail(str(qb_account_id), tax_code_id)
-            })
+            lines.append(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount, str(row.item_code), _purchase_item_id(row)))
 
         payload = {
             "Id": str(original_qb_id),

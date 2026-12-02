@@ -8,7 +8,7 @@ cleared by qb_doc_hooks.clear_quickbooks_fields_on_amend instead.
 
 import frappe
 
-DOCTYPES = ("Customer", "Supplier", "Item", "Account", "Sales Invoice", "Purchase Invoice", "Payment Entry")
+DOCTYPES = ("Customer", "Supplier", "Item", "Account", "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry")
 
 
 def execute():

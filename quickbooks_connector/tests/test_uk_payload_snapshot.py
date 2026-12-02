@@ -23,13 +23,18 @@ def sales_line(item_id, amount, qty, price, tax_code, description):
 	}
 
 
-def expense_line(amount, description, tax_code):
+def expense_line(amount, description, tax_code, item="11", qty=2.0):
+	# Decision (sandbox-complete phase 3): bill / vendor credit rows whose
+	# item is in QuickBooks are pushed as item lines (they were account
+	# lines on the mapped expense account).
 	return {
-		"DetailType": "AccountBasedExpenseLineDetail",
+		"DetailType": "ItemBasedExpenseLineDetail",
 		"Amount": amount,
 		"Description": description,
-		"AccountBasedExpenseLineDetail": {
-			"AccountRef": {"value": "77"},
+		"ItemBasedExpenseLineDetail": {
+			"ItemRef": {"value": item},
+			"Qty": qty,
+			"UnitPrice": round(abs(amount) / qty, 6),
 			"TaxCodeRef": {"value": tax_code},
 		},
 	}
@@ -155,6 +160,7 @@ class TestUKManualPayloads(unittest.TestCase):
 		expected = {
 			"VendorRef": {"value": "41"},
 			"TxnDate": "2026-01-15",
+			"DocNumber": "PINV-RET-0001",  # decision: vendor credits carry their ERPNext number
 			"Line": [expense_line(100.0, "ITEM-1", "12")],
 			"GlobalTaxCalculation": "NotApplicable",
 		}

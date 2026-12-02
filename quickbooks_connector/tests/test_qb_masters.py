@@ -259,7 +259,7 @@ class TestItemPayload(unittest.TestCase):
 		payload = self._create(I(description="<p>Hourly <b>work</b></p>"))
 		self.assertEqual(payload["Name"], "NEW-1")
 		self.assertEqual(payload["Type"], "Service")
-		self.assertEqual(payload["Description"], "Hourly work")
+		self.assertEqual(payload["Description"], "NEW-1 name")  # decision: item_name is the description
 		self.assertTrue(payload["Active"])
 
 	def test_stock_item_is_non_inventory(self):

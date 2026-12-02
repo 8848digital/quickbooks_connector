@@ -172,6 +172,8 @@ class Capture:
 			return {"Bill": {"Id": "101"}}
 		if endpoint.startswith("customer/"):
 			return {"Customer": {"SyncToken": "3"}}
+		if endpoint.startswith("item/"):
+			return {"Item": {"Id": endpoint.split("/")[1], "ExpenseAccountRef": {"value": "80"}}}
 		return {}
 
 	@staticmethod

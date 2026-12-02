@@ -272,10 +272,10 @@ class TestUSPayloads(unittest.TestCase):
 			payload["Line"],
 			[
 				{
-					"DetailType": "AccountBasedExpenseLineDetail",
+					"DetailType": "ItemBasedExpenseLineDetail",
 					"Amount": 100.0,
 					"Description": "ITEM-1: ITEM-1 description",
-					"AccountBasedExpenseLineDetail": {"AccountRef": {"value": "77"}},
+					"ItemBasedExpenseLineDetail": {"ItemRef": {"value": "11"}, "Qty": 2.0, "UnitPrice": 50.0},
 				},
 				US_TAX_LINE,
 			],

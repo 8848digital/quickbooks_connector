@@ -1,0 +1,40 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 13:15:53.713723",
+ "modified": "2026-12-02 13:15:53.713723",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "istable": 1,
+ "module": "Quickbooks Connector",
+ "name": "QuickBooks Account Type Map",
+ "field_order": [
+  "qbo_account_type",
+  "parent_account"
+ ],
+ "fields": [
+  {
+   "fieldname": "qbo_account_type",
+   "fieldtype": "Select",
+   "label": "QuickBooks Account Type",
+   "options": "Bank\nCredit Card\nAccounts Receivable\nAccounts Payable\nOther Current Asset\nFixed Asset\nOther Asset\nOther Current Liability\nLong Term Liability\nEquity\nIncome\nOther Income\nCost of Goods Sold\nExpense\nOther Expense",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "parent_account",
+   "fieldtype": "Link",
+   "label": "ERPNext Parent Group",
+   "options": "Account",
+   "in_list_view": 1,
+   "reqd": 1
+  }
+ ],
+ "links": [],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

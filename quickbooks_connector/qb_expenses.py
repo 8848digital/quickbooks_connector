@@ -1,0 +1,234 @@
+"""QuickBooks expenses (entity "Purchase": cash, cheque and card purchases)
+→ ERPNext.
+
+- Payee is a Vendor: a paid Purchase Invoice (is_paid, paid from the
+  QuickBooks bank / card account).
+- Otherwise (customer, employee or no payee): a Journal Entry, expense
+  accounts debited, the bank / card account credited.
+
+Edits (new SyncToken with a financial change) cancel and amend; deletes
+(CDC) cancel. Card credits (Credit = true) are not pulled yet.
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import flt, getdate, now_datetime
+
+from quickbooks_connector import qb_accounts
+
+ENTITY = "Purchase"
+MODES = {"Cash": "Cash", "Check": "Cheque", "CreditCard": "Credit Card"}
+
+
+def linked(record_id):
+	"""(doctype, name, docstatus) of the ERPNext document for this expense."""
+	for doctype in ("Purchase Invoice", "Journal Entry"):
+		for docstatus in (1, 2):
+			name = frappe.db.get_value(doctype, {"quickbooks_id": str(record_id), "quickbooks_entity": ENTITY,
+				"docstatus": docstatus}, "name", order_by="creation desc")
+			if name:
+				return doctype, name, docstatus
+	return None
+
+
+def wants_purchase_invoice(record):
+	return (record.get("EntityRef") or {}).get("type") == "Vendor"
+
+
+def apply_purchase(ctx, record):
+	if record.get("Credit"):
+		ctx.note("skipped", ENTITY, record, "card credit / refund: not pulled yet")
+		return
+	found = linked(record["Id"])
+	token = str(record.get("SyncToken"))
+	if found:
+		doctype, name, docstatus = found
+		stored = frappe.db.get_value(doctype, name, "quickbooks_sync_token")
+		if docstatus != 1 or stored == token:
+			ctx.note("skipped", ENTITY, record, "already in ERPNext", name, doctype=doctype)
+			return
+		doc = frappe.get_doc(doctype, name)
+		changes = financial_changes(doc, record)
+		if not changes:
+			doc.db_set({"quickbooks_sync_token": token,
+				**({"remarks": record["PrivateNote"]} if record.get("PrivateNote") and doctype == "Purchase Invoice" else {})})
+			ctx.note("updated", ENTITY, record, "edited in QuickBooks (not financial): token updated", name, doctype=doctype)
+			return
+		cancel(doc)
+		same_type = (doctype == "Purchase Invoice") == wants_purchase_invoice(record)
+		new = build(ctx, record, amended_from=name if same_type else None)
+		new.insert(ignore_permissions=True)
+		new.submit()
+		_record(new, record)
+		new.add_comment("Comment", _("Replaces {0} {1}: the expense was edited in QuickBooks ({2}).").format(
+			doctype, name, ", ".join(changes)))
+		ctx.note("updated", ENTITY, record, f"edited in QuickBooks: amended ({', '.join(changes)})", new.name, doctype=new.doctype)
+		return
+	new = build(ctx, record)
+	new.insert(ignore_permissions=True)
+	new.submit()
+	_record(new, record)
+	ctx.note("created", ENTITY, record, "created", new.name, doctype=new.doctype)
+
+
+def cancel_deleted(ctx, record):
+	found = linked(record["Id"])
+	if not found or found[2] != 1:
+		return
+	doctype, name, _docstatus = found
+	doc = frappe.get_doc(doctype, name)
+	cancel(doc)
+	doc.db_set("quickbooks_sync_token", None)
+	from quickbooks_connector import qb_entity_map
+
+	qb_entity_map.record(doctype, name, ENTITY, record, "Pull", status="Deleted in QuickBooks")
+	doc.add_comment("Comment", _("Cancelled because the expense was deleted in QuickBooks (Id {0}).").format(record.get("Id")))
+	ctx.note("updated", ENTITY, record, "deleted in QuickBooks: cancelled", name, doctype=doctype)
+
+
+def cancel(doc):
+	doc.flags.from_quickbooks = True
+	doc.flags.ignore_permissions = True
+	doc.cancel()
+
+
+def _record(doc, record):
+	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.api import log_action
+
+	qb_entity_map.record(doc.doctype, doc.name, ENTITY, record, "Pull", origin="QuickBooks")
+	log_action(f"QuickBooks Expense -> ERPNext {doc.doctype}",
+		{"qb_id": record.get("Id"), "document": doc.name, "total": record.get("TotalAmt")},
+		status="Success", entity_type=ENTITY, entity_id=record.get("Id"))
+
+
+# ------------------------------------------------------------- compare
+
+
+def _lines(record):
+	return sorted(round(flt(l.get("Amount")), 2) for l in record.get("Line", [])
+		if l.get("DetailType") in ("AccountBasedExpenseLineDetail", "ItemBasedExpenseLineDetail"))
+
+
+def financial_changes(doc, record):
+	changes = []
+	if doc.doctype == "Purchase Invoice":
+		erp_lines = sorted(round(abs(flt(r.amount)), 2) for r in doc.items)
+		total = doc.grand_total
+	else:
+		erp_lines = sorted(round(flt(r.debit_in_account_currency), 2) for r in doc.accounts if flt(r.debit_in_account_currency))
+		total = sum(flt(r.credit_in_account_currency) for r in doc.accounts)
+	if erp_lines != _lines(record):
+		changes.append("lines")
+	if abs(round(flt(total), 2) - round(flt(record.get("TotalAmt")), 2)) > 0.01:
+		changes.append("total")
+	if record.get("TxnDate") and getdate(record["TxnDate"]) != getdate(doc.posting_date):
+		changes.append("date")
+	if (doc.doctype == "Purchase Invoice") != wants_purchase_invoice(record):
+		changes.append("payee")
+	return changes
+
+
+# ------------------------------------------------------------- build
+
+
+def build(ctx, record, amended_from=None):
+	return (_build_purchase_invoice if wants_purchase_invoice(record) else _build_journal_entry)(ctx, record, amended_from)
+
+
+def _common(record):
+	return {
+		"quickbooks_id": str(record["Id"]),
+		"quickbooks_entity": ENTITY,
+		"quickbooks_sync_token": str(record.get("SyncToken")),
+		"quickbooks_doc_number": record.get("DocNumber"),
+	}
+
+
+def _build_purchase_invoice(ctx, record, amended_from):
+	from quickbooks_connector.qb_pull import SPECS
+
+	pay_account = qb_accounts.ensure_account(ctx, record["AccountRef"])
+	bill_like = dict(record)
+	bill_like["VendorRef"] = record["EntityRef"]
+	doc = ctx.build(SPECS["Bill"], bill_like, amended_from=amended_from)
+	doc.update({
+		**_common(record),
+		"is_paid": 1,
+		"mode_of_payment": mode_of_payment(record.get("PaymentType"), ctx.company, pay_account),
+		"cash_bank_account": pay_account,
+		"bill_no": record.get("DocNumber") or f"QB-EXP-{record['Id']}",
+	})
+	doc.remarks = record.get("PrivateNote") or doc.remarks
+	doc.run_method("set_missing_values")
+	doc.run_method("calculate_taxes_and_totals")
+	doc.paid_amount = doc.grand_total  # paid in full from the QuickBooks bank / card account
+	return doc
+
+
+def _build_journal_entry(ctx, record, amended_from):
+	pay_account = qb_accounts.ensure_account(ctx, record["AccountRef"])
+	company_currency = frappe.get_cached_value("Company", ctx.company, "default_currency")
+	rate = flt(record.get("ExchangeRate")) or 1
+	je = frappe.new_doc("Journal Entry")
+	je.flags.from_quickbooks = True
+	je.flags.ignore_permissions = True
+	payee = (record.get("EntityRef") or {}).get("name")
+	je.update({
+		"company": ctx.company,
+		"voucher_type": "Journal Entry",
+		"posting_date": getdate(record.get("TxnDate")),
+		"user_remark": " · ".join(x for x in (f"QuickBooks expense {record.get('DocNumber') or record['Id']}",
+			f"payee {payee}" if payee else None, record.get("PrivateNote")) if x),
+		**_common(record),
+	})
+	if amended_from:
+		je.amended_from = amended_from
+	cost_center = frappe.get_cached_value("Company", ctx.company, "cost_center")
+
+	def row(account, debit=0.0, credit=0.0):
+		currency = frappe.get_cached_value("Account", account, "account_currency") or company_currency
+		r = {"account": account, "debit_in_account_currency": debit, "credit_in_account_currency": credit,
+			"exchange_rate": rate if currency != company_currency else 1}
+		if frappe.get_cached_value("Account", account, "report_type") == "Profit and Loss":
+			r["cost_center"] = cost_center
+		return r
+
+	total = 0.0
+	for line in record.get("Line", []):
+		kind = line.get("DetailType")
+		amount = flt(line.get("Amount"))
+		if kind == "AccountBasedExpenseLineDetail":
+			account = qb_accounts.ensure_account(ctx, line[kind]["AccountRef"])
+		elif kind == "ItemBasedExpenseLineDetail":
+			item = ctx.ensure_item(line[kind]["ItemRef"])
+			account = item_expense_account(item, ctx.company) or frappe.get_cached_value("Company", ctx.company, "default_expense_account")
+		else:
+			continue
+		je.append("accounts", row(account, debit=amount))
+		total += amount
+	if not total:
+		frappe.throw(_("QuickBooks expense {0} has no lines ERPNext can use").format(record.get("Id")))
+	je.append("accounts", row(pay_account, credit=total))
+	if any(r.exchange_rate != 1 for r in je.accounts):
+		je.multi_currency = 1
+	return je
+
+
+def item_expense_account(item_code, company):
+	return frappe.db.get_value("Item Default", {"parent": item_code, "company": company}, "expense_account")
+
+
+def mode_of_payment(payment_type, company, account):
+	name = MODES.get(payment_type, "Bank Draft")
+	if not frappe.db.exists("Mode of Payment", name):
+		mop = frappe.get_doc({"doctype": "Mode of Payment", "mode_of_payment": name,
+			"type": "Cash" if payment_type == "Cash" else "Bank"})
+		mop.flags.ignore_permissions = True
+		mop.insert()
+	if not frappe.db.exists("Mode of Payment Account", {"parent": name, "company": company}):
+		mop = frappe.get_doc("Mode of Payment", name)
+		mop.append("accounts", {"company": company, "default_account": account})
+		mop.flags.ignore_permissions = True
+		mop.save()
+	return name

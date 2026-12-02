@@ -45,6 +45,8 @@
   "default_income_account",
   "tax_parent_account",
   "expense_parent_account",
+  "section_break_account_map",
+  "account_type_map",
   "section_break_sync",
   "sync_accounts",
   "sync_customers",
@@ -308,6 +310,19 @@
    "description": "Expense accounts used on QuickBooks bill lines are created under this group. Blank: Indirect Expenses."
   },
   {
+   "fieldname": "section_break_account_map",
+   "fieldtype": "Section Break",
+   "label": "Accounts Created by the Pull",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "account_type_map",
+   "fieldtype": "Table",
+   "label": "Parent Group per QuickBooks Account Type",
+   "options": "QuickBooks Account Type Map",
+   "description": "A QuickBooks account the pull needs but ERPNext doesn't have (same name) is created under this group. Types not listed use the standard group (e.g. Expense → Indirect Expenses, Bank → Bank Accounts, Credit Card → Current Liabilities)."
+  },
+  {
    "fieldname": "section_break_sync",
    "fieldtype": "Section Break",
    "label": "Sync Options"
@@ -373,7 +388,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-01 18:46:26.511596",
+ "modified": "2026-12-02 13:15:53.713723",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

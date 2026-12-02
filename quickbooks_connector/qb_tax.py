@@ -239,6 +239,23 @@ def expense_line_detail(account_id, tax_code):
 	return detail
 
 
+GENERIC_EXPENSE_ITEM = "QuickBooks Expense"
+
+
+def purchase_line(row, account_id, tax_code, amount, description, item_id=None):
+	"""Bill / VendorCredit line: an item line when item_id (a QuickBooks item
+	that can be purchased) is given, else an account line on account_id."""
+	if item_id:
+		qty = abs(float(row.qty or 1)) or 1
+		detail = {"ItemRef": {"value": str(item_id)}, "Qty": qty, "UnitPrice": round(abs(float(amount)) / qty, 6)}
+		if tax_code is not None:
+			detail["TaxCodeRef"] = {"value": tax_code}
+		return {"DetailType": "ItemBasedExpenseLineDetail", "Amount": amount, "Description": description,
+			"ItemBasedExpenseLineDetail": detail}
+	return {"DetailType": "AccountBasedExpenseLineDetail", "Amount": amount, "Description": description,
+		"AccountBasedExpenseLineDetail": expense_line_detail(account_id, tax_code)}
+
+
 def apply_purchase_tax(payload, doc, settings, account_id, uk_fixed_global=None):
 	"""Add tax handling to a Bill / VendorCredit payload.
 

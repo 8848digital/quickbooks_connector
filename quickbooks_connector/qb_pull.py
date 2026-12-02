@@ -53,11 +53,12 @@ SPECS = {
 	"CreditMemo": Spec("CreditMemo", "Sales Invoice", 1, "Customer", "CustomerRef", "credit memo"),
 	"Bill": Spec("Bill", "Purchase Invoice", 0, "Supplier", "VendorRef", "bill"),
 	"VendorCredit": Spec("VendorCredit", "Purchase Invoice", 1, "Supplier", "VendorRef", "vendor credit"),
+	"Purchase": Spec("Purchase", "Purchase Invoice", 0, "Supplier", "EntityRef", "expense"),
 	"Payment": Spec("Payment", "Payment Entry", 0, "Customer", "CustomerRef", "payment"),
 	"BillPayment": Spec("BillPayment", "Payment Entry", 0, "Supplier", "VendorRef", "bill payment"),
 }
 # documents first, payments last (they allocate to the documents)
-PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Payment", "BillPayment")
+PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "Payment", "BillPayment")
 DOCUMENT_ENTITIES = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
 PAYMENT_ENTITIES = ("Payment", "BillPayment")
 
@@ -150,6 +151,13 @@ def pull_deleted_and_voided(ctx, since):
 					if entity in PAYMENT_ENTITIES:
 						if deleted:
 							_cancel_deleted_payment(ctx, entity, record)
+						continue
+					if entity == "Purchase":
+						if deleted:
+							from quickbooks_connector import qb_expenses
+
+							ctx.run_in_savepoint(entity, record, lambda r=record: qb_expenses.cancel_deleted(ctx, r),
+								operation="Delete")
 						continue
 					if not (deleted or (entity == "Invoice" and is_voided(record))):
 						continue
@@ -256,11 +264,11 @@ class PullContext:
 			"failed_list": self.failed,
 		}
 
-	def note(self, bucket, entity, record, reason, name=None):
+	def note(self, bucket, entity, record, reason, name=None, doctype=None):
 		spec = SPECS[entity]
 		getattr(self, bucket).append({
 			"entity": entity,
-			"doctype": spec.doctype,
+			"doctype": doctype or spec.doctype,
 			"qb_id": record.get("Id"),
 			"doc_number": record.get("DocNumber"),
 			"document": name,
@@ -332,6 +340,10 @@ class PullContext:
 			operation="Update", status="Partial", error_type=error_type)
 
 	def apply(self, entity, record):
+		if entity == "Purchase":
+			from quickbooks_connector import qb_expenses
+
+			return qb_expenses.apply_purchase(self, record)
 		if entity in PAYMENT_ENTITIES:
 			from quickbooks_connector import qb_payments
 
@@ -573,6 +585,13 @@ class PullContext:
 				}
 				if spec.selling:
 					row["income_account"] = income_account
+				else:
+					# non-stock: the item's default expense account; stock items
+					# go to Stock Received But Not Billed (ERPNext's rule)
+					expense = frappe.db.get_value("Item Default", {"parent": row["item_code"], "company": self.company},
+						"expense_account")
+					if expense and not frappe.db.get_value("Item", row["item_code"], "is_stock_item"):
+						row["expense_account"] = expense
 				doc.append("items", row)
 			elif kind == "AccountBasedExpenseLineDetail":
 				account_ref = line[kind]["AccountRef"]
@@ -658,39 +677,12 @@ class PullContext:
 		return name
 
 	def ensure_expense_account(self, ref):
-		"""ERPNext account for a QuickBooks expense account on a bill line:
-		same name in the company, else created under the expense group."""
-		qbo_name = (ref.get("name") or "").split(":")[-1].strip()
-		if ref["value"] not in self._qbo_accounts:
-			self._qbo_accounts[ref["value"]] = self.api.make_request(
-				f"account/{ref['value']}", params={"minorversion": MINOR_VERSION}).get("Account", {})
-		qbo = self._qbo_accounts[ref["value"]]
-		qbo_name = qbo.get("Name") or qbo_name
-		existing = frappe.db.get_value(
-			"Account", {"company": self.company, "account_name": qbo_name, "is_group": 0, "root_type": "Expense"})
-		if existing:
-			return existing
-		if qbo.get("Classification") and qbo.get("Classification") != "Expense":
-			# Not an expense account (e.g. Inventory Asset): use the ERPNext
-			# account with the same name, which a person has to create.
-			same_name = frappe.db.get_value("Account", {"company": self.company, "account_name": qbo_name, "is_group": 0})
-			if same_name:
-				return same_name
-			frappe.throw(_("Line uses QuickBooks account {0} ({1}), which is not an expense account; "
-				"create an account named {0} in ERPNext, then retry").format(qbo_name, qbo.get("AccountType")))
-		parent = self.settings.get("expense_parent_account") or frappe.db.get_value(
-			"Account", {"company": self.company, "is_group": 1, "account_name": "Indirect Expenses"})
-		if not parent:
-			frappe.throw(_("Set 'Parent Group for Pulled Expense Accounts' in Quickbooks Setting"))
-		account = frappe.get_doc({
-			"doctype": "Account",
-			"account_name": qbo_name,
-			"parent_account": parent,
-			"company": self.company,
-		})
-		account.flags.ignore_permissions = True
-		account.insert()
-		return account.name
+		"""ERPNext account for a QuickBooks account on a bill / expense line:
+		same name in the company, else created under the group for its
+		QuickBooks account type (qb_accounts)."""
+		from quickbooks_connector import qb_accounts
+
+		return qb_accounts.ensure_account(self, ref)
 
 	# -- tax ---------------------------------------------------------------
 
