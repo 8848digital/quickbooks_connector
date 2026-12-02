@@ -721,3 +721,40 @@ class TestLinkedPaymentsAndImport(unittest.TestCase):
 			mock.patch("quickbooks_connector.api.log_action"), mock.patch.object(frappe.db, "set_value"), mock.patch.object(frappe.db, "commit"):
 			qb_pull._run_pull()
 		self.assertTrue(str(seen[0]).startswith("2024-12-31 23:"))  # minus the overlap
+
+
+class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
+	def test_no_void_payment_action(self):
+		import os
+		import re
+
+		from quickbooks_connector import api
+
+		self.assertFalse(hasattr(api, "manual_void_payment"))
+		root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+		for folder, _dirs, files in os.walk(root):
+			if os.sep + "tests" in folder:
+				continue
+			for name in files:
+				if name.endswith((".py", ".js", ".json")):
+					text = open(os.path.join(folder, name)).read()
+					self.assertNotRegex(text, r"void_payment\b", name)
+		# the only caller of the void is the Payment Entry cancel hook
+		from quickbooks_connector import hooks
+
+		self.assertEqual(hooks.doc_events["Payment Entry"]["on_cancel"],
+			"quickbooks_connector.qb_payment_hooks.on_payment_entry_cancel")
+
+	def test_cancel_voids_and_clears_the_link(self):
+		from quickbooks_connector import qb_payment_hooks
+
+		client = mock.MagicMock()
+		client.make_request.side_effect = lambda endpoint, **kw: {"Payment": {"SyncToken": "2"}} if "/" in endpoint else {}
+		doc = frappe._dict(name="PE-1", quickbooks_payment_id="367", flags=frappe._dict())
+		with mock.patch.object(qb_payment_hooks, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
+			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=client), mock.patch.object(frappe.db, "set_value") as set_value:
+			qb_payment_hooks.on_payment_entry_cancel(doc)
+		post = client.make_request.call_args_list[1]
+		self.assertEqual(post.kwargs["params"]["operation"], "void")
+		self.assertEqual(post.kwargs["data"], {"Id": "367", "SyncToken": "2", "sparse": True})
+		set_value.assert_called_once_with("Payment Entry", "PE-1", "quickbooks_payment_id", "")
