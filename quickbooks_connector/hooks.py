@@ -59,6 +59,12 @@ doc_events = {
     },
     "Customer": {
         "on_update": "quickbooks_connector.qb_customer_hooks.on_customer_update"
+    },
+    "Supplier": {
+        "on_update": "quickbooks_connector.qb_master_push.on_supplier_update"
+    },
+    "Item": {
+        "on_update": "quickbooks_connector.qb_master_push.on_item_update"
     }
 }
  

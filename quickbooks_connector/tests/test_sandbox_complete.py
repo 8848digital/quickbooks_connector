@@ -312,3 +312,96 @@ class TestPhase4Currency(unittest.TestCase):
 			mock.patch.object(frappe, "get_cached_value", return_value="USD"):
 			payload = qb_masters._party_payload("Customer", doc, "Lyon", api_)
 		self.assertEqual(payload["CurrencyRef"], {"value": "EUR"})
+
+
+def _fault(status, code, message="Stale Object Error"):
+	r = requests.Response()
+	r.status_code = status
+	r._content = frappe.as_json({"Fault": {"Error": [{"Message": message, "code": code}]}}).encode()
+	return r
+
+
+class TestPhase5Hardening(unittest.TestCase):
+	def test_stale_object_reread_and_retried_once(self):
+		calls = []
+
+		def request(method, url, headers=None, json=None, params=None, timeout=None):
+			calls.append((method, url.rsplit("/", 1)[-1], dict(json or {}), dict(params or {})))
+			if method == "POST" and len([c for c in calls if c[0] == "POST"]) == 1:
+				raise requests.exceptions.HTTPError("400", response=_fault(400, "5010"))
+			if method == "GET":
+				return _ok({"Invoice": {"Id": "9", "SyncToken": "4"}})
+			return _ok({"Invoice": {"Id": "9", "SyncToken": "5"}})
+
+		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+			mock.patch.object(api.requests, "request", side_effect=request), mock.patch.object(frappe, "log_error"):
+			result = _client().make_request("invoice", method="POST", data={"Id": "9", "SyncToken": "2", "sparse": True})
+		self.assertEqual(result["Invoice"]["SyncToken"], "5")
+		posts = [c for c in calls if c[0] == "POST"]
+		self.assertEqual([p[2]["SyncToken"] for p in posts], ["2", "4"])
+		self.assertNotEqual(posts[0][3]["requestid"], posts[1][3]["requestid"])
+
+	def test_stale_sandbox_shape_retried(self):
+		# the Intuit sandbox sends no code, only Message "StaleObjectError"
+		posts = []
+
+		def request(method, url, **kw):
+			if method == "GET":
+				return _ok({"Vendor": {"Id": "7", "SyncToken": "3"}})
+			posts.append(kw["json"]["SyncToken"])
+			if len(posts) == 1:
+				raise requests.exceptions.HTTPError("400", response=_fault(400, "", "StaleObjectError"))
+			return _ok({"Vendor": {"Id": "7", "SyncToken": "4"}})
+
+		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+			mock.patch.object(api.requests, "request", side_effect=request), mock.patch.object(frappe, "log_error"):
+			_client().make_request("vendor", method="POST", data={"Id": "7", "SyncToken": "1", "sparse": True})
+		self.assertEqual(posts, ["1", "3"])
+
+	def test_stale_twice_gives_up(self):
+		def request(method, url, **kw):
+			if method == "GET":
+				return _ok({"Invoice": {"Id": "9", "SyncToken": "4"}})
+			raise requests.exceptions.HTTPError("400", response=_fault(400, "5010"))
+
+		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+			mock.patch.object(api.requests, "request", side_effect=request), mock.patch.object(frappe, "log_error"):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				_client().make_request("invoice", method="POST", data={"Id": "9", "SyncToken": "2"})
+		self.assertIn("5010", str(ctx.exception))
+
+	def test_other_errors_not_retried(self):
+		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+			mock.patch.object(api.requests, "request", side_effect=requests.exceptions.HTTPError("400", response=_fault(400, "6240"))) as req, \
+			mock.patch.object(frappe, "log_error"):
+			with self.assertRaises(frappe.ValidationError):
+				_client().make_request("invoice", method="POST", data={"Id": "9", "SyncToken": "2"})
+		self.assertEqual(req.call_count, 1)
+
+	def test_supplier_push_only_on_relevant_change(self):
+		from quickbooks_connector import qb_master_push
+
+		doc = mock.MagicMock()
+		doc.get.side_effect = lambda k, d=None: {"quickbooks_id": "77"}.get(k, d)
+		doc.flags = frappe._dict()
+		doc.is_new.return_value = False
+		doc.has_value_changed.side_effect = lambda f: f == "disabled"
+		with mock.patch.object(qb_master_push, "_push") as push:
+			qb_master_push.on_supplier_update(doc)
+		push.assert_called_once()
+		doc.has_value_changed.side_effect = lambda f: f == "website"
+		with mock.patch.object(qb_master_push, "_push") as push:
+			qb_master_push.on_supplier_update(doc)
+		push.assert_not_called()
+
+	def test_master_push_failure_opens_issue(self):
+		from quickbooks_connector import qb_master_push
+
+		doc = SimpleNamespace(doctype="Item", name="HOSE", quickbooks_id="55", disabled=1, get=lambda k, d=None: None)
+		client = mock.MagicMock()
+		client.make_request.side_effect = frappe.ValidationError("QuickBooks error 610: Object Not Found")
+		with mock.patch("quickbooks_connector.api.get_settings", return_value=SimpleNamespace(is_connected=1)), \
+			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=client), \
+			mock.patch("quickbooks_connector.qb_issues.record_failure") as record:
+			qb_master_push._push(doc, "Item", qb_master_push._item_changes)
+		self.assertEqual(record.call_args.kwargs["reference_name"], "HOSE")

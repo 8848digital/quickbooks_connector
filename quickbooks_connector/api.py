@@ -517,6 +517,12 @@ class QuickBooksAPI:
             # A requests Response is falsy for 4xx/5xx, so `if e.response`
             # always dropped QuickBooks' error body.
             details = e.response.text if e.response is not None else ""
+            fresh = self._refresh_stale(endpoint, method, data, details, retry_count)
+            if fresh is not None:
+                # 5010 Stale Object: re-read the record, retry once with its
+                # current SyncToken (a different write, so a new requestid)
+                params = {**(params or {}), "requestid": new_request_id()}
+                return self.make_request(endpoint, method, fresh, params, retry_count=99)
             frappe.log_error("QuickBooks HTTP Error", f"{url}\n{details}")
             frappe.throw(_(qb_fault_message(details) or details or str(e)))
         except requests.exceptions.RequestException as e:
@@ -534,6 +540,25 @@ class QuickBooksAPI:
             frappe.log_error("QuickBooks API Error", str(e))
             frappe.throw(_("Unexpected QuickBooks API error"))
 
+
+    def _refresh_stale(self, endpoint, method, data, details, retry_count):
+        """For a 5010 (Stale Object) on an update: the payload with the
+        record's current SyncToken, else None. Only once per write."""
+        if retry_count == 99 or method.upper() != "POST" or not isinstance(data, dict) or not data.get("Id"):
+            return None
+        try:
+            errors = (json.loads(details or "{}").get("Fault") or {}).get("Error", [])
+        except ValueError:
+            return None
+        # the sandbox sends {"Message": "StaleObjectError", "code": ""}; the docs say code 5010
+        if not any(str(err.get("code")) == "5010" or err.get("Message") == "StaleObjectError" for err in errors):
+            return None
+        current = self.make_request(f"{endpoint.split('?')[0]}/{data['Id']}", params={"minorversion": MINOR_VERSION})
+        record = next((v for v in current.values() if isinstance(v, dict) and "SyncToken" in v), None)
+        if not record:
+            return None
+        frappe.logger("quickbooks").info(f"Stale Object retried: {endpoint} {data['Id']}: SyncToken {data.get('SyncToken')} -> {record['SyncToken']}")
+        return {**data, "SyncToken": record["SyncToken"]}
 
     def get_accounts(self, start_position=1, max_results=1000):
         """Get accounts with pagination"""

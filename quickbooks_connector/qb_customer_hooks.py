@@ -34,6 +34,16 @@ def on_customer_update(doc, method=None):
             title="QB Customer Auto Sync Error",
             message=f"Customer: {doc.name}, Error: {str(e)}"
         )
+        from quickbooks_connector import qb_issues
+
+        qb_issues.record_failure("Push", f"Could not update QuickBooks Customer {doc.quickbooks_id}: {e}",
+            entity="Customer", qbo_id=doc.quickbooks_id, reference_doctype="Customer", reference_name=doc.name,
+            operation="Update", details={"error": str(e), "traceback": frappe.get_traceback()})
+    else:
+        if getattr(doc, "quickbooks_id", None):
+            from quickbooks_connector import qb_issues
+
+            qb_issues.resolve("Push", reference_doctype="Customer", reference_name=doc.name)
 
 
 def sync_customer_to_qb(doc, qb_customer_id):
@@ -60,6 +70,7 @@ def sync_customer_to_qb(doc, qb_customer_id):
         "Id": str(qb_customer_id),
         "SyncToken": str(sync_token),
         "DisplayName": doc.customer_name,
+        "Active": not getattr(doc, "disabled", 0),  # ERPNext disabled -> QuickBooks inactive
         "sparse": True 
     }
 
