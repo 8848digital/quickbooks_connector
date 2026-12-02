@@ -493,6 +493,10 @@ class PullContext:
 			return self.cancel_linked(spec, linked.name, record, "Voided")
 		token = str(record.get("SyncToken"))
 		stored = frappe.db.get_value(spec.doctype, linked.name, "quickbooks_sync_token")
+		if linked.docstatus == 1 and stored == token and awaiting_manual_amend(spec.doctype, linked.name):
+			# An earlier version stored this edit's SyncToken but only asked
+			# for a manual amend (the document has payments); handle it now.
+			return self.on_edit(spec, linked.name, record, token)
 		if linked.docstatus != 1 or stored == token:
 			self.note("skipped", spec.entity, record, "already in ERPNext", linked.name)
 			return
@@ -524,8 +528,9 @@ class PullContext:
 			return self.amend_with_payments(spec, doc, record, changes)
 		if has_payments(doc):
 			doc.db_set("quickbooks_sync_token", token)
-			doc.add_comment("Comment", _("Edited in QuickBooks, needs manual amend ({0}). It has payments, "
-				"so it was not amended automatically.").format(", ".join(changes)))
+			if not awaiting_manual_amend(spec.doctype, name):
+				doc.add_comment("Comment", _("Edited in QuickBooks, needs manual amend ({0}). It has payments, "
+					"so it was not amended automatically.").format(", ".join(changes)))
 			self.note("skipped", spec.entity, record,
 				f"edited in QuickBooks but has payments: needs manual amend ({', '.join(changes)})", name)
 			self.partial(spec, record, name, _("Edited in QuickBooks ({0}) but it has payments: amend it manually.").format(
@@ -943,6 +948,15 @@ def financial_changes(doc, record, spec=None):
 	if str((record.get(spec.party_ref) or {}).get("value")) != str(party_qb_id):
 		changes.append("customer" if spec.selling else "vendor")
 	return changes
+
+
+MANUAL_AMEND_COMMENT = "Edited in QuickBooks, needs manual amend"
+
+
+def awaiting_manual_amend(doctype, name):
+	"""The pull asked for a manual amend of this document (comment)."""
+	return bool(frappe.db.exists("Comment", {"reference_doctype": doctype, "reference_name": name,
+		"comment_type": "Comment", "content": ["like", f"{MANUAL_AMEND_COMMENT}%"]}))
 
 
 def has_payments(doc):

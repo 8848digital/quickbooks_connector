@@ -183,7 +183,7 @@ class TestEditDetection(unittest.TestCase):
 		qbo = self._qbo(TxnDate="2026-12-02", CustomerRef={"value": "99"})
 		self.assertEqual(self._changes(self._si(), qbo), ["date", "customer"])
 
-	def _route(self, stored_token, changes, paid=False, only_payment_entries=False):
+	def _route(self, stored_token, changes, paid=False, only_payment_entries=False, awaiting=False):
 		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		si = mock.MagicMock(name="si")
 		si.name = "SI-1"
@@ -195,6 +195,7 @@ class TestEditDetection(unittest.TestCase):
 			mock.patch.object(qb_pull, "financial_changes", return_value=changes), \
 			mock.patch.object(qb_pull, "has_payments", return_value=paid):
 			frappe.db.get_value.return_value = stored_token
+			frappe.db.exists.return_value = awaiting  # "needs manual amend" comment
 			ctx.on_linked(qb_pull.SPECS["Invoice"], self._qbo(), frappe._dict(name="SI-1", docstatus=1))
 		return ctx, si
 
@@ -217,6 +218,18 @@ class TestEditDetection(unittest.TestCase):
 		ctx.amend_from_qbo.assert_not_called()
 		ctx.amend_with_payments.assert_not_called()
 		self.assertIn("needs manual amend", si.add_comment.call_args[0][1])
+
+	def test_same_token_but_awaiting_manual_amend_is_handled_now(self):
+		# SINV-00040: an older version stored the edit's token and only asked
+		# for a manual amend; a re-pull must amend it (payments moved)
+		ctx, si = self._route("5", ["lines", "tax", "total"], paid=True, only_payment_entries=True, awaiting=True)
+		ctx.amend_with_payments.assert_called_once()
+		self.assertEqual(ctx.skipped, [])
+
+	def test_manual_amend_comment_not_repeated(self):
+		ctx, si = self._route("4", ["lines"], paid=True, awaiting=True)
+		si.add_comment.assert_not_called()
+		ctx.partial.assert_called_once()
 
 	def test_financial_with_payment_entries_amends_with_payments(self):
 		ctx, si = self._route("4", ["lines"], paid=True, only_payment_entries=True)
