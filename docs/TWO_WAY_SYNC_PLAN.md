@@ -717,10 +717,44 @@ All 242 unit tests and push regression E1–E6 pass after every phase; each phas
 | 4 Multi-currency | `7f17dc5` | CurrencyRef + ExchangeRate both ways; Debtors / Creditors per currency auto-created; QBO party created in its currency; Payment Entries at the QBO rate with ERPNext exchange gain / loss; currency + rate pull | EUR invoice at 1.10 → SINV-00077 (€200 = $220, Debtors EUR); €120 paid at 1.12 → PAY-00032 + gain $2.40 (JV-00006); EUR invoice pushed at 1.09 → QB 332, customer created in EUR; EUR bill at 1.08 → PINV-00071 (Creditors EUR) |
 | 5 Hardening | `035a168` | Supplier / Item edits and disabled status pushed; Customer disabled → Active false; Stale Object (5010) re-read + one retry | Vendor renamed + email + inactive; item description + inactive; customer inactive; vendor update sent with stale SyncToken 2 saved as token 4 after one retry. The sandbox sends **no code** for this error, only `Message: "StaleObjectError"`; both are matched |
 
+### Final round (2 Dec 2026)
+
+| Item | Commit | Result | Sandbox evidence |
+|---|---|---|---|
+| O3 tokens out of Redis | `694416f` | Tokens only in the Quickbooks Setting Password fields; Redis holds only the lock; after the lock the tokens are re-read with `frappe.db.get_value` / `get_decrypted_password` on a separate short-lived DB connection (fresh committed view without committing the caller's work, no locking reads); old Redis keys deleted (patch `clear_token_cache` + on every refresh) | 2 × 6 parallel processes, each inside an open transaction: 6/6 OK, 1 refresh per round, 0 token keys in Redis |
+| O2 one HTTP path | `28dae49` | Manual credit memo, vendor credit, invoice / bill amend, payment void and `check_cancelled_bills` go through `make_request` (requestid, 5010 retry, timeouts); `qbo_post` removed; `make_request(missing_ok=True)` for expected 610s. A test fails on any `requests.` use outside `make_request` and the two OAuth token posts | E1–E6 pass; payment 367 voided via the manual action; check_cancelled_bills 73/73, 0 Error Logs |
+| O4 EUR expense, no vendor | `3d33d87` | **Bug found and fixed:** EUR line amounts were posted unconverted to USD expense accounts, so the Journal Entry was refused (difference −7.25). Rows are now in their account currency, rounding absorbed, edits compared in company currency | Purchase 368, €80.55 at 1.09 → ACC-JV-2026-00007: Meals 54.50 + Office 33.30 Dr / EUR Petty Cash 87.80 (€80.55) Cr; memo edit → token only; rate 1.12 → -00007-1 (90.22) |
+| O1 card refunds | `9b67aea` | Credit = true: vendor → paid Purchase Invoice return; otherwise → reversed Journal Entry; edit amends, delete cancels | Purchase 369 ($25, vendor) → ACC-PINV-2026-00084 (Mastercard Dr / Fuel Cr), edit → -1 ($30); Purchase 370 ($12.40, no payee) → ACC-JV-2026-00008, delete → cancelled |
+| Reconciliation | `b0414c6` | `bench --site <site> execute quickbooks_connector.reconcile.run`: open balance per party per currency, mismatches broken down per document | 42 match, 26 mismatch, each explained (§8b) |
+
+### 8b. Reconciliation on the sandbox (2 Dec 2026)
+
+Customers 23 match / 18 mismatch; vendors 19 match / 8 mismatch. All EUR parties match. Causes:
+
+| Cause | Parties | Expected? |
+|---|---|---|
+| Intuit sample data last changed before the first pull window (Oct 2026); never pulled | 15 customers, 6 vendors (e.g. Invoice 129, Bill 19) | Yes: the first pull covers 30 days (Q4: sync start date) |
+| Payment recorded in QuickBooks on 26–27 Nov, before payments were part of the pull and before the incremental window; the invoice / bill reached ERPNext separately | Weiskopf (SINV-00028 / Inv 34, SINV-00027 / Inv 153, SINV-00006 / Inv 145: Payment 164, 154), United States Treasury (PINV-00013 / Bill 159: BillPayment 160) | No → **O7** |
+| Paid invoice edited in QuickBooks on 30 Nov, when this still meant "comment, manual amend" | Bay Garden Supply (SINV-00040 / Inv 223, 82.90 vs 215.80) | Fixed since phase 2; a re-pull of Invoice 223 would amend it |
+| Test of the manual "void payment" action: Payment 367 voided in QuickBooks, its Payment Entry ACC-PAY-2026-00033 left submitted | Bay Garden Supply (SINV-00091 / Inv 366, 70 vs 120) | Test residue; the next pull cancels the Payment Entry (voided payment) → **O9** |
+| Amendment made before the 1 Dec 12:15 amend fix carried the cancelled original's id (Bill 180, deleted) and was never pushed | E4 Supplier 121132 (PINV-00016-1) | Test residue from before Phase 0 fix |
+| Push failed (sandbox network error, 1 Dec 13:24) before Sync Issues existed: sync status Error, no Sync Issue | E4 Supplier 132319 (PINV-00030-1) | No → **O8** |
+
 ### Open (carried to production work)
 
 | # | Item | Notes |
 |---|---|---|
+| ~~O1~~ | Card refunds | Done (`9b67aea`) |
+| ~~O2~~ | Direct QuickBooks calls without the 5010 retry | Done (`28dae49`) |
+| ~~O3~~ | Tokens in Redis | Done (`694416f`) |
+| ~~O4~~ | Multi-currency expenses as Journal Entry | Tested live; bug fixed (`3d33d87`) |
+| O5 | Credit links only when QBO shows the application | A credit QBO auto-applies without a Payment/BillPayment link stays as an open credit note in ERPNext |
+| O6 | Out of scope by decision (D18) | Webhooks, load test, UK regression, real-data account mapping, VAT code 12 |
+| O7 | Payments older than the pull window | When an invoice / bill is pulled or its payment was made before the window, payments in its `LinkedTxn` are not fetched. Fix: after creating / matching a document, pull the payments it links; plus a one-off "pull payments since sync start" for go-live |
+| O8 | Failed pushes from before Sync Issues | Documents with `quickbooks_sync_status = Error` and no Sync Issue are invisible on the dashboard. Fix: backfill patch opening an issue for each |
+| O9 | Manual "void payment" action | Voids in QuickBooks but leaves the Payment Entry submitted until the next pull cancels it. Fix: run it only from Payment Entry cancel, or cancel the Payment Entry with it |
+
+---|---|---|
 | O1 | Card credits / refunds (QBO Purchase with `Credit: true`) not pulled | Logged as skipped in the pull result; needs a return Purchase Invoice or reversing JE |
 | O2 | 5010 retry only on `make_request` | Writes that still post directly (token endpoint aside) do not retry a stale token |
 | O3 | Tokens shared through Redis | Refresh token sits in Redis in clear text for the cache lifetime; acceptable on a private Redis, review for production |
