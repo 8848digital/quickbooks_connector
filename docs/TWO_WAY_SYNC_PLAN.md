@@ -624,6 +624,11 @@ Setup:
 | D11 | **Amendments of already-synced documents sync even when auto-sync is off** (cancel already voids or deletes regardless of the setting). Amendments of never-synced documents follow the auto-sync setting. |
 | D12 | **Delete on cancel** is accepted for CreditMemo, VendorCredit and Bill, the only removal QBO allows (§8). Before deleting, a Comment on the ERPNext document and a Sync Log entry record the QBO id, DocNumber, amount, currency and date. |
 | D13 | **Multi-currency:** the owner enables it in sandbox "US 6941" (same realm). Wait for that confirmation before slice 1d. |
+| D14 | (2 Dec 2026) **Expenses (QBO Purchase):** Vendor payee → paid Purchase Invoice; any other payee or none → Journal Entry. |
+| D15 | **Bills pushed with item lines** when the row's item exists in QBO with an expense account; account lines otherwise. QBO Item Name = item_code, Description = item_name. |
+| D16 | **Stock items on pulled bills:** the item's default expense account; "Stock Received But Not Billed" for stock items. |
+| D17 | **Accounts missing on pull** are auto-created under a parent group chosen by QBO AccountType (settings table "Account Type Map", built-in defaults). No mapping UI. |
+| D18 | Multi-currency is **on** in the sandbox (EUR active). Out of scope for the sandbox build: webhooks, load test, UK regression, real-data account mapping, VAT code 12. |
 
 ### Still open
 
@@ -697,6 +702,31 @@ What follows from these results:
 - Command: `bench --site <site> execute quickbooks_connector.patches.check_cancelled_bills.run`.
 - On development.localhost: 6 checked, 0 still active.
 - Run it on client sites; any listed record was cancelled before Phase 0 and needs a manual delete in QBO.
+
+---
+
+## 8a. Sandbox-complete build (2 Dec 2026, branch `feature/sandbox-complete`)
+
+All 242 unit tests and push regression E1–E6 pass after every phase; each phase was also run live on sandbox "US 6941" with fresh demo data.
+
+| Phase | Commit | Delivered | Sandbox evidence |
+|---|---|---|---|
+| 1 Tokens | `042c517` | Redis lock around refresh + re-check after the lock; tokens shared through Redis; `requestid` on every QBO write, reused on retry | 2 rounds × 6 parallel processes: all OK, exactly 1 refresh per round |
+| 2 Paid edits / voids | `783a30a` | Edit of a paid invoice / bill: cancel payments → cancel → amend → submit → payments amended onto the new doc, one transaction, rollback + Sync Issue on failure. Void / delete: payments become unallocated advances, applied when QBO links them later. Payments and BillPayments pulled. Zero QBO calls (tested) | Invoice + $100 payment, qty edit → SINV-00067-1 with PAY-00030-1; void → $100 advance; linked in QBO to a new invoice → applied (SINV-00068). Bill + $80 payment: edit → PINV-00057-1, delete → $80 advance |
+| 3 Purchase | `1443874` | Expenses per D14 (edit = amend, delete = cancel); credit memos / vendor credits applied in QBO → Credit / Debit Note JE against the invoice / bill; bills pushed with item lines (D15); vendor credits pushed with DocNumber; missing accounts auto-created (D17) | Card expense 310 → paid ACC-PINV-2026-00063 (Visa and Fuel accounts created), edit → -1. Cheque expense → JV-00002, delete → cancelled. Credit memo applied: invoice 240 → 190 = QBO. Vendor credit applied: bill 150 → 120. Bill 319 with item + account lines |
+| 4 Multi-currency | `7f17dc5` | CurrencyRef + ExchangeRate both ways; Debtors / Creditors per currency auto-created; QBO party created in its currency; Payment Entries at the QBO rate with ERPNext exchange gain / loss; currency + rate pull | EUR invoice at 1.10 → SINV-00077 (€200 = $220, Debtors EUR); €120 paid at 1.12 → PAY-00032 + gain $2.40 (JV-00006); EUR invoice pushed at 1.09 → QB 332, customer created in EUR; EUR bill at 1.08 → PINV-00071 (Creditors EUR) |
+| 5 Hardening | `035a168` | Supplier / Item edits and disabled status pushed; Customer disabled → Active false; Stale Object (5010) re-read + one retry | Vendor renamed + email + inactive; item description + inactive; customer inactive; vendor update sent with stale SyncToken 2 saved as token 4 after one retry. The sandbox sends **no code** for this error, only `Message: "StaleObjectError"`; both are matched |
+
+### Open (carried to production work)
+
+| # | Item | Notes |
+|---|---|---|
+| O1 | Card credits / refunds (QBO Purchase with `Credit: true`) not pulled | Logged as skipped in the pull result; needs a return Purchase Invoice or reversing JE |
+| O2 | 5010 retry only on `make_request` | Writes that still post directly (token endpoint aside) do not retry a stale token |
+| O3 | Tokens shared through Redis | Refresh token sits in Redis in clear text for the cache lifetime; acceptable on a private Redis, review for production |
+| O4 | Multi-currency expenses as Journal Entry | Built and unit-tested; only USD expenses run live |
+| O5 | Credit links only when QBO shows the application | A credit QBO auto-applies without a Payment/BillPayment link stays as an open credit note in ERPNext |
+| O6 | Out of scope by decision (D18) | Webhooks, load test, UK regression, real-data account mapping, VAT code 12 |
 
 ---
 
