@@ -563,3 +563,37 @@ class TestPhase5Hardening(unittest.TestCase):
 			mock.patch("quickbooks_connector.qb_issues.record_failure") as record:
 			qb_master_push._push(doc, "Item", qb_master_push._item_changes)
 		self.assertEqual(record.call_args.kwargs["reference_name"], "HOSE")
+
+
+class TestReconcile(unittest.TestCase):
+	def test_match_and_mismatch_explained_without_writes(self):
+		import io
+		from contextlib import redirect_stdout
+
+		from quickbooks_connector import reconcile
+
+		qbo = [
+			{"Id": "1", "DocNumber": "A", "Balance": 100, "CustomerRef": {"value": "10"}},
+			{"Id": "2", "DocNumber": "B", "Balance": 50, "CustomerRef": {"value": "11"}, "CurrencyRef": {"value": "EUR"}},
+			{"Id": "3", "DocNumber": "C", "Balance": 30, "CustomerRef": {"value": "12", "name": "Sample"}},
+		]
+		erp = [
+			frappe._dict(name="SINV-1", customer="Alpha", currency="USD", outstanding_amount=100, quickbooks_id="1"),
+			frappe._dict(name="SINV-2", customer="Beta", currency="EUR", outstanding_amount=80, quickbooks_id="2"),
+			frappe._dict(name="SINV-3", customer="Beta", currency="EUR", outstanding_amount=20, quickbooks_id=None),
+		]
+		out = io.StringIO()
+		with mock.patch.object(reconcile, "_party_names", return_value={"10": "Alpha", "11": "Beta"}), \
+			mock.patch.object(reconcile, "_why_not_open_in_erpnext", return_value="not in ERPNext (not pulled yet)"), \
+			mock.patch("quickbooks_connector.api.QuickBooksAPI"), mock.patch.object(frappe, "db", mock.MagicMock()) as db, \
+			redirect_stdout(out):
+			result = reconcile._compare("Customers", "Invoice", "CustomerRef", "Sales Invoice", "Customer", "customer", qbo, erp, "USD")
+		self.assertEqual((result["match"], result["mismatch"]), (1, 2))
+		beta = next(r for r in result["rows"] if r["party"] == "Beta")
+		self.assertEqual((beta["currency"], beta["quickbooks"], beta["erpnext"], beta["diff"]), ("EUR", 50, 100, 50))
+		text = out.getvalue()
+		self.assertIn("SINV-2 / QuickBooks 2: ERPNext 80.00 vs QuickBooks 50.00", text)
+		self.assertIn("SINV-3 open 20.00: never synced", text)
+		self.assertIn("QuickBooks Invoice 3 (C) open 30.00: not in ERPNext", text)
+		db.set_value.assert_not_called()
+		db.commit.assert_not_called()
