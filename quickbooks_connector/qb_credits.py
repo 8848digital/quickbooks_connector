@@ -40,15 +40,21 @@ def link_credit_notes(ctx, spec, record, credit_links):
 		# itself (update_outstanding_for_self), and QuickBooks may apply it
 		# to other invoices ("Automatically apply credits"). A return whose
 		# credit already reduced its original has nothing left to apply.
+		# Already applied to these invoices in ERPNext (by an earlier pull, or
+		# by hand through Payment Reconciliation / a Credit Note entry)?
+		applied = sum(already_applied(note.name, target) for target in targets)
+		wanted = flt(amount) - applied
+		if wanted <= 0.01:
+			continue
 		open_credit = abs(flt(note.outstanding_amount))
-		remaining = min(flt(amount), open_credit)
-		if flt(amount) - remaining > 0.01:
+		remaining = min(wanted, open_credit)
+		if wanted - remaining > 0.01:
 			from quickbooks_connector.qb_pull import SPECS
 
 			ctx.partial(SPECS[spec.entity], record, note.name, _(
 				"QuickBooks applied {0} of {1} {2} ({3}) to {4}, but only {5} of its credit is open in ERPNext"
 				" (already used against {6}). Check the credit in both systems: mismatch").format(
-				flt(amount), spec.credit_type, credit_id, note.name, ", ".join(targets) or "-", open_credit,
+				wanted, spec.credit_type, credit_id, note.name, ", ".join(targets) or "-", open_credit,
 				note.return_against or "-"), "Total Mismatch")
 		for target in targets:
 			if remaining <= 0:
@@ -61,6 +67,17 @@ def link_credit_notes(ctx, spec, record, credit_links):
 			ctx.note("updated", spec.entity, record, f"credit {note.name} applied to {target} ({allocate})", je.name,
 				doctype="Journal Entry")
 			remaining -= allocate
+
+
+def already_applied(note_name, target):
+	"""Amount of the credit note already allocated to target, by any voucher
+	(Payment Ledger: vouchers that touch both the note and the target)."""
+	return abs(flt(frappe.db.sql("""
+		select sum(t.amount) from `tabPayment Ledger Entry` t
+		where t.against_voucher_no = %(target)s and t.delinked = 0 and t.voucher_no != %(target)s
+			and t.voucher_no in (select n.voucher_no from `tabPayment Ledger Entry` n
+				where n.against_voucher_no = %(note)s and n.delinked = 0 and n.voucher_no != %(note)s)
+	""", {"target": target, "note": note_name})[0][0]))
 
 
 def _allocation_entry(spec, note_name, target, amount, record, key):

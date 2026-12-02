@@ -611,8 +611,12 @@ class TestCreditLinks(unittest.TestCase):
 		{"Amount": 216.5, "LinkedTxn": [{"TxnId": "34", "TxnType": "Invoice"}]},
 		{"Amount": 324.75, "LinkedTxn": [{"TxnId": "163", "TxnType": "CreditMemo"}]}]}
 
-	def _run(self, note):
+	applied = {}
+
+	def _run(self, note, applied=None):
 		from quickbooks_connector import qb_credits, qb_payments
+
+		self.applied = applied or {}
 
 		invoices = {"145": "SINV-6", "34": "SINV-28"}
 		outstanding = {"SINV-6": 108.25, "SINV-28": 375.0}
@@ -626,6 +630,7 @@ class TestCreditLinks(unittest.TestCase):
 
 		ctx = mock.MagicMock()
 		with mock.patch.object(frappe, "db", mock.MagicMock()) as db, \
+			mock.patch.object(qb_credits, "already_applied", side_effect=lambda note, target: self.applied.get(target, 0)), \
 			mock.patch.object(qb_credits, "_allocation_entry", side_effect=lambda *a: SimpleNamespace(name="JV")) as alloc:
 			db.get_value.side_effect = get_value
 			db.exists.return_value = False
@@ -637,6 +642,13 @@ class TestCreditLinks(unittest.TestCase):
 		note = frappe._dict(name="SINV-11", outstanding_amount=-324.75, return_against="SINV-10")
 		allocations, ctx = self._run(note)
 		self.assertEqual(allocations, [("SINV-11", "SINV-6", 108.25), ("SINV-11", "SINV-28", 216.5)])
+		ctx.partial.assert_not_called()
+
+	def test_credit_already_applied_to_the_same_invoices_is_left_alone(self):
+		# QBI-00495: applied by hand earlier (Credit Note entry), same invoices as QuickBooks
+		note = frappe._dict(name="SINV-11", outstanding_amount=0, return_against="SINV-10")
+		allocations, ctx = self._run(note, applied={"SINV-6": 108.25, "SINV-28": 216.5})
+		self.assertEqual(allocations, [])
 		ctx.partial.assert_not_called()
 
 	def test_credit_already_used_in_erpnext_opens_an_issue(self):
