@@ -775,6 +775,34 @@ class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
 		self.assertEqual(post.kwargs["data"], {"Id": "367", "SyncToken": "2", "sparse": True})
 		set_value.assert_called_once_with("Payment Entry", "PE-1", "quickbooks_payment_id", "")
 
+	def test_void_refused_falls_back_to_zero_without_error_popup(self):
+		# B7 in the demo practice: QuickBooks error 6000 on "void" for a payment entered in its own screen
+		from quickbooks_connector import qb_payment_hooks
+
+		client = mock.MagicMock()
+		posts = []
+
+		def request(endpoint, method="GET", data=None, params=None, **kw):
+			if method == "GET":
+				return {"Payment": {"SyncToken": "1"}}
+			posts.append((params or {}).get("operation"))
+			if (params or {}).get("operation") == "void":
+				frappe.msgprint("QuickBooks error 6000: You can't void this credit card amount")
+				raise frappe.ValidationError("QuickBooks error 6000")
+			return {"Payment": {"Id": "434", "TotalAmt": 0}}
+
+		client.make_request.side_effect = request
+		doc = frappe._dict(name="PE-67", quickbooks_payment_id="434", flags=frappe._dict())
+		frappe.local.message_log = []
+		with mock.patch.object(qb_payment_hooks, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
+			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=client), mock.patch.object(frappe.db, "set_value"):
+			qb_payment_hooks.on_payment_entry_cancel(doc)
+		self.assertEqual(posts, ["void", None])
+		shown = [str(m) for m in frappe.local.message_log]
+		self.assertFalse(any("6000" in m for m in shown), shown)
+		self.assertTrue(any("434" in m and "set to 0" in m for m in shown), shown)
+		frappe.local.message_log = []
+
 
 class TestOpenIssuesForFailedSyncs(unittest.TestCase):
 	def test_opens_once_per_failed_document(self):
