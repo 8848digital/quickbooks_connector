@@ -7,7 +7,7 @@ from unittest import mock
 
 import frappe
 import requests
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import flt, add_to_date, now_datetime
 
 from quickbooks_connector import api
 
@@ -345,6 +345,38 @@ class TestPhase3Purchase(unittest.TestCase):
 		self.assertEqual(qb_expenses.financial_changes(pi, record), ["lines", "total"])
 		record["EntityRef"] = {"type": "Customer"}
 		self.assertIn("payee", qb_expenses.financial_changes(pi, record))
+
+	def test_foreign_currency_expense_journal_entry_balances(self):
+		from quickbooks_connector import qb_accounts, qb_expenses
+
+		currency = {"EUR Petty Cash": "EUR", "Meals": "USD", "Office": "USD"}
+		cached = {("Company", "default_currency"): "USD", ("Company", "cost_center"): "Main - C"}
+
+		def get_cached_value(doctype, name, field):
+			if doctype == "Account":
+				return currency[name] if field == "account_currency" else ("Balance Sheet" if name == "EUR Petty Cash" else "Profit and Loss")
+			return cached[(doctype, field)]
+
+		refs = {"1": "EUR Petty Cash", "13": "Meals", "15": "Office"}
+		record = {"Id": "368", "SyncToken": "0", "TxnDate": "2026-12-02", "CurrencyRef": {"value": "EUR"}, "ExchangeRate": 1.09,
+			"AccountRef": {"value": "1"}, "TotalAmt": 80.55, "Line": [
+				{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 50, "AccountBasedExpenseLineDetail": {"AccountRef": {"value": "13"}}},
+				{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 30.55, "AccountBasedExpenseLineDetail": {"AccountRef": {"value": "15"}}}]}
+		with mock.patch.object(qb_accounts, "ensure_account", side_effect=lambda ctx, ref: refs[ref["value"]]), \
+			mock.patch.object(frappe, "get_cached_value", side_effect=get_cached_value):
+			je = qb_expenses._build_journal_entry(SimpleNamespace(company="C"), record, None)
+			rows = {r.account: r for r in je.accounts}
+			self.assertEqual((rows["EUR Petty Cash"].credit_in_account_currency, rows["EUR Petty Cash"].exchange_rate), (80.55, 1.09))
+			self.assertEqual((rows["Meals"].debit_in_account_currency, rows["Meals"].exchange_rate), (54.5, 1))
+			base = lambda r, f: flt(r.get(f + "_in_account_currency") * r.exchange_rate, 2)
+			self.assertAlmostEqual(sum(base(r, "debit") for r in je.accounts), sum(base(r, "credit") for r in je.accounts), places=2)
+			self.assertTrue(je.multi_currency)
+			# the same record pulled again is not an edit
+			for r in je.accounts:
+				r.debit, r.credit = base(r, "debit"), base(r, "credit")
+			self.assertEqual(qb_expenses.financial_changes(je, record), [])
+			record["ExchangeRate"] = 1.12
+			self.assertIn("total", qb_expenses.financial_changes(je, record))
 
 	def test_purchase_line_item_or_account(self):
 		from quickbooks_connector import qb_tax

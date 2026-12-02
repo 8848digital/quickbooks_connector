@@ -115,12 +115,19 @@ def financial_changes(doc, record):
 	if doc.doctype == "Purchase Invoice":
 		erp_lines = sorted(round(abs(flt(r.amount)), 2) for r in doc.items)
 		total = doc.grand_total
+		qbo_lines, qbo_total = _lines(record), flt(record.get("TotalAmt"))
+		same_lines = erp_lines == qbo_lines
 	else:
-		erp_lines = sorted(round(flt(r.debit_in_account_currency), 2) for r in doc.accounts if flt(r.debit_in_account_currency))
-		total = sum(flt(r.credit_in_account_currency) for r in doc.accounts)
-	if erp_lines != _lines(record):
+		# company currency: rows may be in different currencies
+		rate = flt(record.get("ExchangeRate")) or 1
+		erp_lines = sorted(round(flt(r.debit), 2) for r in doc.accounts if flt(r.debit))
+		qbo_lines = sorted(round(x * rate, 2) for x in _lines(record))
+		total, qbo_total = sum(flt(r.credit) for r in doc.accounts), flt(record.get("TotalAmt")) * rate
+		# a cent of rounding may sit on one line (_absorb_rounding)
+		same_lines = len(erp_lines) == len(qbo_lines) and all(abs(x - y) <= 0.011 for x, y in zip(erp_lines, qbo_lines))
+	if not same_lines:
 		changes.append("lines")
-	if abs(round(flt(total), 2) - round(flt(record.get("TotalAmt")), 2)) > 0.01:
+	if abs(round(flt(total), 2) - round(qbo_total, 2)) > 0.01 * max(1, len(getattr(doc, "accounts", None) or [])):
 		changes.append("total")
 	if record.get("TxnDate") and getdate(record["TxnDate"]) != getdate(doc.posting_date):
 		changes.append("date")
@@ -185,11 +192,21 @@ def _build_journal_entry(ctx, record, amended_from):
 	if amended_from:
 		je.amended_from = amended_from
 	cost_center = frappe.get_cached_value("Company", ctx.company, "cost_center")
+	txn_currency = (record.get("CurrencyRef") or {}).get("value") or company_currency
 
 	def row(account, debit=0.0, credit=0.0):
+		"""QuickBooks amounts are in the expense's currency; each row is in
+		its account's currency (e.g. a EUR bank account, USD expense accounts)."""
 		currency = frappe.get_cached_value("Account", account, "account_currency") or company_currency
-		r = {"account": account, "debit_in_account_currency": debit, "credit_in_account_currency": credit,
-			"exchange_rate": rate if currency != company_currency else 1}
+		if currency == txn_currency:
+			factor, exchange_rate = 1, rate if currency != company_currency else 1
+		elif currency == company_currency:
+			factor, exchange_rate = rate, 1
+		else:
+			frappe.throw(_("QuickBooks expense {0} is in {1} but account {2} is in {3}").format(
+				record.get("Id"), txn_currency, account, currency))
+		r = {"account": account, "debit_in_account_currency": flt(debit * factor, 2),
+			"credit_in_account_currency": flt(credit * factor, 2), "exchange_rate": exchange_rate}
 		if frappe.get_cached_value("Account", account, "report_type") == "Profit and Loss":
 			r["cost_center"] = cost_center
 		return r
@@ -212,7 +229,22 @@ def _build_journal_entry(ctx, record, amended_from):
 	je.append("accounts", row(pay_account, credit=total))
 	if any(r.exchange_rate != 1 for r in je.accounts):
 		je.multi_currency = 1
+		_absorb_rounding(je)
 	return je
+
+
+def _absorb_rounding(je):
+	"""Lines converted one by one can differ from the converted total by a
+	cent or two: put the difference on the largest company-currency row."""
+	base = lambda r, f: flt(flt(r.get(f + "_in_account_currency")) * flt(r.exchange_rate), 2)
+	difference = flt(sum(base(r, "credit") - base(r, "debit") for r in je.accounts), 2)
+	if not difference:
+		return
+	rows = [r for r in je.accounts if r.exchange_rate == 1 and flt(r.debit_in_account_currency)]
+	if not rows or abs(difference) > 0.01 * len(je.accounts):
+		return  # not rounding: let ERPNext report the difference
+	target = max(rows, key=lambda r: flt(r.debit_in_account_currency))
+	target.debit_in_account_currency = flt(flt(target.debit_in_account_currency) + difference, 2)
 
 
 def item_expense_account(item_code, company):
