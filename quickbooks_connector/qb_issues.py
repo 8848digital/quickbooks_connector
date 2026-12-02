@@ -343,7 +343,11 @@ def _retry_push(issue):
 		frappe.throw(_("The issue has no ERPNext document to push"))
 	doc = frappe.get_doc(issue.reference_doctype, issue.reference_name)
 	doctype = doc.doctype
-	if doc.docstatus == 2:
+	if doctype in ("Supplier", "Item", "Customer") and doc.get("quickbooks_id"):
+		from quickbooks_connector import qb_master_push
+
+		qb_master_push.repush(doc)
+	elif doc.docstatus == 2:
 		tracked_cancel(doc)
 	elif doc.docstatus != 1:
 		frappe.throw(_("{0} {1} is not submitted").format(doctype, doc.name))

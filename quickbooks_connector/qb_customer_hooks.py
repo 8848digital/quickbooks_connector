@@ -27,7 +27,12 @@ def on_customer_update(doc, method=None):
             return
 
         # Sync to QB
-        sync_customer_to_qb(doc, qb_customer_id)
+        blocked = sync_customer_to_qb(doc, qb_customer_id)
+        if blocked:
+            from quickbooks_connector.qb_master_push import report_inactive_blocked
+
+            report_inactive_blocked(doc, "Customer", blocked)
+            return
 
     except Exception as e:
         frappe.log_error(
@@ -127,11 +132,9 @@ def sync_customer_to_qb(doc, qb_customer_id):
         if primary_address.email_id and not doc.email_id:
             payload["PrimaryEmailAddr"] = {"Address": primary_address.email_id}
 
-    api.make_request(
-        "customer",
-        method="POST",
-        data=payload,
-        params={"minorversion": MINOR_VERSION}
-    )
+    from quickbooks_connector.qb_master_push import post_master
+
+    _saved, blocked = post_master(api, "Customer", payload, doc)
 
     frappe.logger().info(f"Customer {doc.name} synced to QB successfully")
+    return blocked

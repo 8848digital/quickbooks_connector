@@ -43,9 +43,12 @@ def _push(doc, entity, changes):
 		# full update: QuickBooks needs Name / Type etc. on Item updates
 		payload = {**current, **changes(doc, api)}
 		payload.pop("MetaData", None)
-		saved = api.make_request(entity.lower(), method="POST", data=payload, params={"minorversion": MINOR_VERSION})[entity]
+		saved, blocked = post_master(api, entity, payload, doc)
 		qb_entity_map.record(doc.doctype, doc.name, entity, saved, "Push")
-		qb_issues.resolve("Push", reference_doctype=doc.doctype, reference_name=doc.name)
+		if blocked:
+			report_inactive_blocked(doc, entity, blocked)
+		else:
+			qb_issues.resolve("Push", reference_doctype=doc.doctype, reference_name=doc.name)
 	except Exception as e:
 		qb_issues.record_failure("Push", f"Could not update QuickBooks {entity} {doc.quickbooks_id}: {e}", entity=entity,
 			qbo_id=doc.quickbooks_id, reference_doctype=doc.doctype, reference_name=doc.name, operation="Update",
@@ -76,3 +79,47 @@ def _item_changes(doc, api):
 		if doc.get("is_purchase_item"):
 			out["PurchaseDesc"] = description[:1000]
 	return out
+
+
+OPEN_DOCUMENTS = {"Vendor": "bills", "Customer": "invoices"}
+
+
+def post_master(api, entity, payload, doc):
+	"""POST a Customer / Vendor / Item update. QuickBooks refuses to make a
+	customer or vendor inactive while it has an open balance (error 6220):
+	then the other changes are saved with the record kept active, and the
+	reason is returned for the user. Returns (saved record, reason or None)."""
+	params = {"minorversion": MINOR_VERSION}
+	try:
+		return api.make_request(entity.lower(), method="POST", data=payload, params=params)[entity], None
+	except frappe.ValidationError as e:
+		if "6220" not in str(e) or payload.get("Active") is not False:
+			raise
+	frappe.clear_messages()
+	saved = api.make_request(entity.lower(), method="POST", data={**payload, "Active": True}, params=params)[entity]
+	name = payload.get("DisplayName") or payload.get("Name") or doc.name
+	reason = frappe._("QuickBooks can't make {0} \"{1}\" inactive while it has an open balance. Its other changes were "
+		"saved, and it stays active in QuickBooks. Settle its open {2} first (to cancel them in ERPNext, untick "
+		"Disabled, cancel, then tick Disabled again), or press Retry on this Sync Issue once they are settled.").format(entity.lower(), name, OPEN_DOCUMENTS.get(entity, "documents"))
+	return saved, reason
+
+
+def report_inactive_blocked(doc, entity, reason):
+	from quickbooks_connector import qb_issues
+
+	qb_issues.record_failure("Push", reason, entity=entity, qbo_id=doc.get("quickbooks_id"),
+		reference_doctype=doc.doctype, reference_name=doc.name, operation="Update", status="Partial",
+		error_type="Validation")
+	frappe.msgprint(reason, title=frappe._("QuickBooks"), indicator="orange")
+
+
+def repush(doc):
+	"""Retry from a Sync Issue: send the record's current state again."""
+	if doc.doctype == "Supplier":
+		_push(doc, "Vendor", _vendor_changes)
+	elif doc.doctype == "Item":
+		_push(doc, "Item", _item_changes)
+	elif doc.doctype == "Customer":
+		from quickbooks_connector.qb_customer_hooks import on_customer_update
+
+		on_customer_update(doc)
