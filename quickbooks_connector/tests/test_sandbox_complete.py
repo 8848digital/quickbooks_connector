@@ -597,3 +597,47 @@ class TestReconcile(unittest.TestCase):
 		self.assertIn("QuickBooks Invoice 3 (C) open 30.00: not in ERPNext", text)
 		db.set_value.assert_not_called()
 		db.commit.assert_not_called()
+
+
+class TestCreditLinks(unittest.TestCase):
+	"""QuickBooks applies a credit memo / vendor credit through a $0 payment."""
+
+	RECORD = {"Id": "164", "TxnDate": "2026-11-27", "Line": [
+		{"Amount": 108.25, "LinkedTxn": [{"TxnId": "145", "TxnType": "Invoice"}]},
+		{"Amount": 216.5, "LinkedTxn": [{"TxnId": "34", "TxnType": "Invoice"}]},
+		{"Amount": 324.75, "LinkedTxn": [{"TxnId": "163", "TxnType": "CreditMemo"}]}]}
+
+	def _run(self, note):
+		from quickbooks_connector import qb_credits, qb_payments
+
+		invoices = {"145": "SINV-6", "34": "SINV-28"}
+		outstanding = {"SINV-6": 108.25, "SINV-28": 375.0}
+
+		def get_value(doctype, filters, fields=None, **kw):
+			if isinstance(filters, dict) and filters.get("is_return") == 0:
+				return invoices.get(filters["quickbooks_id"])
+			if isinstance(filters, dict) and filters.get("is_return") == 1:
+				return note
+			return outstanding[filters]
+
+		ctx = mock.MagicMock()
+		with mock.patch.object(frappe, "db", mock.MagicMock()) as db, \
+			mock.patch.object(qb_credits, "_allocation_entry", side_effect=lambda *a: SimpleNamespace(name="JV")) as alloc:
+			db.get_value.side_effect = get_value
+			db.exists.return_value = False
+			qb_credits.link_credit_notes(ctx, qb_payments.PAY_SPECS["Payment"], self.RECORD, [("163", 324.75)])
+		return [(a.args[1], a.args[2], a.args[3]) for a in alloc.call_args_list], ctx
+
+	def test_return_with_its_own_open_credit_is_applied(self):
+		# Weiskopf: SINV-11 is a return against paid SINV-10, its credit open on itself
+		note = frappe._dict(name="SINV-11", outstanding_amount=-324.75, return_against="SINV-10")
+		allocations, ctx = self._run(note)
+		self.assertEqual(allocations, [("SINV-11", "SINV-6", 108.25), ("SINV-11", "SINV-28", 216.5)])
+		ctx.partial.assert_not_called()
+
+	def test_credit_already_used_in_erpnext_opens_an_issue(self):
+		note = frappe._dict(name="SINV-11", outstanding_amount=0, return_against="SINV-10")
+		allocations, ctx = self._run(note)
+		self.assertEqual(allocations, [])
+		ctx.partial.assert_called_once()
+		self.assertIn("already used against SINV-10", ctx.partial.call_args.args[3])

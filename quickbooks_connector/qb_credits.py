@@ -1,5 +1,5 @@
-"""Link pulled credit notes / debit notes to the invoice / bill QuickBooks
-applied them to.
+"""Link credit notes / debit notes (pulled or pushed) to the invoice / bill
+QuickBooks applied them to.
 
 QuickBooks applies a CreditMemo to an Invoice (VendorCredit to a Bill)
 through a Payment (BillPayment), often a $0 one created automatically
@@ -35,9 +35,21 @@ def link_credit_notes(ctx, spec, record, credit_links):
 		if not note:
 			frappe.throw(_("QuickBooks {0} {1} applied by {2} {3} is not in ERPNext").format(
 				spec.credit_type, credit_id, spec.entity, record.get("Id")))
-		if note.return_against:  # already a return against an invoice / bill
-			continue
-		remaining = min(flt(amount), abs(flt(note.outstanding_amount)))
+		# The note's own open credit decides, not return_against: a return
+		# against an invoice that was already paid keeps its credit open on
+		# itself (update_outstanding_for_self), and QuickBooks may apply it
+		# to other invoices ("Automatically apply credits"). A return whose
+		# credit already reduced its original has nothing left to apply.
+		open_credit = abs(flt(note.outstanding_amount))
+		remaining = min(flt(amount), open_credit)
+		if flt(amount) - remaining > 0.01:
+			from quickbooks_connector.qb_pull import SPECS
+
+			ctx.partial(SPECS[spec.entity], record, note.name, _(
+				"QuickBooks applied {0} of {1} {2} ({3}) to {4}, but only {5} of its credit is open in ERPNext"
+				" (already used against {6}). Check the credit in both systems: mismatch").format(
+				flt(amount), spec.credit_type, credit_id, note.name, ", ".join(targets) or "-", open_credit,
+				note.return_against or "-"), "Total Mismatch")
 		for target in targets:
 			if remaining <= 0:
 				break
