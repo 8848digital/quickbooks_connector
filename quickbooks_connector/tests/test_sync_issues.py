@@ -187,3 +187,29 @@ class TestDashboardData(Base):
 		page = frappe.get_doc("Page", "quickbooks-dashboard")
 		page.load_assets()
 		self.assertIn("class QuickBooksDashboard", page.script)
+
+
+class TestPartialStaysOpenOnSkip(Base):
+	def test_skip_does_not_resolve_partial_but_real_sync_does(self):
+		from quickbooks_connector import qb_pull
+
+		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		spec = qb_pull.SPECS["Bill"]
+		record = {"Id": f"{T}40", "DocNumber": "Q-40"}
+		ctx.run_in_savepoint("Bill", record, lambda: ctx.partial(spec, record, "PINV-X", "Edited in QuickBooks, has payments", "Has Payments"))
+		# next pull: record unchanged -> skipped
+		ctx.run_in_savepoint("Bill", record, lambda: ctx.note("skipped", "Bill", record, "already in ERPNext"))
+		self.assertEqual(issues()[0].resolution, "Open")
+		# a real sync (e.g. amended later) resolves it
+		ctx.run_in_savepoint("Bill", record, lambda: ctx.note("updated", "Bill", record, "amended"))
+		self.assertEqual(issues()[0].resolution, "Resolved")
+
+	def test_skip_still_resolves_a_failure(self):
+		from quickbooks_connector import qb_pull
+
+		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		record = {"Id": f"{T}41", "DocNumber": "Q-41"}
+		with mock.patch("quickbooks_connector.api.log_action"):
+			ctx.run_in_savepoint("Bill", record, lambda: frappe.throw("Network error while calling QuickBooks"))
+		ctx.run_in_savepoint("Bill", record, lambda: ctx.note("skipped", "Bill", record, "already in ERPNext"))
+		self.assertEqual(issues()[0].resolution, "Resolved")

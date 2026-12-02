@@ -123,12 +123,16 @@ def _upsert(p):
 	return doc.name
 
 
-def resolve(direction, *, entity=None, qbo_id=None, reference_doctype=None, reference_name=None, note=None):
-	"""Resolve the open issue of a record that just synced. Never raises."""
+def resolve(direction, *, entity=None, qbo_id=None, reference_doctype=None, reference_name=None, note=None,
+		keep_partial=False):
+	"""Resolve the open issue of a record that just synced. Never raises.
+	keep_partial: leave Partial issues (waiting for a person) open."""
 	try:
 		filters = _key_filters(direction, entity, qbo_id, reference_doctype, reference_name)
 		if not filters:
 			return
+		if keep_partial:
+			filters["status"] = ["!=", "Partial"]
 		for name in frappe.get_all(DOCTYPE, filters=filters, pluck="name"):
 			_close(name, "Resolved", note or _("Synced successfully on a later attempt."))
 	except Exception as e:

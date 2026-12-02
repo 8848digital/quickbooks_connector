@@ -260,6 +260,7 @@ class PullContext:
 		frappe.db.savepoint(savepoint)
 		qb_id = str(record.get("Id"))
 		self._partial.discard((entity, qb_id))
+		skipped_before = len(self.skipped)
 		try:
 			outcome = fn()
 		except Exception as e:
@@ -278,7 +279,10 @@ class PullContext:
 			frappe.db.commit()
 			return
 		if (entity, qb_id) not in self._partial:
-			qb_issues.resolve("Pull", entity=entity, qbo_id=qb_id)
+			# A plain skip ("already in ERPNext") didn't sync anything, so it
+			# must not close a Partial issue that is waiting for a person.
+			only_skipped = len(self.skipped) > skipped_before
+			qb_issues.resolve("Pull", entity=entity, qbo_id=qb_id, keep_partial=only_skipped)
 		frappe.db.commit()
 		return outcome
 
