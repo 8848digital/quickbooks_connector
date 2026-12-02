@@ -370,7 +370,7 @@ class TestUSAstOverride(unittest.TestCase):
 			from quickbooks_connector import api
 
 			self.assertTrue(api.manual_create_credit_memo(doc.name)["success"])
-			sent = cap.posted_raw_all("/creditmemo")
+			sent = cap.posted_all("creditmemo")
 		self.assertEqual(len(sent), 2)
 		self.assertEqual(sent[1]["TxnTaxDetail"], {"TxnTaxCodeRef": {"value": "8"}, "TotalTax": 20.0})
 		self.assertEqual(sent[1]["SyncToken"], "0")
@@ -384,7 +384,7 @@ class TestUSAstOverride(unittest.TestCase):
 			from quickbooks_connector import api
 
 			self.assertTrue(api.manual_amend_invoice(doc.name)["success"])
-			sent = cap.posted_raw_all("/invoice?")
+			sent = cap.posted_all("invoice")
 		self.assertEqual(len(sent), 1)
 		self.assertEqual(sent[0]["TxnTaxDetail"], {"TxnTaxCodeRef": {"value": "8"}, "TotalTax": 20.0})
 

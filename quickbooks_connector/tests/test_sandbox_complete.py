@@ -54,10 +54,58 @@ class TestRequestId(unittest.TestCase):
 		a, b = [x.kwargs["params"]["requestid"] for x in req.call_args_list]
 		self.assertNotEqual(a, b)
 
-	def test_direct_post_helper(self):
-		with mock.patch.object(api.requests, "post") as post:
-			api.qbo_post("https://x/invoice?minorversion=75", json={})
-		self.assertIn("requestid", post.call_args.kwargs["params"])
+
+class TestOnlyTheApiClientCallsQuickBooks(unittest.TestCase):
+	"""Every HTTP call to QuickBooks goes through QuickBooksAPI.make_request
+	(requestid, Stale Object retry, timeouts, error logging). The only other
+	HTTP calls allowed are the two OAuth token-endpoint posts, which are not
+	QuickBooks API calls and cannot go through make_request (it needs a token)."""
+
+	ALLOWED = {("api.py", "QuickBooksAPI.make_request"), ("api.py", "exchange_code_for_tokens"), ("api.py", "refresh_tokens")}
+
+	def test_no_requests_call_outside_the_client(self):
+		import ast
+		import os
+
+		root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+		found = []
+		for folder, _dirs, files in os.walk(root):
+			if os.sep + "tests" in folder or "__pycache__" in folder:
+				continue
+			for name in files:
+				if not name.endswith(".py"):
+					continue
+				path = os.path.join(folder, name)
+				rel = os.path.relpath(path, root)
+				tree = ast.parse(open(path).read())
+				found += [(rel, where, line) for where, line in _requests_uses(tree)]
+		outside = [f for f in found if (f[0], f[1]) not in self.ALLOWED]
+		self.assertEqual(outside, [], "requests used outside QuickBooksAPI.make_request: route it through make_request")
+		self.assertEqual({(f[0], f[1]) for f in found}, self.ALLOWED)
+
+
+def _requests_uses(tree):
+	"""(enclosing function, line) of every requests.<x> other than
+	requests.exceptions, and of `from requests import ...`."""
+	import ast
+
+	out = []
+
+	def visit(node, scope):
+		for child in ast.iter_child_nodes(node):
+			inner = scope
+			if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+				inner = f"{scope}.{child.name}" if scope else child.name
+			if isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name) and child.value.id == "requests" \
+					and child.attr != "exceptions":
+				out.append((scope, child.lineno))
+			if isinstance(child, ast.ImportFrom) and (child.module or "").split(".")[0] == "requests" \
+					and child.module != "requests.exceptions":
+				out.append((scope, child.lineno))
+			visit(child, inner)
+
+	visit(tree, "")
+	return out
 
 
 class TestTokenRefreshLock(unittest.TestCase):

@@ -379,13 +379,15 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 		pi = make_pi(name="PINV-1-1", amended_from="PINV-1")
 		not_found = _response(400, {"Fault": {"Error": [{"Message": "Object Not Found", "code": "610"}]}})
 		with mock.patch.object(api, "get_settings"), mock.patch.object(api, "get_valid_access_token"), \
-			mock.patch.object(api, "QuickBooksAPI"), \
-			mock.patch.object(api.requests, "get", return_value=not_found), \
+			mock.patch.object(api, "QuickBooksAPI", return_value=self._client()), \
+			mock.patch.object(api.requests, "request", return_value=not_found), mock.patch.object(frappe, "log_error") as log, \
 			mock.patch.object(api, "create_qb_bill_from_purchase_invoice", return_value={"qb_bill_id": "180"}) as create, \
 			mock.patch.object(frappe, "get_doc", return_value=pi), mock.patch.object(frappe, "db", mock.MagicMock()):
 			frappe.db.get_value.return_value = "148"
 			result = api.manual_amend_bill(pi.name)
 		create.assert_called_once_with(pi)
+		# a deleted bill is expected, not an error
+		self.assertNotIn("QuickBooks HTTP Error", [c.args[0] for c in log.call_args_list])
 		self.assertTrue(result["success"])
 		self.assertEqual(result["qb_bill_id"], "180")
 
@@ -400,7 +402,8 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 		pi = make_pi(name="PINV-1-1", amended_from="PINV-1")
 		auth = _response(401, {"Fault": {"Error": [{"Message": "AuthenticationFailed", "code": "3200"}]}})
 		with mock.patch.object(api, "get_settings"), mock.patch.object(api, "get_valid_access_token"), \
-			mock.patch.object(api, "QuickBooksAPI"), mock.patch.object(api.requests, "get", return_value=auth), \
+			mock.patch.object(api, "QuickBooksAPI", return_value=self._client()), \
+			mock.patch.object(api.requests, "request", return_value=auth), mock.patch.object(frappe, "log_error"), \
 			mock.patch.object(api, "create_qb_bill_from_purchase_invoice") as create, \
 			mock.patch.object(frappe, "get_doc", return_value=pi), mock.patch.object(frappe, "db", mock.MagicMock()):
 			frappe.db.get_value.return_value = "148"
@@ -537,9 +540,12 @@ class TestCheckCancelledBills(unittest.TestCase):
 			"148": _response(200, {"Bill": {"Id": "148", "DocNumber": "PINV-1", "TotalAmt": 106.25, "Balance": 106.25}}),
 			"147": _response(400, {"Fault": {"Error": [{"code": "610", "Message": "Object Not Found"}]}}),
 		}
+		from quickbooks_connector import api
+
+		client = TestBillRemovalAndFaultIn200()._client()
 		with mock.patch.object(check, "candidates", return_value=docs), \
-			mock.patch.object(check, "QuickBooksAPI"), mock.patch.object(check, "get_valid_access_token"), \
-			mock.patch.object(check.requests, "get", side_effect=lambda url, **k: responses[url.split("/")[-1].split("?")[0]]) as get, \
+			mock.patch.object(check, "QuickBooksAPI", return_value=client), mock.patch.object(api, "get_valid_access_token"), \
+			mock.patch.object(api.requests, "request", side_effect=lambda method, url, **k: responses[url.split("/")[-1]]) as get, \
 			mock.patch.object(frappe, "db", mock.MagicMock()) as db, mock.patch("builtins.print"):
 			result = check.run()
 		self.assertEqual(result, {"checked": 2, "still_active": 1, "removed": 1, "errors": 0})

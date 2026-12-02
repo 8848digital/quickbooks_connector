@@ -152,8 +152,6 @@ class Capture:
 		self.api_instance.settings = self.settings
 		self.api_instance.get_api_endpoint.return_value = "https://qb.test/v3"
 		self.api_instance.make_request.side_effect = self._make_request
-		self.requests_post = mock.MagicMock(side_effect=self._requests_post)
-		self.requests_get = mock.MagicMock(side_effect=self._requests_get)
 		self.docs = {}
 		# QuickBooks entities to return, by key; a list is consumed in order.
 		self.responses = {}
@@ -166,41 +164,26 @@ class Capture:
 		return value if value is not None else default
 
 	def _make_request(self, endpoint, method="GET", data=None, params=None, **kwargs):
+		update = bool((data or {}).get("Id"))
 		if endpoint == "invoice":
+			if update:  # amend, or the AST follow-up after a create
+				return {"Invoice": self._next("invoice_update", None) or self._next("invoice", {"Id": "900"})}
 			return {"Invoice": self._next("invoice", {"Id": "100"})}
 		if endpoint == "bill":
-			return {"Bill": {"Id": "101"}}
+			return {"Bill": {"Id": "900" if update else "101"}}
+		if endpoint == "creditmemo":
+			return {"CreditMemo": self._next("creditmemo", {"Id": "200"})}
+		if endpoint == "vendorcredit":
+			return {"VendorCredit": {"Id": "300"}}
+		if endpoint.startswith("invoice/"):
+			return {"Invoice": self._next("invoice_get", {"SyncToken": "4"})}
+		if endpoint.startswith("bill/"):
+			return {"Bill": {"SyncToken": "2"}}
 		if endpoint.startswith("customer/"):
 			return {"Customer": {"SyncToken": "3"}}
 		if endpoint.startswith("item/"):
 			return {"Item": {"Id": endpoint.split("/")[1], "ExpenseAccountRef": {"value": "80"}}}
 		return {}
-
-	@staticmethod
-	def _response(body):
-		resp = mock.MagicMock()
-		resp.status_code = 200
-		resp.json.return_value = body
-		resp.text = frappe.as_json(body)
-		return resp
-
-	def _requests_post(self, url, headers=None, json=None, **kwargs):
-		if "/creditmemo" in url:
-			return self._response({"CreditMemo": self._next("creditmemo", {"Id": "200"})})
-		if "/vendorcredit" in url:
-			return self._response({"VendorCredit": {"Id": "300"}})
-		if "/invoice" in url:
-			return self._response({"Invoice": self._next("invoice_update", {"Id": "900"})})
-		if "/bill" in url:
-			return self._response({"Bill": {"Id": "900"}})
-		return self._response({})
-
-	def _requests_get(self, url, headers=None, **kwargs):
-		if "/invoice/" in url:
-			return self._response({"Invoice": self._next("invoice_get", {"SyncToken": "4"})})
-		if "/bill/" in url:
-			return self._response({"Bill": {"SyncToken": "2"}})
-		return self._response({})
 
 	def _get_doc(self, doctype, name=None, *args, **kwargs):
 		return self.docs[(doctype, name)]
@@ -220,8 +203,8 @@ class Capture:
 		p(mock.patch(f"{API}._mark_sales_invoice_sync_error"))
 		p(mock.patch(f"{API}._mark_purchase_invoice_sync_error"))
 		p(mock.patch(f"{API}._mark_purchase_invoice_sync_success"))
-		p(mock.patch(f"{API}.requests.post", self.requests_post))
-		p(mock.patch(f"{API}.requests.get", self.requests_get))
+		# nothing may reach QuickBooks except through QuickBooksAPI.make_request
+		p(mock.patch(f"{API}.requests", side_effect=AssertionError("direct requests call")))
 		p(mock.patch.object(frappe, "get_doc", side_effect=self._get_doc))
 		p(mock.patch.object(frappe, "db", mock.MagicMock()))
 		frappe.db.get_value.side_effect = fake_get_value
@@ -247,20 +230,6 @@ class Capture:
 			raise AssertionError(f"nothing POSTed to {endpoint}")
 		return sent[0]
 
-	def posted_raw_all(self, url_part):
-		"""JSON bodies passed to requests.post for URLs containing url_part."""
-		return [
-			kwargs["json"]
-			for args, kwargs in self.requests_post.call_args_list
-			if url_part in (args[0] if args else kwargs["url"])
-		]
-
-	def posted_raw(self, url_part):
-		"""First JSON body passed to requests.post for a URL containing url_part."""
-		sent = self.posted_raw_all(url_part)
-		if not sent:
-			raise AssertionError(f"nothing POSTed to a URL containing {url_part}")
-		return sent[0]
 
 	def set_values(self, doctype, name):
 		"""{field: value} written with frappe.db.set_value(doctype, name, ...)."""
@@ -285,13 +254,13 @@ def run_builder(builder, doc, settings=None):
 
 		doctype = "Sales Invoice" if builder in ("credit_memo", "amend_invoice") else "Purchase Invoice"
 		cap.docs[(doctype, doc.name)] = doc
-		fn, url_part = {
-			"credit_memo": (api.manual_create_credit_memo, "/creditmemo"),
-			"amend_invoice": (api.manual_amend_invoice, "/invoice?"),
-			"vendor_credit": (api.manual_create_vendor_credit, "/vendorcredit"),
-			"amend_bill": (api.manual_amend_bill, "/bill?"),
+		fn, endpoint = {
+			"credit_memo": (api.manual_create_credit_memo, "creditmemo"),
+			"amend_invoice": (api.manual_amend_invoice, "invoice"),
+			"vendor_credit": (api.manual_create_vendor_credit, "vendorcredit"),
+			"amend_bill": (api.manual_amend_bill, "bill"),
 		}[builder]
 		result = fn(doc.name)
 		if not result.get("success"):
 			raise AssertionError(f"{builder} failed: {result.get('error')}")
-		return cap.posted_raw(url_part)
+		return cap.posted(endpoint)
