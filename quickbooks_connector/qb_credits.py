@@ -72,12 +72,18 @@ def link_credit_notes(ctx, spec, record, credit_links):
 def already_applied(note_name, target):
 	"""Amount of the credit note already allocated to target, by any voucher
 	(Payment Ledger: vouchers that touch both the note and the target)."""
-	return abs(flt(frappe.db.sql("""
+	via_others = abs(flt(frappe.db.sql("""
 		select sum(t.amount) from `tabPayment Ledger Entry` t
 		where t.against_voucher_no = %(target)s and t.delinked = 0 and t.voucher_no != %(target)s
 			and t.voucher_no in (select n.voucher_no from `tabPayment Ledger Entry` n
 				where n.against_voucher_no = %(note)s and n.delinked = 0 and n.voucher_no != %(note)s)
 	""", {"target": target, "note": note_name})[0][0]))
+	# a return applied to its own original ("Update Outstanding for Self" unticked)
+	direct = abs(flt(frappe.db.sql("""
+		select sum(amount) from `tabPayment Ledger Entry`
+		where voucher_no = %(note)s and against_voucher_no = %(target)s and delinked = 0
+	""", {"target": target, "note": note_name})[0][0]))
+	return via_others + direct
 
 
 def _allocation_entry(spec, note_name, target, amount, record, key):
@@ -118,3 +124,70 @@ def _allocation_entry(spec, note_name, target, amount, record, key):
 	je.submit()
 	qb_entity_map.record("Journal Entry", je.name, ENTITY, {"Id": key}, "Pull", origin="QuickBooks")
 	return je
+
+
+# ------------------------------------------------------------- push
+
+
+PUSHED = {
+	# doctype: (original entity, credit entity, payment endpoint, party ref)
+	"Sales Invoice": ("Invoice", "CreditMemo", "payment", "CustomerRef"),
+	"Purchase Invoice": ("Bill", "VendorCredit", "billpayment", "VendorRef"),
+}
+
+
+def apply_pushed_credit(api, doc, credit_id):
+	"""A credit / debit note pushed from ERPNext that ERPNext applied to its
+	original ("Update Outstanding for Self" unticked): apply the QuickBooks
+	CreditMemo / VendorCredit to the same Invoice / Bill, through a $0
+	payment, the way QuickBooks' own "apply credit" does. Otherwise the
+	credit sits unapplied in QuickBooks while ERPNext shows it applied.
+	Returns the QuickBooks payment id, or None when there is nothing to do."""
+	from frappe.utils import cint
+
+	from quickbooks_connector.qb_constants import MINOR_VERSION
+
+	if not doc.get("is_return") or not doc.get("return_against") or cint(doc.get("update_outstanding_for_self")):
+		return None
+	original_entity, credit_entity, endpoint, party_ref = PUSHED[doc.doctype]
+	original_id = frappe.db.get_value(doc.doctype, doc.return_against, "quickbooks_id")
+	if not original_id:
+		return None
+	params = {"minorversion": MINOR_VERSION}
+	original = api.make_request(f"{original_entity.lower()}/{original_id}", params=params, missing_ok=True).get(original_entity)
+	credit = api.make_request(f"{credit_entity.lower()}/{credit_id}", params=params, missing_ok=True).get(credit_entity)
+	if not original or not credit:
+		return None
+	open_credit = flt(credit.get("RemainingCredit") if credit.get("RemainingCredit") is not None else credit.get("Balance"))
+	amount = min(open_credit, flt(original.get("Balance")))
+	if amount <= 0:
+		return None
+	payload = {
+		party_ref: original[party_ref],
+		"TotalAmt": 0,
+		"PrivateNote": f"ERPNext {doc.name} applied to {doc.return_against}",
+		"Line": [
+			{"Amount": amount, "LinkedTxn": [{"TxnId": str(original_id), "TxnType": original_entity}]},
+			{"Amount": amount, "LinkedTxn": [{"TxnId": str(credit_id), "TxnType": credit_entity}]},
+		],
+	}
+	if original.get("CurrencyRef"):
+		payload["CurrencyRef"] = original["CurrencyRef"]
+	if endpoint == "billpayment":
+		payload.update({"PayType": "Check", "CheckPayment": {"BankAccountRef": {"value": _bank_account_id(api)}}})
+	saved = api.make_request(endpoint, method="POST", data=payload, params=params)
+	payment = saved.get("Payment") or saved.get("BillPayment") or {}
+	doc.add_comment("Comment", _("Applied to {0} in QuickBooks too ({1} {2} → {3} {4}, {5}).").format(
+		doc.return_against, credit_entity, credit_id, original_entity, original_id, amount))
+	return payment.get("Id")
+
+
+def _bank_account_id(api):
+	"""A QuickBooks bank account for the $0 bill payment (no money moves)."""
+	from quickbooks_connector.qb_constants import MINOR_VERSION
+
+	rows = api.make_request("query", params={"query": "SELECT * FROM Account WHERE AccountType = 'Bank' MAXRESULTS 1",
+		"minorversion": MINOR_VERSION}).get("QueryResponse", {}).get("Account", [])
+	if not rows:
+		frappe.throw(_("QuickBooks has no bank account to apply the vendor credit with"))
+	return rows[0]["Id"]

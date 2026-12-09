@@ -775,6 +775,34 @@ class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
 		self.assertEqual(post.kwargs["data"], {"Id": "367", "SyncToken": "2", "sparse": True})
 		set_value.assert_called_once_with("Payment Entry", "PE-1", "quickbooks_payment_id", "")
 
+	def test_void_refused_falls_back_to_zero_without_error_popup(self):
+		# B7 in the demo practice: QuickBooks error 6000 on "void" for a payment entered in its own screen
+		from quickbooks_connector import qb_payment_hooks
+
+		client = mock.MagicMock()
+		posts = []
+
+		def request(endpoint, method="GET", data=None, params=None, **kw):
+			if method == "GET":
+				return {"Payment": {"SyncToken": "1"}}
+			posts.append((params or {}).get("operation"))
+			if (params or {}).get("operation") == "void":
+				frappe.msgprint("QuickBooks error 6000: You can't void this credit card amount")
+				raise frappe.ValidationError("QuickBooks error 6000")
+			return {"Payment": {"Id": "434", "TotalAmt": 0}}
+
+		client.make_request.side_effect = request
+		doc = frappe._dict(name="PE-67", quickbooks_payment_id="434", flags=frappe._dict())
+		frappe.local.message_log = []
+		with mock.patch.object(qb_payment_hooks, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
+			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=client), mock.patch.object(frappe.db, "set_value"):
+			qb_payment_hooks.on_payment_entry_cancel(doc)
+		self.assertEqual(posts, ["void", None])
+		shown = [str(m) for m in frappe.local.message_log]
+		self.assertFalse(any("6000" in m for m in shown), shown)
+		self.assertTrue(any("434" in m and "set to 0" in m for m in shown), shown)
+		frappe.local.message_log = []
+
 
 class TestOpenIssuesForFailedSyncs(unittest.TestCase):
 	def test_opens_once_per_failed_document(self):
@@ -866,3 +894,93 @@ class TestImportFixes(unittest.TestCase):
 			mock.patch.object(frappe.db, "exists", return_value=True):
 			with self.assertRaises(frappe.ValidationError):
 				qb_pull.allow_fractions("Pump")
+
+
+class TestPushedCreditApplied(unittest.TestCase):
+	"""A credit / debit note ERPNext applied to its original is applied in QuickBooks too."""
+
+	def _run(self, doc, original, credit):
+		from quickbooks_connector import qb_credits
+
+		api_ = mock.MagicMock()
+		posted = []
+
+		def request(endpoint, method="GET", data=None, params=None, **kw):
+			if method == "POST":
+				posted.append((endpoint, data))
+				return {"Payment": {"Id": "900"}} if endpoint == "payment" else {"BillPayment": {"Id": "901"}}
+			if endpoint.startswith(("invoice/", "bill/")):
+				return {endpoint.split("/")[0].title(): original}
+			if endpoint.startswith(("creditmemo/", "vendorcredit/")):
+				return {"CreditMemo" if endpoint.startswith("credit") else "VendorCredit": credit}
+			return {"QueryResponse": {"Account": [{"Id": "35"}]}}
+
+		api_.make_request.side_effect = request
+		with mock.patch.object(frappe.db, "get_value", return_value="417"):
+			result = qb_credits.apply_pushed_credit(api_, doc, "418")
+		return result, posted
+
+	def _doc(self, doctype="Sales Invoice", self_outstanding=0):
+		doc = frappe._dict(doctype=doctype, name="RET-1", is_return=1, return_against="INV-1",
+			update_outstanding_for_self=self_outstanding)
+		doc.add_comment = mock.MagicMock()
+		return doc
+
+	def test_credit_memo_applied_to_original_invoice(self):
+		result, posted = self._run(self._doc(), {"Balance": 100, "CustomerRef": {"value": "7"}}, {"RemainingCredit": 106})
+		self.assertEqual(result, "900")
+		endpoint, payload = posted[0]
+		self.assertEqual(endpoint, "payment")
+		self.assertEqual(payload["TotalAmt"], 0)
+		self.assertEqual([l["Amount"] for l in payload["Line"]], [100, 100])  # capped at the invoice balance
+		self.assertEqual([l["LinkedTxn"][0]["TxnType"] for l in payload["Line"]], ["Invoice", "CreditMemo"])
+
+	def test_vendor_credit_applied_to_original_bill(self):
+		result, posted = self._run(self._doc("Purchase Invoice"), {"Balance": 50, "VendorRef": {"value": "8"}}, {"Balance": 20})
+		endpoint, payload = posted[0]
+		self.assertEqual((endpoint, payload["PayType"], payload["CheckPayment"]["BankAccountRef"]["value"]), ("billpayment", "Check", "35"))
+		self.assertEqual([l["Amount"] for l in payload["Line"]], [20, 20])
+
+	def test_left_unapplied_when_erpnext_keeps_it_on_the_note(self):
+		result, posted = self._run(self._doc(self_outstanding=1), {"Balance": 100}, {"RemainingCredit": 100})
+		self.assertIsNone(result)
+		self.assertEqual(posted, [])
+
+
+class TestInactiveBlockedByBalance(unittest.TestCase):
+	def test_other_changes_saved_and_reason_returned(self):
+		from quickbooks_connector import qb_master_push
+
+		api_ = mock.MagicMock()
+		calls = []
+
+		def request(endpoint, method="GET", data=None, params=None, **kw):
+			calls.append(dict(data))
+			if data.get("Active") is False:
+				raise frappe.ValidationError("QuickBooks error 6220: Delete List Has Balance Error")
+			return {"Vendor": {"Id": "311", "Active": True}}
+
+		api_.make_request.side_effect = request
+		saved, reason = qb_master_push.post_master(api_, "Vendor", {"Id": "311", "DisplayName": "Greenleaf Ltd", "Active": False},
+			SimpleNamespace(name="Greenleaf"))
+		self.assertEqual([c["Active"] for c in calls], [False, True])
+		self.assertEqual(calls[1]["DisplayName"], "Greenleaf Ltd")
+		self.assertIn("open balance", reason)
+		self.assertIn("bills", reason)
+
+	def test_other_errors_still_raise(self):
+		from quickbooks_connector import qb_master_push
+
+		api_ = mock.MagicMock()
+		api_.make_request.side_effect = frappe.ValidationError("QuickBooks error 6240: Duplicate Name Exists Error")
+		with self.assertRaises(frappe.ValidationError):
+			qb_master_push.post_master(api_, "Vendor", {"Id": "311", "Active": False}, SimpleNamespace(name="X"))
+
+	def test_retry_repushes_a_master(self):
+		from quickbooks_connector import qb_issues, qb_master_push
+
+		doc = mock.MagicMock(doctype="Supplier", docstatus=0)
+		doc.get.side_effect = lambda k: "311" if k == "quickbooks_id" else None
+		with mock.patch.object(frappe, "get_doc", return_value=doc), mock.patch.object(qb_master_push, "repush") as repush:
+			qb_issues._retry_push(SimpleNamespace(reference_doctype="Supplier", reference_name="Greenleaf"))
+		repush.assert_called_once_with(doc)

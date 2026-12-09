@@ -37,12 +37,20 @@ def _void_in_quickbooks(doc):
     if sync_token is None:
         frappe.throw(f"No SyncToken for QuickBooks {entity} {qb_id}")
     body = {"Id": qb_id, "SyncToken": str(sync_token), "sparse": True}
+    how = "voided"
     try:
         api.make_request(endpoint, method="POST", data=body, params={"minorversion": MINOR_VERSION, "operation": "void"})
     except frappe.ValidationError:
         if entity != "Payment":
             raise
-        # void refused: zero the payment instead
+        # QuickBooks refuses "void" on some payments entered in its own screens
+        # (error 6000, "doesn't have an outstanding credit card amount"): zero
+        # the payment instead, which frees the invoice the same way. The
+        # refused first try is not an error for the user.
+        frappe.clear_messages()
         api.make_request(endpoint, method="POST", data={**body, "TotalAmt": 0, "Line": []},
             params={"minorversion": MINOR_VERSION})
+        how = "set to 0"
     frappe.db.set_value("Payment Entry", doc.name, field, "")
+    frappe.msgprint(frappe._("QuickBooks {0} {1} {2}.").format("payment" if entity == "Payment" else "bill payment", qb_id, how),
+        indicator="green", alert=True)

@@ -3600,12 +3600,26 @@ def manual_create_credit_memo(sales_invoice_name):
         frappe.db.set_value("Sales Invoice", sales_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
 
         message = f"Credit Memo created in QB. ID: {credit_memo_id}"
+        message += _apply_pushed_credit(api_obj, si, credit_memo_id)
         if tax_warning:
             message += f"<br><br>Warning: {tax_warning}"
         return {"success": True, "message": message}
 
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+def _apply_pushed_credit(api_obj, doc, credit_id):
+    """Apply the pushed credit to the original in QuickBooks when ERPNext
+    applied it there; a failure is reported, the credit itself is kept."""
+    from quickbooks_connector import qb_credits
+
+    try:
+        payment_id = qb_credits.apply_pushed_credit(api_obj, doc, credit_id)
+    except Exception as e:
+        frappe.log_error("QuickBooks credit apply failed", f"{doc.name}: {e}")
+        return f"<br><br>Warning: could not apply it to {doc.return_against} in QuickBooks: {e}"
+    return f"; applied to {doc.return_against} in QuickBooks" if payment_id else ""
 
 
 @frappe.whitelist()
@@ -3671,7 +3685,8 @@ def manual_create_vendor_credit(purchase_invoice_name):
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error", "")
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_last_sync", frappe.utils.now_datetime())
 
-        return {"success": True, "message": f"Vendor Credit created. ID: {vendor_credit_id}", "id": vendor_credit_id}
+        message = f"Vendor Credit created. ID: {vendor_credit_id}" + _apply_pushed_credit(QuickBooksAPI(), pi, vendor_credit_id)
+        return {"success": True, "message": message, "id": vendor_credit_id}
 
     except Exception as e:
         return {"success": False, "error": str(e)}
