@@ -984,3 +984,9 @@ class TestInactiveBlockedByBalance(unittest.TestCase):
 		with mock.patch.object(frappe, "get_doc", return_value=doc), mock.patch.object(qb_master_push, "repush") as repush:
 			qb_issues._retry_push(SimpleNamespace(reference_doctype="Supplier", reference_name="Greenleaf"))
 		repush.assert_called_once_with(doc)
+
+
+def tearDownModule():
+	from quickbooks_connector.tests.utils import reset_controllers
+
+	reset_controllers()

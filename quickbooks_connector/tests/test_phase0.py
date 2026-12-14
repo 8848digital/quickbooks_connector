@@ -629,3 +629,9 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 		doc.quickbooks_id = "999"  # e.g. set on purpose by a pull
 		clear_quickbooks_fields_on_amend(doc)
 		self.assertEqual(doc.quickbooks_id, "999")
+
+
+def tearDownModule():
+	from quickbooks_connector.tests.utils import reset_controllers
+
+	reset_controllers()

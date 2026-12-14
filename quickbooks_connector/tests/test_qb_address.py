@@ -203,3 +203,9 @@ class TestInboundCustomerSync(unittest.TestCase):
 		):
 			qb_customer_hooks.on_customer_update(doc)
 		push.assert_called_once_with(doc, "14")
+
+
+def tearDownModule():
+	from quickbooks_connector.tests.utils import reset_controllers
+
+	reset_controllers()

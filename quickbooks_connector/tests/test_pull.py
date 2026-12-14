@@ -335,3 +335,9 @@ class TestApiReliability(unittest.TestCase):
 		frappe.db.delete("Quickbooks Sync Log", {"action": "Pull test details"})
 		frappe.db.commit()
 		self.assertIn('"qb_id": "249"', stored)
+
+
+def tearDownModule():
+	from quickbooks_connector.tests.utils import reset_controllers
+
+	reset_controllers()
