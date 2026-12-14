@@ -901,10 +901,15 @@ class TestImportFixes(unittest.TestCase):
 		values = {("Item", "Design", "stock_uom"): "Nos", ("UOM", "Nos", "must_be_whole_number"): 1}
 		with mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, n, f: values[(dt, n, f)]), \
 			mock.patch.object(frappe.db, "exists", side_effect=lambda dt, f=None: dt == "UOM"), \
+			mock.patch.object(frappe, "get_all", return_value=["PRICE-1"]) as get_all, \
+			mock.patch.object(frappe.db, "set_value") as set_value, \
 			mock.patch.object(frappe, "get_doc", return_value=item):
 			qb_pull.allow_fractions("Design")
 		self.assertEqual(item.stock_uom, qb_pull.FRACTION_UOM)
 		self.assertEqual(item.uoms[0].uom, qb_pull.FRACTION_UOM)
+		# its Item Prices move to the new unit first (ERPNext refuses otherwise)
+		self.assertEqual(get_all.call_args.kwargs["filters"], {"item_code": "Design", "uom": "Nos"})
+		set_value.assert_called_once_with("Item Price", "PRICE-1", "uom", qb_pull.FRACTION_UOM)
 		item.save.assert_called_once()
 
 	def test_fractional_quantity_on_stock_item_with_transactions_stops(self):

@@ -988,6 +988,11 @@ def allow_fractions(item_code):
 		uom = frappe.get_doc({"doctype": "UOM", "uom_name": FRACTION_UOM, "must_be_whole_number": 0})
 		uom.flags.ignore_permissions = True
 		uom.insert()
+	# ERPNext rebuilds the unit table when the stock unit changes and refuses
+	# to drop a unit an Item Price uses: move the item's prices to the new
+	# unit first (1:1, so the price itself is unchanged)
+	for price in frappe.get_all("Item Price", filters={"item_code": item_code, "uom": stock_uom}, pluck="name"):
+		frappe.db.set_value("Item Price", price, "uom", FRACTION_UOM)
 	item = frappe.get_doc("Item", item_code)
 	for row in item.get("uoms") or []:
 		if row.uom == stock_uom:
