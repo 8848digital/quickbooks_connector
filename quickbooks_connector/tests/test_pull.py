@@ -82,6 +82,30 @@ class TestHelpers(unittest.TestCase):
 		self.assertEqual(log.call_args.kwargs["status"], "Failed")
 
 
+class TestReusedNumber(unittest.TestCase):
+	"""A QuickBooks document whose DocNumber is an ERPNext document's name:
+	skipped as our own, unless that ERPNext document is clearly another one."""
+
+	def check(self, erp_qbo_id, erp_party_qbo_id, record):
+		spec = qb_pull.SPECS["Invoice"]
+		values = frappe._dict(quickbooks_id=erp_qbo_id, customer="Kookies")
+		with mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, name, fields, as_dict=False:
+				values if dt == "Sales Invoice" else erp_party_qbo_id):
+			return qb_pull.number_reused(spec, "ACC-SINV-2026-00019", record)
+
+	def test_other_record_and_other_party_is_imported(self):
+		self.assertTrue(self.check("60", "7", {"Id": "178", "CustomerRef": {"value": "120"}}))
+
+	def test_own_push_without_link_yet_is_skipped(self):
+		self.assertFalse(self.check(None, "7", {"Id": "178", "CustomerRef": {"value": "7"}}))
+
+	def test_same_party_is_skipped(self):
+		self.assertFalse(self.check("60", "7", {"Id": "178", "CustomerRef": {"value": "7"}}))
+
+	def test_same_record_is_skipped(self):
+		self.assertFalse(self.check("178", "7", {"Id": "178", "CustomerRef": {"value": "120"}}))
+
+
 class TestScheduledPull(unittest.TestCase):
 	def _run(self, enabled, invoice_error=None):
 		settings = SimpleNamespace(is_connected=1, get=lambda k: enabled if k == "enable_auto_pull" else None)
