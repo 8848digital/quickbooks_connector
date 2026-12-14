@@ -613,13 +613,13 @@ class TestCreditLinks(unittest.TestCase):
 
 	applied = {}
 
-	def _run(self, note, applied=None):
+	def _run(self, note, applied=None, invoices=None, outstanding=None):
 		from quickbooks_connector import qb_credits, qb_payments
 
 		self.applied = applied or {}
 
-		invoices = {"145": "SINV-6", "34": "SINV-28"}
-		outstanding = {"SINV-6": 108.25, "SINV-28": 375.0}
+		invoices = invoices or {"145": "SINV-6", "34": "SINV-28"}
+		outstanding = outstanding or {"SINV-6": 108.25, "SINV-28": 375.0}
 
 		def get_value(doctype, filters, fields=None, **kw):
 			if isinstance(filters, dict) and filters.get("is_return") == 0:
@@ -643,6 +643,18 @@ class TestCreditLinks(unittest.TestCase):
 		allocations, ctx = self._run(note)
 		self.assertEqual(allocations, [("SINV-11", "SINV-6", 108.25), ("SINV-11", "SINV-28", 216.5)])
 		ctx.partial.assert_not_called()
+
+	def test_each_invoice_gets_at_most_what_quickbooks_applied_to_it(self):
+		note = frappe._dict(name="SINV-11", outstanding_amount=-324.75, return_against="SINV-10")
+		allocations, _ctx = self._run(note, outstanding={"SINV-6": 500.0, "SINV-28": 375.0})
+		self.assertEqual(allocations, [("SINV-11", "SINV-6", 108.25), ("SINV-11", "SINV-28", 216.5)])
+
+	def test_applied_invoice_missing_in_erpnext_fails_instead_of_misallocating(self):
+		# live: Invoice 145 not in ERPNext put the whole 324.75 on SINV-28
+		note = frappe._dict(name="SINV-11", outstanding_amount=-324.75, return_against="SINV-10")
+		with self.assertRaises(frappe.ValidationError) as cm:
+			self._run(note, invoices={"34": "SINV-28"})
+		self.assertIn("Invoice 145 applied by Payment 164 is not in ERPNext", str(cm.exception))
 
 	def test_credit_already_applied_to_the_same_invoices_is_left_alone(self):
 		# QBI-00495: applied by hand earlier (Credit Note entry), same invoices as QuickBooks
