@@ -564,7 +564,9 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 		"Purchase Invoice": {"quickbooks_id": "180", "quickbooks_entity": "Bill", "quickbooks_sync_token": "2", "quickbooks_doc_number": "PINV-1",
 			"quickbooks_sync_status": "Deleted", "quickbooks_sync_error": "x", "quickbooks_last_sync": "2026-12-01 10:00:00"},
 		"Payment Entry": {"quickbooks_payment_id": "150", "quickbooks_bill_payment_id": "152",
-			"quickbooks_sync_status": "Synced", "quickbooks_sync_timestamp": "2026-12-01 10:00:00"},
+			"quickbooks_sync_status": "Synced", "quickbooks_sync_timestamp": "2026-12-01 10:00:00",
+			"quickbooks_section": None, "quickbooks_entity": "Payment", "quickbooks_journal_id": "151",
+			"quickbooks_doc_number": "PAY-1", "quickbooks_sync_token": "4", "quickbooks_sync_error": "x"},
 	}
 
 	def _synced(self, doctype):

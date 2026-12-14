@@ -23,6 +23,7 @@ ENTITY_DOCTYPE = {
 	"VendorCredit": "Purchase Invoice",
 	"Payment": "Payment Entry",
 	"BillPayment": "Payment Entry",
+	"JournalEntry": "Journal Entry",
 }
 
 
@@ -40,19 +41,48 @@ def get(entity, qbo_id, realm=None):
 	return frappe.get_doc(DOCTYPE, name) if name else None
 
 
-def for_document(doctype, name):
-	return frappe.db.get_value(DOCTYPE, {"reference_doctype": doctype, "reference_name": name},
-		["name", "qbo_entity", "qbo_id", "sync_token", "status"], as_dict=True)
+def for_document(doctype, name, role="Main"):
+	"""The document's own QuickBooks record (role Main), or the record the
+	connector made for it in another role."""
+	filters = {"reference_doctype": doctype, "reference_name": name}
+	if role == "Main":
+		filters["link_role"] = ["in", ["Main", "", None]]
+	elif role:
+		filters["link_role"] = role
+	return frappe.db.get_value(DOCTYPE, filters,
+		["name", "qbo_entity", "qbo_id", "sync_token", "status", "origin", "link_role", "last_direction"], as_dict=True,
+		order_by="modified desc")
 
 
-def record(doctype, name, entity, qbo, direction, origin=None, status="Linked", realm=None):
+def rows_for_document(doctype, name, status="Linked"):
+	"""Every QuickBooks record linked to the document (all roles)."""
+	filters = {"reference_doctype": doctype, "reference_name": name}
+	if status:
+		filters["status"] = status
+	return frappe.get_all(DOCTYPE, filters=filters,
+		fields=["name", "qbo_entity", "qbo_id", "sync_token", "status", "origin", "link_role", "last_direction"],
+		order_by="creation asc")
+
+
+def is_own_push(entity, record, realm=None):
+	"""True when the QuickBooks record is exactly what we last wrote to it
+	(same SyncToken, last written by a push): the pull must skip it."""
+	token = record.get("SyncToken") if isinstance(record, dict) else None
+	if token is None:
+		return False
+	row = frappe.db.get_value(DOCTYPE, {"realm_id": realm if realm is not None else realm_id(),
+		"qbo_entity": entity, "qbo_id": str(record.get("Id"))}, ["sync_token", "last_direction"], as_dict=True)
+	return bool(row and row.last_direction == "Push" and str(row.sync_token) == str(token))
+
+
+def record(doctype, name, entity, qbo, direction, origin=None, status="Linked", realm=None, role=None):
 	"""Create or update the row for a QuickBooks record.
 
 	qbo is the QuickBooks object (dict with Id, SyncToken, DocNumber,
 	MetaData) or just its id. Never raises: the map must not break a sync.
 	"""
 	try:
-		_record(doctype, name, entity, qbo, direction, origin, status, realm)
+		_record(doctype, name, entity, qbo, direction, origin, status, realm, role)
 	except Exception as e:
 		try:
 			frappe.log_error("QuickBooks Entity Map", f"{doctype} {name} / {entity} {qbo if not isinstance(qbo, dict) else qbo.get('Id')}: {e}")
@@ -60,7 +90,7 @@ def record(doctype, name, entity, qbo, direction, origin=None, status="Linked", 
 			pass
 
 
-def _record(doctype, name, entity, qbo, direction, origin, status, realm):
+def _record(doctype, name, entity, qbo, direction, origin, status, realm, role=None):
 	data = qbo if isinstance(qbo, dict) else {"Id": qbo}
 	qbo_id = str(data.get("Id") or "")
 	if not qbo_id or not name:
@@ -73,6 +103,8 @@ def _record(doctype, name, entity, qbo, direction, origin, status, realm):
 		"last_synced_at": now_datetime(),
 		"status": status,
 	}
+	if role:
+		values["link_role"] = role
 	if data.get("SyncToken") is not None:
 		values["sync_token"] = str(data["SyncToken"])
 	if data.get("DocNumber"):

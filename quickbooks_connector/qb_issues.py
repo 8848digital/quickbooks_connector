@@ -222,6 +222,13 @@ def track_push(doctype, entity_of=None):
 def _push_failed(doctype, name, message, operation):
 	if not name:
 		return
+	if doctype == "Payment Entry":
+		values = frappe.db.get_value(doctype, name, ["quickbooks_entity", "quickbooks_payment_id",
+			"quickbooks_bill_payment_id", "quickbooks_journal_id"], as_dict=True) or {}
+		record_failure("Push", message, entity=values.get("quickbooks_entity"), qbo_id=values.get("quickbooks_payment_id")
+			or values.get("quickbooks_bill_payment_id") or values.get("quickbooks_journal_id"), reference_doctype=doctype,
+			reference_name=name, operation=operation, details={"error": message, "traceback": frappe.get_traceback()})
+		return
 	try:
 		values = frappe.db.get_value(doctype, name, ["is_return", "quickbooks_id", "quickbooks_entity"], as_dict=True) or {}
 		if not isinstance(values, dict):
@@ -343,6 +350,14 @@ def _retry_push(issue):
 		frappe.throw(_("The issue has no ERPNext document to push"))
 	doc = frappe.get_doc(issue.reference_doctype, issue.reference_name)
 	doctype = doc.doctype
+	if doctype == "Payment Entry":
+		from quickbooks_connector import qb_payment_push
+
+		if doc.docstatus == 2:
+			qb_payment_push.remove_from_quickbooks(doc)
+		else:
+			qb_payment_push.push(doc.name)
+		return
 	if doctype in ("Supplier", "Item", "Customer") and doc.get("quickbooks_id"):
 		from quickbooks_connector import qb_master_push
 
@@ -393,7 +408,7 @@ def quickbooks_url(name):
 	issue = frappe.get_doc(DOCTYPE, name)
 	base = "https://app.sandbox.qbo.intuit.com/app" if get_settings().environment == "Sandbox" else "https://app.qbo.intuit.com/app"
 	pages = {"Invoice": "invoice?txnId=", "CreditMemo": "creditmemo?txnId=", "Bill": "bill?txnId=",
-		"VendorCredit": "vendorcredit?txnId=", "Payment": "recvpayment?txnId=", "BillPayment": "billpayment?txnId=",
+		"VendorCredit": "vendorcredit?txnId=", "Payment": "recvpayment?txnId=", "BillPayment": "billpayment?txnId=", "JournalEntry": "journal?txnId=",
 		"Customer": "customerdetail?nameId=", "Vendor": "vendordetail?nameId="}
 	page = pages.get(issue.qbo_entity)
 	return f"{base}/{page}{issue.qbo_id}" if page and issue.qbo_id else f"{base}/homepage"

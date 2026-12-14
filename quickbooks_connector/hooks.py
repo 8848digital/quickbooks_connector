@@ -30,12 +30,14 @@ app_include_icons = ["quickbooks_connector/icons/quickbooks.svg"]
 doctype_js = {
     "Quickbooks Setting": "public/js/quickbooks_setting.js",
     "Sales Invoice": "public/js/sales_invoice.js",
-    "Purchase Invoice": "public/js/purchase_invoice.js"
+    "Purchase Invoice": "public/js/purchase_invoice.js",
+    "Payment Entry": "public/js/payment_entry.js"
 }
 
 doctype_list_js = {
     "Sales Invoice": "public/js/sales_invoice_list.js",
-    "Purchase Invoice": "public/js/purchase_invoice_list.js"
+    "Purchase Invoice": "public/js/purchase_invoice_list.js",
+    "Payment Entry": "public/js/payment_entry_list.js"
 }
 
 # Document Events
@@ -52,6 +54,8 @@ doc_events = {
     },
     "Payment Entry": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
+        "on_submit": "quickbooks_connector.qb_payment_hooks.on_payment_entry_submit",
+        "on_update_after_submit": "quickbooks_connector.qb_payment_hooks.on_payment_entry_update_after_submit",
         "on_cancel": "quickbooks_connector.qb_payment_hooks.on_payment_entry_cancel"
     },
     "Journal Entry": {
