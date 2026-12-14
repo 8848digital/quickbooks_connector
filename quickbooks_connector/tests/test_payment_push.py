@@ -164,6 +164,7 @@ class TestReceive(Base):
 		self.assertIn({"Amount": 5, "LinkedTxn": [{"TxnId": "901", "TxnType": "JournalEntry"}]}, payment["Line"])
 		self.assertEqual(payment["TotalAmt"], 95)
 		self.record.assert_any_call("Payment Entry", pe.name, "JournalEntry", mock.ANY, "Push", origin="ERPNext", role="Deduction")
+		self.assertEqual((pe.quickbooks_journal_id, pe.quickbooks_payment_id), ("901", "902"))
 
 	def test_failed_payment_removes_its_deduction_journal(self):
 		pe = make_pe(references=[ref("Sales Invoice", "SINV-1", 100)], paid_amount=95, total_allocated_amount=100,
@@ -263,12 +264,22 @@ class TestUpdateAllocations(Base):
 	def test_rewrites_lines_with_sparse_update(self):
 		pe = make_pe(references=[ref("Sales Invoice", "SINV-1", 100), ref("Sales Invoice", "SINV-2", 20)])
 		row = frappe._dict(qbo_entity="Payment", qbo_id="460", status="Linked", origin="ERPNext")
-		api = FakeAPI(gets={("payment", "460"): {"Id": "460", "SyncToken": "1", "Line": []}})
+		api = FakeAPI(gets={("payment", "460"): {"Id": "460", "SyncToken": "1", "Line": [], "CustomerRef": {"value": "58"}}})
 		with mock.patch(f"{M}._linked_main", return_value=row), mock.patch(f"{M}.qb_entity_map.for_document", return_value=None):
 			pp.update_allocations(pe, api, self.settings)
 		payload = api.posts("payment")[0][2]
 		self.assertEqual((payload["Id"], payload["SyncToken"], payload["sparse"]), ("460", "1", True))
+		# QuickBooks rejects a sparse Payment update without CustomerRef (error 2020)
+		self.assertEqual(payload["CustomerRef"], {"value": "58"})
 		self.assertEqual(len(payload["Line"]), 2)
+
+	def test_background_failure_keeps_error_status(self):
+		with mock.patch(f"{M}.push", side_effect=frappe.ValidationError("QuickBooks error 2020")), \
+			mock.patch.object(frappe.db, "rollback") as rollback, mock.patch.object(frappe.db, "commit"):
+			pp.push_in_background("ACC-PAY-2026-00101")
+		rollback.assert_called_once()
+		frappe.db.set_value.assert_called_once_with("Payment Entry", "ACC-PAY-2026-00101",
+			{"quickbooks_sync_status": "Error", "quickbooks_sync_error": "QuickBooks error 2020"}, update_modified=False)
 
 	def test_same_lines_send_nothing(self):
 		pe = make_pe(references=[ref("Sales Invoice", "SINV-1", 100)])

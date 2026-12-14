@@ -75,9 +75,12 @@ def push_in_background(payment_entry):
 	"""Job queued after commit by the submit / update hooks."""
 	try:
 		push(payment_entry)
-	except Exception:
+	except Exception as e:
+		# the rollback also drops the Error status written by push(); the
+		# Sync Issue survives on its own, the status is written again here
 		frappe.db.rollback()
 		frappe.clear_messages()
+		_mark(frappe._dict(name=payment_entry), "Error", str(e)[:1000])
 	frappe.db.commit()
 
 
@@ -263,6 +266,9 @@ def create(pe, api, settings):
 
 	if deduction:
 		qb_entity_map.record(DOCTYPE, pe.name, "JournalEntry", deduction["record"], "Push", origin="ERPNext", role="Deduction")
+		# shown on the form; its Entity Map row (role Deduction) drives cancel
+		frappe.db.set_value(DOCTYPE, pe.name, "quickbooks_journal_id", str(deduction["Id"]), update_modified=False)
+		pe.set("quickbooks_journal_id", str(deduction["Id"]))
 	_saved(pe, entity, saved, role)
 	what = _("updated (amendment)") if reused else _("created")
 	message = _("QuickBooks {0} {1} {2}").format(entity, saved["Id"], what)
@@ -455,7 +461,8 @@ def update_allocations(pe, api, settings):
 	if row.qbo_entity == "BillPayment" and not lines:
 		not_supported(_("removing every allocation from QuickBooks BillPayment {0}").format(row.qbo_id))
 	saved = _post(api, row.qbo_entity, {"Id": row.qbo_id, "SyncToken": current["SyncToken"], "sparse": True, "Line": lines,
-		**({"VendorRef": current["VendorRef"], "PayType": current["PayType"]} if row.qbo_entity == "BillPayment" else {})})
+		**({"VendorRef": current["VendorRef"], "PayType": current["PayType"]} if row.qbo_entity == "BillPayment"
+			else {"CustomerRef": current["CustomerRef"]})})
 	_saved(pe, row.qbo_entity, saved, "Main")
 	message = _("QuickBooks {0} {1}: allocations updated").format(row.qbo_entity, row.qbo_id)
 	pe.add_comment("Comment", message)
