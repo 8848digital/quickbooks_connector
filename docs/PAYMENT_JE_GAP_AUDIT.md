@@ -1,6 +1,6 @@
 # Payment and Journal Entry integration: gap audit (15 Dec 2026)
 
-Scope: Payment Entry, advances, reconciliation and Journal Entry, in both directions. This audit does not change code. Decisions are at the end (§6).
+Scope: Payment Entry, advances, reconciliation and Journal Entry, in both directions. The audit itself did not change code. Decisions are in §6. §7 lists the fixes built after the decisions, with the live results.
 
 Sources: the code on `feature/day2-reconcile-journal` (f3b5f13), the unit tests, [FULL_TWO_WAY_PLAN.md](FULL_TWO_WAY_PLAN.md), [SPRINT_RESULTS.md](SPRINT_RESULTS.md), and new sandbox checks run today (§2).
 
@@ -19,8 +19,8 @@ E→Q = ERPNext to QuickBooks (push). Q→E = QuickBooks to ERPNext (pull). "–
 
 | Case | E→Q | Q→E | Create | Edit | Cancel / void / delete | Multi-currency | Status | Code | Test |
 |---|---|---|---|---|---|---|---|---|---|
-| Receive, customer, against invoices (full, partial, several) | Payment | PE | ✅ both | E→Q: allocation change rewrites lines ✅ · Q→E: amount → amend ✅, link → re-link, no amend ✅ | E→Q: cancel → Payment set to $0 ✅ · Q→E: delete → PE cancelled ✅ · Q→E void: code only | E→Q ✅ (L7) · Q→E ✅ (X3) | **Done+tested**. Exception: the bank account on Q→E is **Broken** (§3, G1) | `qb_payment_push.create`, `update_allocations`, `remove_from_quickbooks` · `qb_payments.apply_payment`, `cancel_payment` · `qb_payment_relink.relink` | L1, L8, L11, P1, A1–A3, X3 · `test_payment_push.TestReceive`, `test_payment_relink` |
-| Pay, supplier, against bills (Check / credit card) | BillPayment | PE | ✅ both | E→Q ✅ · Q→E: amount → amend ✅ (X4), link → re-link ✅ (A2) | E→Q: delete ✅ (L9) · Q→E: delete → cancel ✅ (A3) | E→Q ✅ (unit) · Q→E via the same code as Receive | **Done+tested**. Bank / card account on Q→E: **Broken** (G1) | as above, spec `BillPayment` | L5, L9, A1–A3, X4 · `TestPay`, `test_pulled_bill_payment_is_deleted_not_voided` |
+| Receive, customer, against invoices (full, partial, several) | Payment | PE | ✅ both | E→Q: allocation change rewrites lines ✅ · Q→E: amount → amend ✅, link → re-link, no amend ✅ | E→Q: cancel → Payment set to $0 ✅ · Q→E: delete → PE cancelled ✅ · Q→E void: code only | E→Q ✅ (L7) · Q→E ✅ (X3) | **Done+tested**. The bank account on Q→E was **Broken** (G1): **fixed** in b5c60c3 (§7) | `qb_payment_push.create`, `update_allocations`, `remove_from_quickbooks` · `qb_payments.apply_payment`, `cancel_payment` · `qb_payment_relink.relink` | L1, L8, L11, P1, A1–A3, X3 · `test_payment_push.TestReceive`, `test_payment_relink` |
+| Pay, supplier, against bills (Check / credit card) | BillPayment | PE | ✅ both | E→Q ✅ · Q→E: amount → amend ✅ (X4), link → re-link ✅ (A2) | E→Q: delete ✅ (L9) · Q→E: delete → cancel ✅ (A3) | E→Q ✅ (unit) · Q→E via the same code as Receive | **Done+tested**. Bank / card account on Q→E: **fixed** in b5c60c3 (G1, §7) | as above, spec `BillPayment` | L5, L9, A1–A3, X4 · `TestPay`, `test_pulled_bill_payment_is_deleted_not_voided` |
 | Internal Transfer | Not sent | QBO Transfer not pulled | – | – | – | – | **Not supported (Sync Issue)** E→Q · **Missing** Q→E | `qb_payment_push.kind_of` | `test_unsupported_kinds_raise_clear_reason` |
 | Refund paid to a customer (Pay → Customer) | Not sent | QBO RefundReceipt not pulled | – | – | – | – | **Not supported (Sync Issue)** E→Q · **Missing** Q→E | `kind_of` | same |
 | Refund received from a supplier (Receive ← Supplier) | Not sent | Card refund (Purchase credit) ✅ · cheque / deposit refund not pulled | – | – | – | – | **Not supported (Sync Issue)** E→Q · card refund **Done+tested** (Day 1 sprint), other refunds **Missing** | `kind_of`, `qb_expenses` | `test_card_refund_*` |
@@ -32,7 +32,7 @@ E→Q = ERPNext to QuickBooks (push). Q→E = QuickBooks to ERPNext (pull). "–
 | Advance booked in a separate party account | Not sent | – | – | – | – | – | **Not supported (Sync Issue)** | `kind_of` | none |
 | Multi-currency (EUR party, USD bank) | CurrencyRef + ExchangeRate | PE in the party currency at the QBO rate | ✅ | E→Q ✅ · Q→E: a link change in foreign currency amends (no re-link) | ✅ | – | **Done+tested** | `party_currency_and_rate`, `build_payment_entry`, `qb_payment_relink.__link_only` | L7, X3 · `test_eur_payment_carries_currency_and_rate` |
 | Posting date in a closed period | QBO error → Sync Issue "Closed Period" (by message) | ERPNext error → Sync Issue | – | – | – | – | **Done not tested live**. The sandbox closing date can only be set in the QBO UI | `qb_issues.classify` | `test_sync_issues` (classify) |
-| Auto push and the "Push" button at the same time | – | – | **Broken**: two QBO records (G2) | **Broken**: an update queued while the push job runs is dropped (G3) | – | – | **Broken** | `qb_payment_hooks._queue` (`deduplicate=True`), `qb_payment_push.push` (no lock) | A1, C2, C5 (found today) |
+| Auto push and the "Push" button at the same time | – | – | **Fixed** (1ee875a): one QBO record (G2) | **Fixed** (1ee875a): the update is queued again, not dropped (G3) | – | – | **Done+tested** (§7) | `qb_payment_hooks._queue` (`deduplicate=True`), `qb_payment_push.push` (no lock) | A1, C2, C5 (found today) |
 
 ### 1.2 Advances
 
@@ -57,10 +57,10 @@ E→Q = ERPNext to QuickBooks (push). Q→E = QuickBooks to ERPNext (pull). "–
 | Debit note (supplier), ticked, then Payment Reconciliation | $0 BillPayment (Credit Link) | – | **Done+tested** | same | C1 |
 | "Update Outstanding for Self" unticked | CreditMemo / VendorCredit applied to the original | – | **Done+tested** (customer R2, supplier X1) | `qb_credits.apply_pushed_credit` | R2, X1 · `test_credit_memo_applied_to_original_invoice`, `test_vendor_credit_applied_to_original_bill` |
 | QBO payment applies a CreditMemo / VendorCredit | – | Credit Note JE allocates the note (one per payment + credit) | **Done+tested** | `qb_credits.link_credit_notes` | Day 1 bug 5, A1 (P9) |
-| That QBO payment deleted or voided | – | PE cancelled, **credit JE stays**: the invoice and the note differ | **Broken** (G5) | `qb_payments.cancel_payment` | A3 (invoice 80 in ERPNext, 100 in QBO) |
+| That QBO payment deleted or voided | – | PE and credit JE cancelled, also for a $0 credit-only payment | **Done+tested** (G5 fixed in 6590f12, §7) | `qb_payments.cancel_payment` | A3 (invoice 80 in ERPNext, 100 in QBO) |
 | Unreconcile Payment on a Payment Entry | lines rewritten | – | **Done+tested** | `qb_journal_hooks.on_unreconcile_submit` | R3, C2 |
 | Unreconcile Payment on a credit / debit note allocation | link deleted | – | **Done+tested** | same | C1 · `test_unreconciled_credit_note_removes_its_link` |
-| Cancel a pulled credit allocation JE (CreditApplication) | Tries to delete "CreditApplication" in QBO: error 500, Sync Issue | – | **Broken** (G7, minor) | `qb_journal_push.remove_from_quickbooks` | found in cleanup (QBI-00689) |
+| Cancel a pulled credit allocation JE (CreditApplication) | Cancelled in ERPNext only, with a comment; nothing sent to QBO | – | **Done+tested** (G7 fixed in f1d36e6, §7) | `qb_journal_push.remove_from_quickbooks` | found in cleanup (QBI-00689) |
 
 ### 1.4 The two Day 1 "Not supported yet" cases
 
@@ -79,7 +79,7 @@ E→Q = ERPNext to QuickBooks (push). Q→E = QuickBooks to ERPNext (pull). "–
 | Payment pushed from ERPNext, then link changed in QBO | **Done+tested**: same PE re-linked, nothing pushed back | `relink` | A2 (PE 00085) |
 | Payment pushed from ERPNext, then amount changed in QBO | **Done+tested** (amend, nothing pushed back) | `amend_payment` | X5 |
 | Payment pushed from ERPNext, then deleted in QBO | **Done+tested** (PE cancelled). With a deduction: **Broken** (G6) | `cancel_payment` | A3 |
-| Bank account of a pulled Payment / BillPayment | **Broken** (G1). Always the "Default Account" setting | `build_payment_entry` | A1 |
+| Bank account of a pulled Payment / BillPayment | **Done+tested** (G1 fixed in b5c60c3): the QBO deposit / bank / card account through the account links, fallback "Default Account" | `qb_payment_accounts.payment_account` | §7 · `test_payment_accounts` |
 | RefundReceipt | **Missing** | – | – |
 | Deposit (Undeposited Funds → bank) | **Missing** | – | §3 |
 | Transfer | **Missing** | – | – |
@@ -180,25 +180,25 @@ Every difference has a cause. Only causes G1 (bank account on pull) and the miss
 
 | Item | Status |
 |---|---|
-| Lakeside Gardens P1: duplicate PE 00048 (QBO Payment 428) | **Not cleaned.** PE 00047 and 00048 are both submitted. The Entity Map links only 00047. Cancelling 00048 with the pull flag (ERPNext only) fixes −100 on A/R and +100 on Cash. Waits for your decision |
-| Lakeside: duplicate PINV 00109 of PINV 00097 (QBO Purchase 136) | **Not cleaned.** Both submitted, both paid (19.99 from Checking). The Entity Map links only 00097. Same fix |
-| Duplicate guard | **Not in place.** Both pairs were made 0.3 s and 4 s apart on 9 Dec by the code of that time (ERPNext default remarks). The pull lock already existed then. No unique index on `quickbooks_payment_id`, `quickbooks_id` or the Entity Map (entity, id). The race in G2 is the same kind of fault on the push side |
-| QBI-00030 (invoice 42) | **Ignored.** But each pull opens a **new** issue for the same record (QBI-00683 today), and the failed record holds "Last Pull At" at 31 Oct 2026. Each pull reads about 490 records and takes about 3 minutes (G8) |
+| Lakeside Gardens P1: duplicate PE 00048 (QBO Payment 428) | **Cleaned** (§7): PE 00048 cancelled in ERPNext only, zero QBO calls. PE 00047 stays linked |
+| Lakeside: duplicate PINV 00109 of PINV 00097 (QBO Purchase 136) | **Cleaned** (§7): PINV 00109 cancelled in ERPNext only, zero QBO calls. PINV 00097 stays linked |
+| Duplicate guard | **In place since bcba953** (§7). Before that: **not in place.** Both pairs were made 0.3 s and 4 s apart on 9 Dec by the code of that time (ERPNext default remarks). The pull lock already existed then. No unique index on `quickbooks_payment_id`, `quickbooks_id` or the Entity Map (entity, id). The race in G2 is the same kind of fault on the push side |
+| QBI-00030 (invoice 42) | **Ignored.** Since 4875ffc an Ignored record is skipped: no new issue, the cursor moves (§7). Before that, each pull opened a **new** issue for the same record (QBI-00683 today), and the failed record holds "Last Pull At" at 31 Oct 2026. Each pull reads about 490 records and takes about 3 minutes (G8) |
 
 ## 5. Gaps found (G)
 
-| # | Gap | Effect |
-|---|---|---|
-| G1 | A pulled Payment / BillPayment always uses the "Default Account" setting, not the QBO deposit / bank / card account | Checking, Cash and Mastercard balances differ (§3) |
-| G2 | Auto push job and a direct push (button, bulk, script) can run together. No lock per document | Two QBO payments or journals for one PE. A BillPayment fails with error 6140 |
-| G3 | The push job uses `job_id` + `deduplicate=True`. An update queued while the first job still runs is dropped | The advance link (or a new allocation) never reaches QBO. Silent |
-| G4 | A QBO payment line on a JournalEntry that is not a PE's own journal is ignored | A journal applied to an invoice in QBO does not change the invoice in ERPNext |
-| G5 | QBO payment that applied a credit is deleted / voided: the credit JE in ERPNext stays | Invoice and credit note differ |
-| G6 | A pushed PE with a deduction is deleted in QBO: the deduction JE stays in QBO | Customer balance in QBO is lower by the deduction |
-| G7 | Cancelling a pulled credit JE tries to delete "CreditApplication" in QBO | Error 500 and a false Sync Issue |
-| G8 | An Ignored Sync Issue does not stop a new issue for the same record, and the failure holds the pull cursor | Slow pull (3 min), issue noise |
-| G9 | Day 1 cases still not supported (§1.4) | Sync Issue, the two systems differ until fixed by hand |
-| G10 | Q→E not pulled: Deposit, Transfer, SalesReceipt, RefundReceipt, CreditCardPayment, Sales Tax Payment | Bank, cash and card balances differ |
+| # | Gap | Effect | Status |
+|---|---|---|---|
+| G1 | A pulled Payment / BillPayment always uses the "Default Account" setting, not the QBO deposit / bank / card account | Checking, Cash and Mastercard balances differ (§3) | Fixed (b5c60c3) |
+| G2 | Auto push job and a direct push (button, bulk, script) can run together. No lock per document | Two QBO payments or journals for one PE. A BillPayment fails with error 6140 | Fixed (1ee875a) |
+| G3 | The push job uses `job_id` + `deduplicate=True`. An update queued while the first job still runs is dropped | The advance link (or a new allocation) never reaches QBO. Silent | Fixed (1ee875a) |
+| G4 | A QBO payment line on a JournalEntry that is not a PE's own journal is ignored | A journal applied to an invoice in QBO does not change the invoice in ERPNext | After demo |
+| G5 | QBO payment that applied a credit is deleted / voided: the credit JE in ERPNext stays | Invoice and credit note differ | Fixed (6590f12) |
+| G6 | A pushed PE with a deduction is deleted in QBO: the deduction JE stays in QBO | Customer balance in QBO is lower by the deduction | After demo |
+| G7 | Cancelling a pulled credit JE tries to delete "CreditApplication" in QBO | Error 500 and a false Sync Issue | Fixed (f1d36e6) |
+| G8 | An Ignored Sync Issue does not stop a new issue for the same record, and the failure holds the pull cursor | Slow pull (3 min), issue noise | Fixed (4875ffc) |
+| G9 | Day 1 cases still not supported (§1.4) | Sync Issue, the two systems differ until fixed by hand | After demo |
+| G10 | Q→E not pulled: Deposit, Transfer, SalesReceipt, RefundReceipt, CreditCardPayment, Sales Tax Payment | Bank, cash and card balances differ | Backlog |
 
 ## 6. Priorities (decided 15 Dec 2026)
 
@@ -246,3 +246,35 @@ Decision: build items 1–6 and 11 on 16 Dec, in the order 1, 2, 3, 4, 5, 11, 6,
 | 24 | Deferred Revenue / Expense, Inter Company: Sync Issue instead of a silent "Skipped" | 1 |
 
 MUST total: 12.5 h. SHOULD total: 24 h. BACKLOG total: 65 h.
+
+## 7. Built after the decisions (15 Dec 2026)
+
+One commit each, in the decided order. Full unit suite: 367 tests, all pass. E1–E6 live: all pass.
+
+| # | Item | Commit | Live check |
+|---|---|---|---|
+| 1 | G2 + G3: lock per document around Payment Entry and Journal Entry push; an update that arrives during a push is queued again | 1ee875a | Auto job and the push button at the same moment: 3 Receive payments, 1 BillPayment, 1 advance JE with its link, 1 JE. Each made exactly one QBO record. The advance link reached QBO (bill 15 in both) |
+| 2 | G1: pulled Payment / BillPayment use the QBO deposit / bank / card account | b5c60c3 | Repair script `maintenance.repoint_pulled_payments`: the dry run listed 22 PEs; the real run amended all 22 (6 Payments and 13 BillPayments to Checking, 3 BillPayments to Mastercard), 0 failed, 0 QBO calls. A second dry run: 0 to change |
+| 3 | Lakeside cleanup | data only | PE 00048 and PINV 00109 cancelled in ERPNext only, under the pull flags, 0 QBO calls (asserted) |
+| 4 | G8: Ignored issue → "skipped (ignored)", no new issue, the cursor moves | 4875ffc | Unit tests. QBI-00683 (invoice 42) is still **Open**, so it still holds the cursor: ignore it to release the cursor |
+| 5 | Duplicate guard on pull: a lock per QBO record, fresh read, then the Entity Map and the id field | bcba953 | Two pulls of QBO JournalEntry 713 started at the same moment: one created ACC-JV-2026-00058, the other skipped it ("already in ERPNext") |
+| 11 | G7: never delete in QBO a Journal Entry that came from the pull | f1d36e6 | ACC-JV-2026-00058 cancelled in ERPNext: QBO JournalEntry 713 unchanged, comment added, no error |
+| 6 | G5: cancel the credit JE when the QBO payment that applied the credit is deleted or voided | 6590f12 | $0 Payment 716 applied CreditMemo 715 to Invoice 714 (credit JE ACC-JV-2026-00059). Payment deleted in QBO → JE cancelled, invoice back to 50, credit note open again (−20) |
+
+Test records were removed from QBO afterwards. Their ERPNext documents are cancelled and the test customer is inactive.
+
+### 7.1 Reconciliation and account check after the fixes
+
+`reconcile.run`: customers 58 match, vendors 38 match; net customers 60 match and 1 mismatch (Travis Waldron, −81: invoice 42, not imported); net vendors 38 match.
+
+| Account | QBO | ERPNext | QBO − ERPNext | Why |
+|---|---|---|---|---|
+| A/R (USD) | 18,081.21 | 18,000.21 | +81.00 | Invoice 42 (Travis Waldron), not imported |
+| A/P (USD) | −6,860.82 | −6,860.82 | 0 | |
+| Visa | −401.40 | −401.40 | 0 | |
+| Mastercard | −97.72 | −97.72 | 0 | Was −234.41 before G1 |
+| Write Off | 130.00 | 130.00 | 0 | |
+| Checking | 1,203.20 | −5,689.80 | +6,893.00 | Only G10: Deposits +6,494.90, Sales Receipts +562.50, Sales Tax Payments −76.90, Refund −87.50 |
+| Cash - UTC ↔ Undeposited Funds | 6,942.94 | 8,419.09 | −1,476.15 | Only G10: Deposits out of Undeposited Funds −1,694.90, Sales Receipts +218.75. Payments match exactly (8,419.09, 36 records) |
+
+By type, the records that both systems have now match: Checking payments and bill payments −3,038.94 in QBO plus 2 advance journals −50.00 = −3,088.94 in ERPNext Payment Entries; expenses −1,700.86 in both; the card credit −900.00 in both. The bank and cash differences come only from the G10 records that are not pulled yet.
