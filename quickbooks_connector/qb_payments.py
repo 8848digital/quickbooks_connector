@@ -95,6 +95,10 @@ def apply_payment(ctx, entity, record):
 
 	total = flt(record.get("TotalAmt"))
 	if total <= 0:
+		from quickbooks_connector import qb_payment_relink
+
+		if qb_payment_relink.apply_journal_credits(ctx, spec, record):
+			return
 		if not credit_links:
 			ctx.note("skipped", entity, record, "zero amount")
 		return
@@ -112,6 +116,12 @@ def apply_payment(ctx, entity, record):
 	pe = frappe.get_doc("Payment Entry", existing)
 	if _same(pe, allocations, total, spec):
 		ctx.note("skipped", entity, record, "already in ERPNext", existing)
+		return
+	from quickbooks_connector import qb_payment_relink
+
+	if qb_payment_relink.relink(pe, allocations, total, spec):
+		pe.reload()
+		_after(ctx, spec, pe, record, "updated", note=_("changed in QuickBooks: links updated, no amend"))
 		return
 	new = amend_payment(pe, allocations, total=total, record=record, ctx=ctx, spec=spec)
 	_after(ctx, spec, new, record, "updated", note=_("changed in QuickBooks: payment re-allocated"))
@@ -174,7 +184,10 @@ def desired_allocations(spec, record):
 					lines.append((name, flt(line.get("Amount"))))
 			elif txn.get("TxnType") == spec.credit_type:
 				credits += flt(line.get("Amount"))
-	money = flt(record.get("TotalAmt"))
+	# A Payment Entry's own deduction JournalEntry is a credit in the QuickBooks
+	# payment, but in ERPNext it is part of the Payment Entry (deductions): the
+	# allocations may use it on top of the money.
+	money = flt(record.get("TotalAmt")) + _deduction_credits(record)
 	out = {}
 	for name, amount in lines:
 		if credits > 0:  # the credit covers part of this invoice
@@ -186,6 +199,30 @@ def desired_allocations(spec, record):
 			out[name] = out.get(name, 0) + _money(amount)
 			money -= amount
 	return out
+
+
+def _deduction_credits(record):
+	"""
+	Sum of the payment's JournalEntry lines that are a Payment Entry's own
+	deduction or advance journal (Entity Map row on a Payment Entry).
+
+	Parameters:
+		record (dict, required): QuickBooks Payment / BillPayment.
+
+	Returns:
+		float: The amount those journals add to what the payment allocates.
+	"""
+	total = 0.0
+	for line in record.get("Line", []):
+		for txn in line.get("LinkedTxn", []):
+			if txn.get("TxnType") != "JournalEntry":
+				continue
+			owner = frappe.db.get_value("QuickBooks Entity Map",
+				{"qbo_entity": "JournalEntry", "qbo_id": str(txn.get("TxnId")), "reference_doctype": "Payment Entry"},
+				"name")
+			if owner:
+				total += flt(line.get("Amount"))
+	return total
 
 
 def _same(pe, allocations, total, spec):
