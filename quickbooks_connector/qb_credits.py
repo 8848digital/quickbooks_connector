@@ -79,6 +79,53 @@ def link_credit_notes(ctx, spec, record, credit_links):
 			remaining -= allocate
 
 
+def entries_of_payment(qbo_payment_id):
+	"""
+	Submitted credit Journal Entries the pull made for one QuickBooks payment.
+
+	Parameters:
+		qbo_payment_id (str, required): The QuickBooks Payment / BillPayment id.
+
+	Returns:
+		list: Journal Entry names.
+	"""
+	return frappe.get_all("Journal Entry", filters={"quickbooks_entity": ENTITY, "docstatus": 1,
+		"quickbooks_id": ["like", f"{qbo_payment_id}-%"]}, pluck="name", order_by="creation desc")
+
+
+def cancel_for_payment(ctx, spec, record, how):
+	"""
+	Cancel the credit Journal Entries of a QuickBooks payment that was deleted
+	or voided (gap audit G5): QuickBooks no longer applies the credit, so the
+	credit note is open again in ERPNext too. ERPNext only; QuickBooks is not
+	called.
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		spec (PaySpec, required): The payment spec.
+		record (dict, required): The QuickBooks payment (at least Id).
+		how (str, required): "Deleted" or "Voided".
+
+	Returns:
+		list: The cancelled Journal Entry names.
+	"""
+	from quickbooks_connector import qb_entity_map
+
+	names = entries_of_payment(record.get("Id"))
+	for name in names:
+		je = frappe.get_doc("Journal Entry", name)
+		je.flags.from_quickbooks = True
+		je.flags.ignore_permissions = True
+		je.cancel()
+		je.add_comment("Comment", _("Cancelled because the QuickBooks {0} {1} that applied this credit was {2}.").format(
+			spec.entity, record.get("Id"), how.lower()))
+		qb_entity_map.record("Journal Entry", name, ENTITY, {"Id": je.quickbooks_id}, "Pull", origin="QuickBooks",
+			status="Deleted in QuickBooks" if how == "Deleted" else "Cancelled")
+		ctx.note("updated", spec.entity, record, f"{how.lower()} in QuickBooks: credit entry cancelled", name,
+			doctype="Journal Entry")
+	return names
+
+
 def already_applied(note_name, target):
 	"""Amount of the credit note already allocated to target, by any voucher
 	(Payment Ledger: vouchers that touch both the note and the target)."""

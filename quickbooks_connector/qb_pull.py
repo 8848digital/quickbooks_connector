@@ -287,9 +287,11 @@ def pull_deleted_and_voided(ctx, since):
 def _cancel_deleted_payment(ctx, entity, record):
 	from quickbooks_connector import qb_payments
 
+	from quickbooks_connector import qb_credits
+
 	pay_spec = qb_payments.PAY_SPECS[entity]
 	name = qb_payments.linked_payment(pay_spec, record.get("Id"), ctx.company)
-	if name:
+	if name or qb_credits.entries_of_payment(record.get("Id")):  # a credit-only payment has no Payment Entry
 		ctx.run_in_savepoint(entity, record, lambda: qb_payments.cancel_payment(ctx, pay_spec, name, record, "Deleted"),
 			operation="Delete")
 

@@ -81,7 +81,9 @@ def apply_payment(ctx, entity, record):
 	existing = linked_payment(spec, record["Id"], ctx.company)
 
 	if is_voided_payment(record):
-		if existing:
+		from quickbooks_connector import qb_credits
+
+		if existing or qb_credits.entries_of_payment(record["Id"]):
 			cancel_payment(ctx, spec, existing, record, "Voided")
 		else:
 			ctx.note("skipped", entity, record, "voided in QuickBooks, not in ERPNext")
@@ -129,6 +131,42 @@ def apply_payment(ctx, entity, record):
 
 
 def cancel_payment(ctx, spec, name, record, how):
+	"""
+	The QuickBooks payment was deleted or voided: cancel its Payment Entry
+	(when there is one) and the credit Journal Entries it applied, in ERPNext
+	only.
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		spec (PaySpec, required): The payment spec.
+		name (str, optional): The Payment Entry; None for a credit-only payment.
+		record (dict, required): The QuickBooks payment (at least Id).
+		how (str, required): "Deleted" or "Voided".
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_credits
+
+	qb_credits.cancel_for_payment(ctx, spec, record, how)
+	if name:
+		__cancel_payment_entry(ctx, spec, name, record, how)
+
+
+def __cancel_payment_entry(ctx, spec, name, record, how):
+	"""
+	Cancel the Payment Entry of a deleted or voided QuickBooks payment.
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		spec (PaySpec, required): The payment spec.
+		name (str, required): The Payment Entry.
+		record (dict, required): The QuickBooks payment.
+		how (str, required): "Deleted" or "Voided".
+
+	Returns:
+		None
+	"""
 	from quickbooks_connector import qb_entity_map
 
 	pe = frappe.get_doc("Payment Entry", name)

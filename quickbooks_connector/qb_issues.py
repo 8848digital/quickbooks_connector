@@ -348,6 +348,13 @@ def _retry_pull(issue):
 			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
 			ctx.run_in_savepoint(spec.entity, record, lambda: qb_journal_pull.cancel_deleted(ctx, record), operation="Delete")
 			return
+		if issue.operation in ("Delete", "Void") and spec.entity in qb_pull.PAYMENT_ENTITIES:
+			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
+			qb_pull._cancel_deleted_payment(ctx, spec.entity, record)  # Payment Entry and credit entries
+			if not frappe.db.get_value(DOCTYPE, {"name": issue.name, "resolution": "Open"}) or ctx.failed:
+				return
+			resolve("Pull", entity=spec.entity, qbo_id=issue.qbo_id, note=_("Nothing left to cancel."))
+			return
 		if issue.operation in ("Delete", "Void"):
 			linked = qb_pull.linked_doc(spec, issue.qbo_id)
 			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
