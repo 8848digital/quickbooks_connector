@@ -33,6 +33,7 @@ from quickbooks_connector.qb_constants import MINOR_VERSION
 
 PAGE_SIZE = 100
 OVERLAP_MINUTES = 5
+CDC_MAX_DAYS = 30  # QuickBooks CDC answers at most 30 days back
 GENERIC_EXPENSE_ITEM = "QuickBooks Expense"
 
 
@@ -123,7 +124,7 @@ def _run_pull():
 		for entity in PULL_ORDER:
 			for record in query_changed(ctx.api, entity, since):
 				ctx.process(entity, record)
-		pull_deleted_and_voided(ctx, since)
+		pull_deleted_and_voided(ctx, max(since, add_days(started, -CDC_MAX_DAYS)))
 	finally:
 		frappe.flags.in_quickbooks_pull = False
 
@@ -158,7 +159,8 @@ def run_import(since=None):
 	"""Everything changed in QuickBooks since the Sync Start Date: masters
 	(customers, vendors, items), then invoices, credit memos, bills, vendor
 	credits, expenses and payments, page by page, each record through the
-	normal pull (one savepoint per record, a Sync Issue when it fails).
+	normal pull (one savepoint per record, a Sync Issue when it fails),
+	then records deleted in QuickBooks (CDC, at most 30 days back).
 	Waits for a running pull; doesn't move Last Pull At."""
 	from quickbooks_connector import qb_currency
 	from quickbooks_connector.api import QuickBooksAPI, get_settings, log_action
@@ -183,6 +185,7 @@ def run_import(since=None):
 			for entity in PULL_ORDER:
 				for record in query_changed(ctx.api, entity, since):
 					ctx.process(entity, record)
+			pull_deleted_and_voided(ctx, max(since, add_days(now_datetime(), -CDC_MAX_DAYS)))
 		finally:
 			frappe.flags.in_quickbooks_pull = False
 		summary = {"since": str(since), "masters": masters, **ctx.summary()}
