@@ -716,11 +716,16 @@ class TestLinkedPaymentsAndImport(unittest.TestCase):
 			mock.patch("quickbooks_connector.api.QuickBooksAPI"), mock.patch.object(qb_pull, "PullContext") as ctx_class, \
 			mock.patch.object(qb_pull, "query_changed", side_effect=changed), \
 			mock.patch.object(qb_pull, "pull_master", return_value="created") as master, \
+			mock.patch.object(qb_pull, "pull_deleted_and_voided") as deleted, \
 			mock.patch("quickbooks_connector.qb_currency.pull_currencies"), mock.patch("quickbooks_connector.api.log_action"), \
 			mock.patch.object(frappe.db, "commit"):
 			cache.return_value.lock.return_value = lock
 			ctx_class.return_value.summary.return_value = {"failed": 0}
 			result = qb_pull.run_import()
+		# deletes come only from CDC, which answers at most 30 days back
+		deleted.assert_called_once()
+		cdc_since = deleted.call_args.args[1]
+		self.assertGreaterEqual(cdc_since, frappe.utils.add_days(frappe.utils.now_datetime(), -31))
 		self.assertEqual([e for e, _ in order], ["Customer", "Vendor", "Item", *qb_pull.PULL_ORDER])
 		self.assertTrue(all(s.startswith("2025-01-01") for _, s in order))
 		self.assertEqual(master.call_count, 3)
