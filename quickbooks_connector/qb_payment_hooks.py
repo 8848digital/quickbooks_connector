@@ -54,9 +54,20 @@ def on_payment_entry_update_after_submit(doc, method=None):
 
 
 def _queue(doc):
+	"""
+	Mark the Payment Entry Pending and push it in the background after commit
+	(never dropped while an older push job runs: qb_push_lock.queue).
+
+	Parameters:
+		doc (Document, required): The Payment Entry.
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_push_lock
+
 	frappe.db.set_value("Payment Entry", doc.name, "quickbooks_sync_status", "Pending", update_modified=False)
-	frappe.enqueue(JOB, queue="short", enqueue_after_commit=True, job_id=f"quickbooks_pe_{doc.name}",
-		deduplicate=True, payment_entry=doc.name)
+	qb_push_lock.queue("Payment Entry", doc.name, JOB, payment_entry=doc.name)
 
 
 def on_payment_entry_cancel(doc, method=None):

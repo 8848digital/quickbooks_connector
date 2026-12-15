@@ -72,9 +72,17 @@ def push_payment_entry(payment_entry):
 
 
 def push_in_background(payment_entry):
-	"""Job queued after commit by the submit / update hooks."""
+	"""Job queued after commit by the submit / update hooks. When another
+	push still holds the document after the wait, the job is queued again."""
+	from quickbooks_connector import qb_push_lock
+
 	try:
 		push(payment_entry)
+	except qb_push_lock.PushBusy:
+		frappe.db.rollback()
+		qb_push_lock.enqueue_now(DOCTYPE, payment_entry, "quickbooks_connector.qb_payment_push.push_in_background",
+			{"payment_entry": payment_entry})
+		return
 	except Exception as e:
 		# the rollback also drops the Error status written by push(); the
 		# Sync Issue survives on its own, the status is written again here
@@ -116,8 +124,11 @@ def run_bulk_push(names):
 def push(payment_entry, api=None):
 	"""Send a submitted Payment Entry to QuickBooks: create it, or (when it
 	is already there) bring its allocations up to date."""
+	from quickbooks_connector import qb_push_lock
 	from quickbooks_connector.api import QuickBooksAPI, get_settings
 
+	# one push per document: a second one waits, then sees the first one's map rows
+	qb_push_lock.hold(DOCTYPE, payment_entry if isinstance(payment_entry, str) else payment_entry.name)
 	pe = frappe.get_doc(DOCTYPE, payment_entry) if isinstance(payment_entry, str) else payment_entry
 	settings = get_settings()
 	if not settings.is_connected:
@@ -578,9 +589,12 @@ def remove_from_quickbooks(pe, api=None):
 	sandbox V5); BillPayments and JournalEntries are deleted, after a comment
 	and Sync Log entry recording what they were. Never raises: failures
 	become Sync Issues."""
+	from quickbooks_connector import qb_push_lock
 	from quickbooks_connector.api import QuickBooksAPI
 
-	rows = qb_entity_map.rows_for_document(DOCTYPE, pe.name)
+	# wait for a running push, then read its rows too (no commit inside on_cancel)
+	qb_push_lock.hold(DOCTYPE, pe.name, fresh=False)
+	rows = qb_entity_map.rows_for_document(DOCTYPE, pe.name, latest=True)
 	known = {(r.qbo_entity, str(r.qbo_id)) for r in rows}
 	for field, entity in (("quickbooks_payment_id", "Payment"), ("quickbooks_bill_payment_id", "BillPayment"),
 			("quickbooks_journal_id", "JournalEntry")):

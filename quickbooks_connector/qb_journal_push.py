@@ -50,8 +50,11 @@ def push(journal_entry, api=None):
 	Returns:
 		dict: status ("synced" / "skipped"), entity, qb_id and message.
 	"""
+	from quickbooks_connector import qb_push_lock
 	from quickbooks_connector.api import QuickBooksAPI, get_settings
 
+	# one push per document: a second one waits, then sees the first one's map rows
+	qb_push_lock.hold(DOCTYPE, journal_entry if isinstance(journal_entry, str) else journal_entry.name)
 	je = frappe.get_doc(DOCTYPE, journal_entry) if isinstance(journal_entry, str) else journal_entry
 	settings = get_settings()
 	if not settings.is_connected:
@@ -128,9 +131,12 @@ def remove_from_quickbooks(je, api=None):
 	Returns:
 		list: What was removed, as (entity, id).
 	"""
+	from quickbooks_connector import qb_push_lock
 	from quickbooks_connector.api import QuickBooksAPI
 
-	rows = qb_entity_map.rows_for_document(DOCTYPE, je.name)
+	# wait for a running push, then read its rows too (no commit inside on_cancel)
+	qb_push_lock.hold(DOCTYPE, je.name, fresh=False)
+	rows = qb_entity_map.rows_for_document(DOCTYPE, je.name, latest=True)
 	if not rows:
 		return []
 	api = api or QuickBooksAPI()
