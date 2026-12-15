@@ -64,7 +64,7 @@ Other actions on the form:
 | Button | What it does |
 |---|---|
 | Actions > Mark Resolved | Close the issue without retrying (you fixed it another way). |
-| Actions > Ignore | Close the issue and stop retrying (for example a QuickBooks sample record you don't want). |
+| Actions > Ignore | Close the issue and stop retrying (for example a QuickBooks sample record you don't want). Later pulls skip that record as "skipped (ignored)": no new issue, and the pull moves past it. To sync it again, fix the cause and pull it with **Import from QuickBooks**, or delete the ignored issue. |
 | View > Open ERPNext Document | Opens the ERPNext document. |
 | View > View in QuickBooks | Opens the record in QuickBooks. |
 

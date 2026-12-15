@@ -69,6 +69,8 @@ A Payment Entry can refer to a Journal Entry (for example, a customer debit jour
 | Edited: memo only | Nothing changes except the stored sync token. |
 | Deleted | The Journal Entry is **cancelled**, with a comment. |
 
+**Cancelling a pulled Journal Entry in ERPNext** cancels it in ERPNext only. QuickBooks keeps its journal entry, and a comment on the Journal Entry says so. Delete or void it in QuickBooks if it is wrong there too. The same applies to the journal entries the pull makes for expenses and credit applications.
+
 These QuickBooks journals are **skipped**, because they come from ERPNext:
 - journals pushed from an ERPNext Journal Entry;
 - the deduction and supplier-advance journals of a Payment Entry.

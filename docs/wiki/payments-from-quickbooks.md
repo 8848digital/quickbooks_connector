@@ -26,6 +26,17 @@ Payments received and bills paid in QuickBooks arrive in ERPNext as Payment Entr
 | Payment | $100 applied to the invoice | Payment Entry $100 allocated to the Sales Invoice (result *Created*) |
 | Invoice | Balance = total − 100 | **Partly Paid**, same outstanding |
 
+### Which bank, cash or card account
+
+The Payment Entry uses the account the money went to in QuickBooks: **Deposit to** on a payment, the bank account or credit card on a bill payment.
+
+1. The connector looks for that QuickBooks account in the **Account Links** table of Quickbooks Setting.
+2. If it is not there, it uses the Entity Map, then an ERPNext account with the same name in the company.
+3. The account must be a Bank or Cash account (not a group), in the company currency or the payment currency.
+4. If no account fits, the **Default Account** of Quickbooks Setting is used. A payment kept in **Undeposited Funds** usually lands there.
+
+**Example:** a bill paid from **Checking** in QuickBooks is a Payment Entry paid from **Checking - UTC**, when Checking - UTC is linked to Checking in Account Links.
+
 ## 2. Payments that come with their documents
 
 When an invoice, credit memo, bill or vendor credit is pulled, the payments QuickBooks links to it are fetched and pulled too, whatever their date. So an invoice imported today arrives with the payment made on it last month.
@@ -37,7 +48,7 @@ A payment that pays an invoice not in ERPNext is allocated only to the invoices 
 | In QuickBooks | In ERPNext |
 |---|---|
 | The payment is changed (amount or invoices) | The Payment Entry is cancelled and amended with the new allocation |
-| The payment is voided or deleted | The Payment Entry is cancelled |
+| The payment is voided or deleted | The Payment Entry is cancelled. If the payment applied a credit memo or vendor credit, the credit journal entry is cancelled too, so the invoice and the credit are open again (also for a $0 payment that only applied a credit) |
 | The invoice it pays is edited or voided | See [Edits, voids and deletes in QuickBooks](edits-voids-and-deletes.md) |
 
 ## 4. Cancelling a pulled payment in ERPNext

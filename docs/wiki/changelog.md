@@ -2,6 +2,16 @@
 
 What changed in the connector, newest first.
 
+## 15 Dec 2026: Payment and journal fixes after the gap audit
+
+- **Fixed:** a payment or bill payment pulled from QuickBooks uses the QuickBooks deposit, bank or card account (through **Account Links**), not always the **Default Account**. Existing pulled Payment Entries were moved to the right account (cancel and amend in ERPNext only).
+- **Fixed:** the automatic push and the **Push to QuickBooks** button at the same time made two QuickBooks records. Now one waits for the other. A change made while a push runs is no longer dropped.
+- **Fixed:** two pulls of the same QuickBooks record at the same time made two ERPNext documents.
+- **Fixed:** an ignored Sync Issue came back as a new issue at each pull, and held the pull back.
+- **Fixed:** when a QuickBooks payment that applied a credit is deleted or voided, the credit journal entry in ERPNext is cancelled too.
+- **Fixed:** cancelling a Journal Entry that came from QuickBooks no longer tries to delete it in QuickBooks.
+- Checked on the sandbox: the push race, the pull race, the account move, credit cancel, the balance check (only invoice 42 differs) and the account balances (bank and cash differ only by the QuickBooks records that are not pulled yet).
+
 ## 15 Dec 2026: Reconciliation both ways and Journal Entries (sprint day 2)
 
 - **New:** [Journal Entry](journal-entry.md) push: accounts created on demand, customer / vendor on receivable and payable lines, one currency, invoice references linked by a $0 payment, cancel deletes links then the journal, amend updates the same journal. **Auto Push Journal Entry on Submit** setting and a **Push to QuickBooks** button.

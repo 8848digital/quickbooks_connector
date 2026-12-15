@@ -24,6 +24,8 @@ These items are **not built yet**. They are planned for the next days of the cur
 |---|---|
 | **Internal Transfer** → QuickBooks Transfer | "Not supported yet" Sync Issue. |
 | **Refunds** (pay a customer, receive from a supplier) | "Not supported yet" Sync Issue. |
+| Pull of QuickBooks **Deposits**, **Transfers**, **Refund Receipts**, **Sales Receipts**, **Credit Card Payments** and **Sales Tax Payments** | Not pulled yet, and no Sync Issue. Until they are, the **bank, cash and credit card balances differ** between the two systems by these records. Customer and vendor balances are not affected. Book them in ERPNext by hand if you need the bank balance to match now. |
+| A journal entry applied to an invoice inside QuickBooks | The invoice balance in ERPNext does not change. Reconcile it by hand in ERPNext. |
 | **Master renames both ways** (Rename of the ERPNext document, pulling name changes), shipping addresses, contacts, payment terms, item prices, accounts | Customer / supplier name, email, phone, billing address and Disabled, and item description and Disabled are pushed on save. |
 | Conflict handling when both systems change the same master record | No conflict check yet. |
 | **Webhooks** (instant pull instead of every 5 minutes) | Pull every 5 minutes or on the button. |
@@ -35,6 +37,7 @@ These items are **not built yet**. They are planned for the next days of the cur
 | **Reconciliation both ways**: Payment Reconciliation, credit / debit note allocation, Unreconcile Payment, "Update Outstanding for Self", link changes made in QuickBooks (15 Dec) | [Reconciliation](reconciliation.md) |
 | **Journal Entry** push and pull, and Payment Entries that pay a Journal Entry (15 Dec) | [Journal Entry](journal-entry.md) |
 | **Net balance per party** in the balance check (15 Dec) | [Balance check](balance-check.md) |
+| **Bank / card account of pulled payments** from the QuickBooks account; one push per document at a time; no duplicate documents when two pulls meet; ignored Sync Issues stay ignored; credit entries cancelled with their QuickBooks payment; pulled journals never deleted in QuickBooks (15 Dec) | [Payments from QuickBooks](payments-from-quickbooks.md), [Payment Entry](payment-entry.md), [Sync Dashboard and Sync Issues](sync-dashboard-and-sync-issues.md), [Journal Entry](journal-entry.md) |
 
 Still not synced for Journal Entries: rows in two or more currencies, and parties other than Customer and Supplier (a Sync Issue says so).
 
