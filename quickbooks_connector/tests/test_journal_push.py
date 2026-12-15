@@ -211,6 +211,31 @@ class TestJournalCancel(Base):
 		self.mocks[12].assert_called_once()  # record_failure: a Sync Issue
 
 
+class TestPulledJournalCancel(Base):
+	"""Gap audit G7: a Journal Entry that came from the pull is cancelled in
+	ERPNext only; QuickBooks is never asked to delete it."""
+
+	def _cancel(self, je, rows):
+		api = FakeAPI(gets={("journalentry", "713"): {"Id": "713", "SyncToken": "0", "_entity": "JournalEntry"}})
+		with mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=rows), \
+			mock.patch.object(type(je), "add_comment") as comment:
+			done = jp.remove_from_quickbooks(je, api)
+		return done, api, comment
+
+	def test_pulled_journal_entry_is_not_deleted(self):
+		rows = map_rows(("JournalEntry", "713", "Main"))
+		rows[0].origin = "QuickBooks"
+		done, api, comment = self._cancel(make_je([], docstatus=2, quickbooks_entity="JournalEntry", quickbooks_id="713"), rows)
+		self.assertEqual((done, api.calls), ([], []))
+		self.assertIn("JournalEntry 713", comment.call_args.args[1])
+
+	def test_expense_and_credit_journals_are_not_deleted(self):
+		for entity in jp.PULLED_ENTITIES:
+			done, api, _comment = self._cancel(make_je([], docstatus=2, quickbooks_entity=entity, quickbooks_id="713"),
+				map_rows((entity, "713", "Main")))
+			self.assertEqual((done, api.calls), ([], []), entity)
+
+
 class TestPaymentPaysJournal(Base):
 	def test_payment_entry_reference_to_journal_entry_is_a_journal_line(self):
 		pe = make_pe(references=[ref("Journal Entry", "ACC-JV-2026-00101", 50)], paid_amount=50, total_allocated_amount=50)

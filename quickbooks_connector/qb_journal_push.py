@@ -139,6 +139,12 @@ def remove_from_quickbooks(je, api=None):
 	rows = qb_entity_map.rows_for_document(DOCTYPE, je.name, latest=True)
 	if not rows:
 		return []
+	source = __pulled_from(je, rows)
+	if source:
+		# Gap audit G7: QuickBooks owns this record; cancel in ERPNext only.
+		je.add_comment("Comment", _("Cancelled in ERPNext only. It came from QuickBooks {0}, which was not deleted. "
+			"Delete or void it in QuickBooks if it is wrong there too.").format(source))
+		return []
 	api = api or QuickBooksAPI()
 	done = []
 	for role in ("Credit Link", "Reference Link", "Main"):
@@ -436,6 +442,25 @@ def __skip_reason(je, settings):
 		return _("{0} is not sent: QuickBooks books its own exchange gain / loss").format(je.voucher_type)
 	if je.voucher_type not in PUSHED_TYPES:
 		return _("voucher type {0} is not sent to QuickBooks").format(je.voucher_type)
+	return None
+
+
+def __pulled_from(je, rows):
+	"""
+	The QuickBooks record a pulled Journal Entry came from, else None.
+
+	Parameters:
+		je (Document, required): The cancelled Journal Entry.
+		rows (list, required): Its Entity Map rows.
+
+	Returns:
+		str | None: For example "JournalEntry 713".
+	"""
+	if je.get("quickbooks_entity") in PULLED_ENTITIES:
+		return f"{je.quickbooks_entity} {je.quickbooks_id}"
+	for row in rows:
+		if (row.link_role or "Main") == "Main" and row.origin == "QuickBooks":
+			return f"{row.qbo_entity} {row.qbo_id}"
 	return None
 
 
