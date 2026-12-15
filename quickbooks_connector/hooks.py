@@ -15,7 +15,7 @@ fixtures = [
         "dt": "Custom Field",
         "filters": [
             ["dt", "in", [
-                "Customer", "Supplier", "Item",
+                "Customer", "Supplier", "Item", "Account",
                 "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry"
             ]],
             ["fieldname", "like", "quickbooks_%"]
@@ -30,7 +30,7 @@ custom_fixtures = [
         "dt": "Custom Field",
         "filters": [
             ["dt", "in", [
-                "Customer", "Supplier", "Item",
+                "Customer", "Supplier", "Item", "Account",
                 "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry"
             ]],
             ["fieldname", "like", "quickbooks_%"]
@@ -52,8 +52,8 @@ doctype_js = {
 }
 
 doctype_list_js = {
-    "Sales Invoice": "public/js/sales_invoice_list.js",
-    "Purchase Invoice": "public/js/purchase_invoice_list.js",
+    "Sales Invoice": ["public/js/qb_list_common.js", "public/js/sales_invoice_list.js"],
+    "Purchase Invoice": ["public/js/qb_list_common.js", "public/js/purchase_invoice_list.js"],
     "Payment Entry": "public/js/payment_entry_list.js"
 }
 

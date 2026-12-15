@@ -382,10 +382,12 @@ class TestCancel(Base):
 		rows = self.rows(("BillPayment", "467", "Main"), ("JournalEntry", "461", "Deduction"))
 		with mock.patch(f"{M}.qb_entity_map.rows_for_document", return_value=rows), \
 			mock.patch(f"{M}.qb_entity_map.set_status"), mock.patch("quickbooks_connector.api._record_qb_deletion"), \
-			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure:
+			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure, \
+			mock.patch.object(frappe, "log_error") as log_error:
 			done = pp.remove_from_quickbooks(pe, api)
 		self.assertEqual(done, [])
 		self.assertFalse([c for c in api.calls if c[1].startswith("journalentry")])
+		log_error.assert_called_once()  # mocked: a real Error Log row would outlive the test
 		self.assertEqual(record_failure.call_args.kwargs["operation"], "Cancel")
 
 	def test_pulled_bill_payment_is_deleted_not_voided(self):

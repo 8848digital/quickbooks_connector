@@ -69,7 +69,9 @@
     "label": "QuickBooks Sync Status",
     "options": "\nPending\nSynced\nSynced with Warning\nError\nVoided\nDeleted",
     "read_only": 1,
-    "no_copy": 1
+    "no_copy": 1,
+    "in_standard_filter": 1,
+    "in_list_view": 1
   },
   {
     "doctype": "Custom Field",
@@ -145,7 +147,9 @@
     "label": "QuickBooks Sync Status",
     "options": "\nPending\nSynced\nError\nVoided\nDeleted",
     "read_only": 1,
-    "no_copy": 1
+    "no_copy": 1,
+    "in_standard_filter": 1,
+    "in_list_view": 1
   },
   {
     "doctype": "Custom Field",
@@ -214,7 +218,8 @@
     "options": "\nPending\nSynced\nError\nVoided\nDeleted\nSkipped",
     "read_only": 1,
     "no_copy": 1,
-    "insert_after": "quickbooks_bill_payment_id"
+    "insert_after": "quickbooks_bill_payment_id",
+    "in_standard_filter": 1
   },
   {
     "doctype": "Custom Field",
@@ -312,7 +317,7 @@
     "dt": "Payment Entry",
     "fieldname": "quickbooks_journal_id",
     "fieldtype": "Data",
-    "label": "QuickBooks Journal Entry ID (supplier advance)",
+    "label": "QuickBooks Journal Entry ID (advance / deduction)",
     "read_only": 1,
     "no_copy": 1,
     "insert_after": "quickbooks_entity"
