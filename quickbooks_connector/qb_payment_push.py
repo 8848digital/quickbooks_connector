@@ -214,11 +214,18 @@ def reference_lines(pe, kind, api):
 	for ref in pe.get("references"):
 		if ref.reference_doctype in ("Sales Order", "Purchase Order"):
 			continue
+		amount = abs(flt(ref.allocated_amount))
 		if ref.reference_doctype == "Journal Entry":
-			not_supported(_("a payment allocated to Journal Entry {0}").format(ref.reference_name))
+			if not amount:
+				continue
+			from quickbooks_connector import qb_journal_push
+
+			# the JournalEntry is applied like an invoice (A/R or A/P debit) or a credit
+			entity, qb_id = "JournalEntry", qb_journal_push.ensure_pushed(ref.reference_name, api)
+			totals[(entity, qb_id)] = totals.get((entity, qb_id), 0) + amount
+			continue
 		if ref.reference_doctype != spec["ref_doctype"]:
 			not_supported(_("a payment allocated to {0} {1}").format(ref.reference_doctype, ref.reference_name))
-		amount = abs(flt(ref.allocated_amount))
 		if not amount:
 			continue
 		entity, qb_id = ensure_reference(ref.reference_doctype, ref.reference_name, api)

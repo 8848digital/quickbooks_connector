@@ -22,16 +22,23 @@ These items are **not built yet**. They are planned for the next days of the cur
 
 | Coming next | Today |
 |---|---|
-| **Reconciliation both ways**: Payment Reconciliation, Unreconcile Payment and allocations changed in QuickBooks kept in step | Allocations made when you submit or amend a Payment Entry, or when an invoice uses an advance, are sent. Other re-allocations are not. |
-| **Journal Entry** push and pull | Not synced (except the journals the connector makes for deductions, supplier advances, credit links and expenses). |
 | **Internal Transfer** → QuickBooks Transfer | "Not supported yet" Sync Issue. |
 | **Refunds** (pay a customer, receive from a supplier) | "Not supported yet" Sync Issue. |
-| Payment Entry referring to a Journal Entry | "Not supported yet" Sync Issue. |
 | **Master renames both ways** (Rename of the ERPNext document, pulling name changes), shipping addresses, contacts, payment terms, item prices, accounts | Customer / supplier name, email, phone, billing address and Disabled, and item description and Disabled are pushed on save. |
 | Conflict handling when both systems change the same master record | No conflict check yet. |
 | **Webhooks** (instant pull instead of every 5 minutes) | Pull every 5 minutes or on the button. |
 
-## 3. Recommended QuickBooks settings
+## 3. Done in this sprint
+
+| Built | Where to read |
+|---|---|
+| **Reconciliation both ways**: Payment Reconciliation, credit / debit note allocation, Unreconcile Payment, "Update Outstanding for Self", link changes made in QuickBooks (15 Dec) | [Reconciliation](reconciliation.md) |
+| **Journal Entry** push and pull, and Payment Entries that pay a Journal Entry (15 Dec) | [Journal Entry](journal-entry.md) |
+| **Net balance per party** in the balance check (15 Dec) | [Balance check](balance-check.md) |
+
+Still not synced for Journal Entries: rows in two or more currencies, and parties other than Customer and Supplier (a Sync Issue says so).
+
+## 4. Recommended QuickBooks settings
 
 | QuickBooks setting | Recommended | Why |
 |---|---|---|

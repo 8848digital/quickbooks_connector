@@ -21,7 +21,8 @@
         "customers-suppliers-and-items.md",
         "sales-invoice-and-credit-notes.md",
         "purchase-invoice-and-debit-notes.md",
-        "payment-entry.md"
+        "payment-entry.md",
+        "journal-entry.md"
       ]
     },
     {
@@ -39,6 +40,7 @@
       "title": "Special topics",
       "slug": "special-topics",
       "pages": [
+        "reconciliation.md",
         "multi-currency.md",
         "us-sales-tax.md"
       ]

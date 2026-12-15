@@ -6,6 +6,8 @@
 | CreditMemo   | Sales Invoice (return)      |
 | Bill         | Purchase Invoice            |
 | VendorCredit | Purchase Invoice (return)   |
+| Purchase     | Purchase Invoice / Journal Entry (qb_expenses) |
+| JournalEntry | Journal Entry (qb_journal_pull) |
 
 run_pull() reads records changed since `last_pull_at` and, per record:
 - not in ERPNext yet: creates the submitted document, with the party,
@@ -54,11 +56,12 @@ SPECS = {
 	"Bill": Spec("Bill", "Purchase Invoice", 0, "Supplier", "VendorRef", "bill"),
 	"VendorCredit": Spec("VendorCredit", "Purchase Invoice", 1, "Supplier", "VendorRef", "vendor credit"),
 	"Purchase": Spec("Purchase", "Purchase Invoice", 0, "Supplier", "EntityRef", "expense"),
+	"JournalEntry": Spec("JournalEntry", "Journal Entry", 0, "", "", "journal entry"),
 	"Payment": Spec("Payment", "Payment Entry", 0, "Customer", "CustomerRef", "payment"),
 	"BillPayment": Spec("BillPayment", "Payment Entry", 0, "Supplier", "VendorRef", "bill payment"),
 }
 # documents first, payments last (they allocate to the documents)
-PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "Payment", "BillPayment")
+PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "JournalEntry", "Payment", "BillPayment")
 DOCUMENT_ENTITIES = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
 PAYMENT_ENTITIES = ("Payment", "BillPayment")
 # LinkedTxn.TxnType on an Invoice / Bill / credit -> payment entity
@@ -256,6 +259,13 @@ def pull_deleted_and_voided(ctx, since):
 							from quickbooks_connector import qb_expenses
 
 							ctx.run_in_savepoint(entity, record, lambda r=record: qb_expenses.cancel_deleted(ctx, r),
+								operation="Delete")
+						continue
+					if entity == "JournalEntry":
+						if deleted:
+							from quickbooks_connector import qb_journal_pull
+
+							ctx.run_in_savepoint(entity, record, lambda r=record: qb_journal_pull.cancel_deleted(ctx, r),
 								operation="Delete")
 						continue
 					if not (deleted or (entity == "Invoice" and is_voided(record))):
@@ -482,6 +492,10 @@ class PullContext:
 			from quickbooks_connector import qb_expenses
 
 			return qb_expenses.apply_purchase(self, record)
+		if entity == "JournalEntry":
+			from quickbooks_connector import qb_journal_pull
+
+			return qb_journal_pull.apply_journal(self, record)
 		if entity in PAYMENT_ENTITIES:
 			from quickbooks_connector import qb_payments
 

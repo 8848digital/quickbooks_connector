@@ -69,7 +69,9 @@
     "label": "QuickBooks Sync Status",
     "options": "\nPending\nSynced\nSynced with Warning\nError\nVoided\nDeleted",
     "read_only": 1,
-    "no_copy": 1
+    "no_copy": 1,
+    "in_standard_filter": 1,
+    "in_list_view": 1
   },
   {
     "doctype": "Custom Field",
@@ -145,7 +147,9 @@
     "label": "QuickBooks Sync Status",
     "options": "\nPending\nSynced\nError\nVoided\nDeleted",
     "read_only": 1,
-    "no_copy": 1
+    "no_copy": 1,
+    "in_standard_filter": 1,
+    "in_list_view": 1
   },
   {
     "doctype": "Custom Field",
@@ -214,7 +218,8 @@
     "options": "\nPending\nSynced\nError\nVoided\nDeleted\nSkipped",
     "read_only": 1,
     "no_copy": 1,
-    "insert_after": "quickbooks_bill_payment_id"
+    "insert_after": "quickbooks_bill_payment_id",
+    "in_standard_filter": 1
   },
   {
     "doctype": "Custom Field",
@@ -258,7 +263,7 @@
     "insert_after": "quickbooks_id",
     "read_only": 1,
     "no_copy": 1,
-    "options": "\nPurchase\nCreditApplication"
+    "options": "\nPurchase\nCreditApplication\nJournalEntry"
   },
   {
     "doctype": "Custom Field",
@@ -281,6 +286,30 @@
     "insert_after": "quickbooks_sync_token",
     "read_only": 1,
     "no_copy": 1
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Journal Entry-quickbooks_sync_status",
+    "dt": "Journal Entry",
+    "fieldname": "quickbooks_sync_status",
+    "fieldtype": "Select",
+    "label": "QuickBooks Sync Status",
+    "options": "\nPending\nSynced\nError\nDeleted\nSkipped",
+    "read_only": 1,
+    "no_copy": 1,
+    "insert_after": "quickbooks_doc_number",
+    "in_standard_filter": 1
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Journal Entry-quickbooks_sync_error",
+    "dt": "Journal Entry",
+    "fieldname": "quickbooks_sync_error",
+    "fieldtype": "Small Text",
+    "label": "QuickBooks Sync Error",
+    "read_only": 1,
+    "no_copy": 1,
+    "insert_after": "quickbooks_sync_status"
   },
   {
     "doctype": "Custom Field",
@@ -312,7 +341,7 @@
     "dt": "Payment Entry",
     "fieldname": "quickbooks_journal_id",
     "fieldtype": "Data",
-    "label": "QuickBooks Journal Entry ID (supplier advance)",
+    "label": "QuickBooks Journal Entry ID (advance / deduction)",
     "read_only": 1,
     "no_copy": 1,
     "insert_after": "quickbooks_entity"

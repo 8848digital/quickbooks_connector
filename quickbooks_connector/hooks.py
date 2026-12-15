@@ -15,7 +15,7 @@ fixtures = [
         "dt": "Custom Field",
         "filters": [
             ["dt", "in", [
-                "Customer", "Supplier", "Item",
+                "Customer", "Supplier", "Item", "Account",
                 "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry"
             ]],
             ["fieldname", "like", "quickbooks_%"]
@@ -30,7 +30,7 @@ custom_fixtures = [
         "dt": "Custom Field",
         "filters": [
             ["dt", "in", [
-                "Customer", "Supplier", "Item",
+                "Customer", "Supplier", "Item", "Account",
                 "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry"
             ]],
             ["fieldname", "like", "quickbooks_%"]
@@ -48,12 +48,13 @@ doctype_js = {
     "Quickbooks Setting": "public/js/quickbooks_setting.js",
     "Sales Invoice": "public/js/sales_invoice.js",
     "Purchase Invoice": "public/js/purchase_invoice.js",
-    "Payment Entry": "public/js/payment_entry.js"
+    "Payment Entry": "public/js/payment_entry.js",
+    "Journal Entry": "public/js/journal_entry.js"
 }
 
 doctype_list_js = {
-    "Sales Invoice": "public/js/sales_invoice_list.js",
-    "Purchase Invoice": "public/js/purchase_invoice_list.js",
+    "Sales Invoice": ["public/js/qb_list_common.js", "public/js/sales_invoice_list.js"],
+    "Purchase Invoice": ["public/js/qb_list_common.js", "public/js/purchase_invoice_list.js"],
     "Payment Entry": "public/js/payment_entry_list.js"
 }
 
@@ -76,7 +77,12 @@ doc_events = {
         "on_cancel": "quickbooks_connector.qb_payment_hooks.on_payment_entry_cancel"
     },
     "Journal Entry": {
-        "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend"
+        "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
+        "on_submit": "quickbooks_connector.qb_journal_hooks.on_journal_entry_submit",
+        "on_cancel": "quickbooks_connector.qb_journal_hooks.on_journal_entry_cancel"
+    },
+    "Unreconcile Payment": {
+        "on_submit": "quickbooks_connector.qb_journal_hooks.on_unreconcile_submit"
     },
     "Customer": {
         "on_update": "quickbooks_connector.qb_customer_hooks.on_customer_update"

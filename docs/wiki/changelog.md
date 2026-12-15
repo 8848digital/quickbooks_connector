@@ -2,6 +2,17 @@
 
 What changed in the connector, newest first.
 
+## 15 Dec 2026: Reconciliation both ways and Journal Entries (sprint day 2)
+
+- **New:** [Journal Entry](journal-entry.md) push: accounts created on demand, customer / vendor on receivable and payable lines, one currency, invoice references linked by a $0 payment, cancel deletes links then the journal, amend updates the same journal. **Auto Push Journal Entry on Submit** setting and a **Push to QuickBooks** button.
+- **New:** Journal Entry pull: new journals created, financial edits cancel and amend, deletes cancel; the connector's own journals are skipped.
+- **New:** [Reconciliation](reconciliation.md): Payment Reconciliation (also credit / debit note allocation) and Unreconcile Payment are sent to QuickBooks; link changes made in QuickBooks re-link the same Payment Entry (no cancel and amend).
+- **New:** a Payment Entry can pay a Journal Entry.
+- **New:** the [balance check](balance-check.md) compares each party's **net** balance per currency first.
+- **Changed:** Sales Invoice and Purchase Invoice lists keep ERPNext's own status indicator; the QuickBooks status is a column and a filter.
+- **Fixed:** a QuickBooks payment that applies a Payment Entry's own deduction journal is allocated correctly on pull.
+- Checked on the sandbox: journal push and pull, reconciliation, advances, push regression, balance check.
+
 ## 14 Dec 2026: Payment Entry push (sprint day 1)
 
 - **New:** Payment Entries are sent to QuickBooks: Receive → Payment, Pay → Bill Payment (check or credit card), advances, deductions, credit notes, EUR, cancel and amend. See [Payment Entry](payment-entry.md).

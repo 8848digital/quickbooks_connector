@@ -15,6 +15,8 @@ The QuickBooks fields are at the top of the Sales Invoice form:
 | QuickBooks Doc Number | The number in QuickBooks: the ERPNext invoice number (shortened to 21 characters if longer). |
 | QuickBooks Last Sync | When it was last sent or pulled. |
 
+In the **Sales Invoice list**, the status indicator stays ERPNext's own (Paid, Unpaid, Overdue…). It shows **Sync Error** or **QB Tax Warning** instead only when the QuickBooks sync needs attention. **QuickBooks Sync Status** is a list column and a filter.
+
 ## 2. Push an invoice
 
 There are three ways:

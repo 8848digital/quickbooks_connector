@@ -10,6 +10,8 @@ Payments received and bills paid in QuickBooks arrive in ERPNext as Payment Entr
 | Part of a payment **not applied** | The unallocated part of the Payment Entry: an advance you can use later |
 | **Pay bills** | Payment Entry (Pay) allocated to the Purchase Invoices |
 | A $0 payment that only applies a **credit memo** or **vendor credit** | No Payment Entry; a Credit Note / Debit Note journal entry links the credit to the invoice or bill |
+| A payment whose invoices change, **same total** | The same Payment Entry is re-linked (reconcile / unreconcile), no cancel and amend. See [Reconciliation](reconciliation.md) |
+| A $0 payment that applies an ERPNext Payment Entry's deduction journal | The unallocated amount of that Payment Entry is allocated to the invoice |
 
 ### Example
 

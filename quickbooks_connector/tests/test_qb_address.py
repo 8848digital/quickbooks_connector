@@ -198,11 +198,14 @@ class TestInboundCustomerSync(unittest.TestCase):
 		from quickbooks_connector import qb_customer_hooks
 
 		doc = SimpleNamespace(name="Cust A", quickbooks_id="14", flags=frappe._dict())
-		with mock.patch.object(qb_customer_hooks, "sync_customer_to_qb") as push, mock.patch(
+		# the push returns what blocked it (None: nothing); a bare MagicMock would
+		# read as "blocked" and write a real Error Log row on every test run
+		with mock.patch.object(qb_customer_hooks, "sync_customer_to_qb", return_value=None) as push, mock.patch(
 			"quickbooks_connector.api.get_settings", return_value=make_settings()
-		):
+		), mock.patch("quickbooks_connector.qb_issues.resolve"), mock.patch.object(frappe, "log_error") as log_error:
 			qb_customer_hooks.on_customer_update(doc)
 		push.assert_called_once_with(doc, "14")
+		log_error.assert_not_called()
 
 
 def tearDownModule():

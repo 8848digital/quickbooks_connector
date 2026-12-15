@@ -2,7 +2,11 @@
 
     bench --site <site> execute quickbooks_connector.reconcile.run
 
-Per customer and per vendor, per currency: the open balance in QuickBooks
+1. Net balance per customer and per vendor, per currency: QuickBooks
+   Customer / Vendor Balance against the ERPNext Payment Ledger (open
+   invoices and bills minus unapplied payments, advances and credits), with
+   the differing open items of each mismatch (reconcile_net.py).
+2. Open invoices and bills per customer and per vendor, per currency: the open balance in QuickBooks
 (Invoices / Bills with Balance > 0, in the document currency) against the
 ERPNext outstanding of submitted Sales / Purchase Invoices (not returns,
 outstanding > 0, same company). Every mismatch is broken down by document:
@@ -38,8 +42,10 @@ def run(company=None):
 	company = company or settings.company
 	api = QuickBooksAPI()
 	home = frappe.get_cached_value("Company", company, "default_currency")
-	print(f"Open balances, QuickBooks vs ERPNext · company {company} · read-only\n")
-	summary = {}
+	print(f"Balances, QuickBooks vs ERPNext · company {company} · read-only\n")
+	from quickbooks_connector.reconcile_net import compare_net
+
+	summary = compare_net(api, company, home)
 	for label, entity, party_ref, doctype, party_doctype, party_field in SIDES:
 		qbo = _qbo_open(api, entity)
 		erp = _erp_open(doctype, party_field, company)

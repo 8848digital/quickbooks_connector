@@ -193,9 +193,12 @@ These Payment Entries are not sent. The push stops with status **Error** and a S
 - Parties other than Customer and Supplier (Employee, Shareholder…).
 - Taxes on a Payment Entry, and advances booked in a separate party account.
 - Deductions on a **supplier advance** (a Pay entry with no bill in **Payment References**).
-- A Payment Entry that refers to a **Journal Entry**.
 
 Sales Order and Purchase Order references are sent as an **unapplied** amount: QuickBooks has no link to orders.
+
+A **Journal Entry** reference is supported: the journal is sent first if needed, then applied in the payment. See [Journal Entry](journal-entry.md).
+
+Changing the allocations later (Payment Reconciliation, Unreconcile Payment) updates the QuickBooks payment. See [Reconciliation](reconciliation.md).
 
 See [Limitations and roadmap](limitations-and-roadmap.md).
 
@@ -206,6 +209,8 @@ A payment pushed from ERPNext comes back in the next pull as "own push from ERPN
 ## Related topics
 
 - [Payments and bill payments from QuickBooks](payments-from-quickbooks.md)
+- [Reconciliation](reconciliation.md)
+- [Journal Entry](journal-entry.md)
 - [Sales Invoice and credit notes](sales-invoice-and-credit-notes.md)
 - [Purchase Invoice and debit notes](purchase-invoice-and-debit-notes.md)
 - [Multi-currency](multi-currency.md)

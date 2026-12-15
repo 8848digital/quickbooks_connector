@@ -1,6 +1,10 @@
 # Balance check (reconcile)
 
-The balance check compares every customer's and vendor's open balance in QuickBooks with ERPNext, per currency, so you can prove that both systems agree. It only reads: nothing is changed in either system.
+The balance check compares every customer's and vendor's balance in QuickBooks with ERPNext, per currency, so you can prove that both systems agree. It only reads: nothing is changed in either system.
+
+It runs two checks:
+- **Net balance** per party: open invoices or bills minus unapplied payments, advances and credits. This is the customer's or vendor's **Balance** in QuickBooks.
+- **Open documents** per party: open invoices or bills only, with the documents that explain a difference.
 
 ## 1. Run it
 
@@ -27,7 +31,7 @@ Open balances, QuickBooks vs ERPNext · company US Test Co · read-only
 === Vendors (Bill vs Purchase Invoice)
   Party                                        Ccy   QuickBooks     ERPNext      Diff
 
-Summary: Customers: 3 match, 0 mismatch · Vendors: 0 match, 0 mismatch
+Summary: Net Customers: 3 match, 0 mismatch · Net Vendors: 0 match, 0 mismatch · Customers: 3 match, 0 mismatch · Vendors: 0 match, 0 mismatch
 ```
 
 This is the result at the end of the [End-to-end example](end-to-end-example.md). Parties with nothing open on either side are not listed.
@@ -41,7 +45,18 @@ This is the result at the end of the [End-to-end example](end-to-end-example.md)
 | ERPNext | Sum of outstanding amounts of submitted Sales / Purchase Invoices (not returns). |
 | Diff | ERPNext − QuickBooks. |
 
-**Expected result:** every line ✓ and **0 mismatch** in the summary.
+**Expected result:** every line ✓ and **0 mismatch** for all four checks in the summary.
+
+### Net balance
+
+The output starts with two blocks, **Net Customers** and **Net Vendors**, in the same columns. A ✗ line is followed by the documents or payments that differ, for example:
+
+```text
+✗ Lakeside Gardens                             USD      -100.00     -200.00   -100.00
+      ACC-PAY-2026-00048 / Payment 428: ERPNext -200.00, QuickBooks -100.00
+```
+
+A negative balance is money the party has paid in advance (or a credit). Journals, deductions and supplier advances show as QuickBooks 0.00 in these detail lines; only their total counts in the net balance.
 
 ## 3. What to do with a mismatch
 

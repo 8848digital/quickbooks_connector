@@ -17,7 +17,9 @@ The QuickBooks Connector keeps ERPNext and QuickBooks Online in step, so your ac
 | Payment Entry, supplier (Pay) | ✅ Bill Payment (check or credit card) | ✅ Bill Payment | A supplier advance goes as a Journal Entry |
 | QuickBooks Expense, Check, Credit card credit | – | ✅ Paid Purchase Invoice or Journal Entry | |
 | Account | ✅ Created when a payment needs it | ✅ **Sync Accounts**; created when a pulled document needs it | |
-| Journal Entry, Internal Transfer, refunds | Coming next | Coming next | See [Limitations and roadmap](limitations-and-roadmap.md) |
+| Journal Entry | ✅ Journal Entry (submit, amend, cancel); invoice references linked by a $0 payment | ✅ Journal Entry (new, edit, delete) | See [Journal Entry](journal-entry.md) |
+| Payment Reconciliation, Unreconcile Payment | ✅ The payment or credit is re-linked | ✅ Link changes re-link the same Payment Entry | See [Reconciliation](reconciliation.md) |
+| Internal Transfer, refunds | Coming next | Coming next | See [Limitations and roadmap](limitations-and-roadmap.md) |
 
 ## 2. How it works
 
