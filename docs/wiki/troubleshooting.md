@@ -1,0 +1,57 @@
+# Troubleshooting
+
+Symptoms you may see, why they happen, and how to fix them. Most problems also show up as a Sync Issue on the [Sync Dashboard](sync-dashboard-and-sync-issues.md), with the reason.
+
+## 1. Connection and pull
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| "Not connected to QuickBooks", token errors, 401 | The access token couldn't be refreshed. | Quickbooks Setting > **Refresh Tokens**, then **Test Connection**. If it still fails, **Connect to QuickBooks** again. |
+| Connect opens an Intuit error about the redirect URI | **Redirect URI** differs from the Intuit app. | Make them exactly the same. See [Installation](installation-and-connecting.md). |
+| Nothing new after **Pull from QuickBooks** | QuickBooks saved the record a few seconds late, or it wasn't saved. | Wait 10 seconds and pull again. Check that you clicked **Save** in QuickBooks. |
+| "Another pull is already running; try again in a minute" | The 5-minute job or another user is pulling. | Wait a minute and press again. |
+| A row shows *Failed* in the pull window | That record couldn't be brought in. | Open the Sync Dashboard: the issue gives the reason. Fix it and click **Retry**. |
+
+## 2. Push
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Invoice or bill submitted in ERPNext but not in QuickBooks | Auto push is off. | Tick **Auto Push Sales Invoice on Submit** / **Auto Push Purchase Invoice on Submit**, or use **QuickBooks > Push to QuickBooks** on the document. |
+| Payment Entry stays **Pending** | The background job hasn't run: workers stopped. | Start the bench workers. Then reload the form; or use **Push to QuickBooks**. |
+| Payment Entry **Error** "Not supported yet: …" | Internal Transfer, refund, Employee party, taxes or a Journal Entry reference. | Not built yet. Enter it in QuickBooks by hand, then **Ignore** the issue. See [Limitations and roadmap](limitations-and-roadmap.md). |
+| "Duplicate Name Exists" | A customer and a vendor can't share a name in QuickBooks. | Rename the ERPNext customer or supplier, then **Retry**. |
+| "QuickBooks can't make vendor … inactive while it has an open balance" (orange message) | The supplier has open bills in QuickBooks. | Untick **Disabled**, Save; cancel or pay the open bills; tick **Disabled** again. The Sync Issue closes by itself. |
+| Bill payment fails: the account is not a bank or credit card account | The ERPNext account maps to a QuickBooks account of another type (for example Undeposited Funds). | Add a row in **Account Links** that maps it to a QuickBooks bank or card account. |
+| A QuickBooks account is missing for a payment | No account with the same name and no Account Link. | Add an **Account Links** row, or create the account in QuickBooks with the same name. |
+| Error mentions a closed accounting period | The posting date is in a period closed in QuickBooks or ERPNext. | Open the period, or use a date in an open period, then **Retry**. |
+| Invoice status **Synced with Warning** | QuickBooks' sales tax differs from ERPNext's. | Compare the tax on both invoices. See [US sales tax](us-sales-tax.md). |
+
+## 3. Credits and balances
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Credit memo unapplied in QuickBooks; ERPNext asks you to reconcile later | **Update Outstanding for Self** was ticked on the credit note. | Expected: both systems keep the credit open. Make the credit note with it unticked to apply it at once, or allocate it in a Payment Entry. |
+| A credit was applied to **another** invoice in QuickBooks | QuickBooks' **Automatically apply credits** is on: it applies credits to the oldest open invoice. | Turn it off in QuickBooks (**Settings > Account and settings > Advanced > Automation**). The pull follows what QuickBooks did, so both systems still agree. |
+| A pulled payment fails: "QuickBooks CreditMemo … applied by Payment … is not in ERPNext" | The credit memo or the invoice it was applied to isn't in ERPNext. | Pull or import the missing document (**Import from QuickBooks**), then **Retry**. |
+| Balance check shows a mismatch | See [Balance check](balance-check.md). | |
+
+## 4. Items and quantities
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Quantity like 3.5 refused | The item is a stock item with stock movements, and its unit must be a whole number. | Use a whole quantity, or allow fractions on the unit. Items without stock movements are moved to the unit **QuickBooks Unit** automatically. |
+| "UOM Nos cannot be removed from the Item as Item Price … uses it" | Older versions couldn't move an item with prices to **QuickBooks Unit**. | Fixed: the item's prices move with it. Pull again. |
+| "QuickBooks invoice … has no lines ERPNext can use" | The QuickBooks invoice has only description or subtotal lines (seen on Intuit sample data). | Add a product line in QuickBooks, or **Ignore** the issue. |
+
+## 5. Still stuck
+
+1. Open the Sync Issue and read **Details**.
+2. Open **Quickbooks Sync Log** for the full request and answer.
+3. Run the [balance check](balance-check.md) to see what differs.
+
+## Related topics
+
+- [Sync Dashboard and Sync Issues](sync-dashboard-and-sync-issues.md)
+- [Balance check](balance-check.md)
+- [Limitations and roadmap](limitations-and-roadmap.md)
+- [Settings reference](settings-reference.md)

@@ -1,0 +1,62 @@
+# Payments and bill payments from QuickBooks
+
+Payments received and bills paid in QuickBooks arrive in ERPNext as Payment Entries, allocated to the same invoices and bills.
+
+## 1. What each payment becomes
+
+| QuickBooks | ERPNext |
+|---|---|
+| **Receive payment** applied to invoices | Payment Entry (Receive) allocated to those Sales Invoices |
+| Part of a payment **not applied** | The unallocated part of the Payment Entry: an advance you can use later |
+| **Pay bills** | Payment Entry (Pay) allocated to the Purchase Invoices |
+| A $0 payment that only applies a **credit memo** or **vendor credit** | No Payment Entry; a Credit Note / Debit Note journal entry links the credit to the invoice or bill |
+
+### Example
+
+1. In QuickBooks, click **+ New > Receive payment**: customer **Sunrise Landscaping**, amount $100, tick the invoice pulled earlier.
+2. Click **Save and close**.
+3. In ERPNext, click **Pull from QuickBooks**.
+
+**Expected result**
+
+| | QuickBooks | ERPNext |
+|---|---|---|
+| Payment | $100 applied to the invoice | Payment Entry $100 allocated to the Sales Invoice (result *Created*) |
+| Invoice | Balance = total − 100 | **Partly Paid**, same outstanding |
+
+## 2. Payments that come with their documents
+
+When an invoice, credit memo, bill or vendor credit is pulled, the payments QuickBooks links to it are fetched and pulled too, whatever their date. So an invoice imported today arrives with the payment made on it last month.
+
+A payment that pays an invoice not in ERPNext is allocated only to the invoices ERPNext has; the rest stays unallocated. A payment that applies a **credit** to an invoice not in ERPNext fails with a Sync Issue instead of putting the credit elsewhere. Pull or import the missing invoice, then **Retry**.
+
+## 3. Changes made later in QuickBooks
+
+| In QuickBooks | In ERPNext |
+|---|---|
+| The payment is changed (amount or invoices) | The Payment Entry is cancelled and amended with the new allocation |
+| The payment is voided or deleted | The Payment Entry is cancelled |
+| The invoice it pays is edited or voided | See [Edits, voids and deletes in QuickBooks](edits-voids-and-deletes.md) |
+
+## 4. Cancelling a pulled payment in ERPNext
+
+You can cancel a pulled Payment Entry in ERPNext. The connector then frees the invoices in QuickBooks too:
+
+| Pulled from | On cancel in ERPNext |
+|---|---|
+| QuickBooks **Payment** | Voided, else **set to $0** (QuickBooks often refuses to void through the connection; $0 frees the invoices the same way). A green message says which. |
+| QuickBooks **Bill Payment** | **Deleted** (QuickBooks can't void it), after a comment and a Sync Log entry record what it was. |
+
+### Example
+
+1. In QuickBooks, receive $40 from Sunrise Landscaping on an invoice. Pull.
+2. In ERPNext, open the new Payment Entry and click **Cancel**.
+
+**Expected result:** a green message "QuickBooks payment … voided" or "… set to 0". The invoice balance goes back up by $40 in both systems.
+
+## Related topics
+
+- [Payment Entry](payment-entry.md) (to QuickBooks)
+- [Invoices, credit memos and sales tax](invoices-credit-memos-and-sales-tax.md)
+- [Edits, voids and deletes in QuickBooks](edits-voids-and-deletes.md)
+- [How pulling works](how-pulling-works.md)

@@ -1,0 +1,98 @@
+# Sync Dashboard and Sync Issues
+
+Every record that fails to sync opens a **Sync Issue** with a plain reason. The **Sync Dashboard** shows them in one place, retries them, and tells you whether the connection is healthy.
+
+## 1. Open the dashboard
+
+**Go to:** QuickBooks Integration > Sync Dashboard (or Quickbooks Setting > Sync > Sync Dashboard)
+
+| Part | What it shows |
+|---|---|
+| Cards | **Open issues**, **Resolved in 24 h**, **Last pull**, **Next automatic retry** |
+| Open issues by type / by QuickBooks record | Counts per error type and per QuickBooks record type |
+| Status | Connection, **Auto pull (5 min)** and **Auto retry** on or off, **Access token valid until** |
+| Linked records | How many records are linked, per type |
+| Open issues table | Issue, Status, Direction, QuickBooks record, ERPNext document, Reason, Tries, Next retry, and **Retry** / **Ignore** buttons |
+
+Buttons at the top: **Sync now** (pulls from QuickBooks), **Retry all failed**. The menu has **All Sync Issues**, **Entity Map**, **Sync Log** and **Quickbooks Setting**.
+
+> 📷 Screenshot: the QuickBooks Sync Dashboard with the cards and the open issues table.
+
+## 2. The Sync Issue form
+
+**Go to:** QuickBooks Integration > Sync Issues
+
+| Field | Description |
+|---|---|
+| Resolution | **Open**, **Resolved** or **Ignored**. |
+| Status | Validation Error, Error, Partial, Skipped or Success. |
+| Error Type | See the table below. |
+| Direction | **Push** (ERPNext → QuickBooks) or **Pull** (QuickBooks → ERPNext). |
+| Operation | What was being done, for example Create, Update, Cancel. |
+| Attempts / Next Automatic Retry | How many tries so far, and when the next one runs. |
+| QuickBooks Entity / QuickBooks ID / QuickBooks Number | The QuickBooks record. |
+| ERPNext DocType / ERPNext Document | The ERPNext document. |
+| Message / Details | The reason, and the technical details. |
+| First Seen / Last Seen / Resolved By / Resolved On | History. |
+
+### Error types
+
+| Error Type | Typical cause | What to do |
+|---|---|---|
+| Closed Period | The date is in a closed accounting period. | Open the period or change the date, then Retry. |
+| Missing Mapping | An account, item, customer or setting is missing. | Create or map it, then Retry. |
+| Validation | QuickBooks or ERPNext refused the data, for example a duplicate name or "Not supported yet". | Fix the data, then Retry; or Ignore. |
+| Total Mismatch | Totals or tax differ between the two systems. | Check both documents. |
+| API Error | QuickBooks didn't answer or returned an error. | Usually fixed by the automatic retry. |
+| Stale Object | The record changed in QuickBooks meanwhile. | Retried automatically. |
+| Has Payments | An edit in QuickBooks needs a manual amend in ERPNext. | Amend the document by hand. |
+
+## 3. Retries
+
+**Automatic.** With **Retry Failed Syncs Automatically** on, an open issue is retried after **1 min, 5 min, 30 min, 2 h and 6 h**. After that it waits for you.
+
+**By hand.**
+
+1. Open the Sync Issue.
+2. Fix the cause (for example rename the customer).
+3. Click **Retry**.
+
+**Expected result:** the issue becomes **Resolved** and the record is in the other system. If it fails again, **Attempts** goes up and the message shows the new reason.
+
+Other actions on the form:
+
+| Button | What it does |
+|---|---|
+| Actions > Mark Resolved | Close the issue without retrying (you fixed it another way). |
+| Actions > Ignore | Close the issue and stop retrying (for example a QuickBooks sample record you don't want). |
+| View > Open ERPNext Document | Opens the ERPNext document. |
+| View > View in QuickBooks | Opens the record in QuickBooks. |
+
+:::note
+An issue also closes by itself when the same record syncs successfully later, for example when you push the document again.
+:::
+
+## 4. Example: duplicate name
+
+1. In ERPNext, create Customer **Greenleaf Nursery** (QuickBooks already has a **vendor** with that name).
+2. Create and submit a Sales Invoice for it.
+3. Open the Sync Dashboard.
+
+**Expected result:** an open issue "Duplicate Name Exists", Direction Push.
+
+4. Change the customer's **Customer Name** to `Greenleaf Nursery Customer` and save.
+5. Open the Sync Issue and click **Retry**.
+
+**Expected result:** the issue is **Resolved**; the invoice is in QuickBooks.
+
+## 5. Linked records and the log
+
+- **QuickBooks Entity Map** (*Linked Records*): one row per linked record: ERPNext document, QuickBooks entity and ID, **Created In** (ERPNext or QuickBooks), **Status** (Linked, Cancelled, Deleted in QuickBooks), last direction and SyncToken.
+- **Quickbooks Sync Log**: every call to QuickBooks, with status Success, Failed or Info.
+
+## Related topics
+
+- [Troubleshooting](troubleshooting.md)
+- [Balance check](balance-check.md)
+- [How pulling works](how-pulling-works.md)
+- [Developer reference](developer-reference.md)

@@ -30,7 +30,7 @@ The CEO deadline replaces the 67–77 day plan with a 3-day sprint. **Only the i
 - A Payment Entry dated before the Sync Start Date is still pushed when asked (the button), but never by the auto push.
 - Pull: a QuickBooks document whose DocNumber is an ERPNext document's name is imported only when that ERPNext document is linked to another QuickBooks record **and** belongs to another party (the naming series was reused). Anything less certain is still skipped as our own push.
 - Pull: a QuickBooks payment that applies a credit to an invoice that is not in ERPNext fails with a Sync Issue naming the invoice. The credit is never spread over the other invoices.
-- Pull: an item sold in fractional quantities moves to the unit "Unit" together with its Item Prices (1:1, same price).
+- Pull: an item sold in fractional quantities moves to the unit "QuickBooks Unit" together with its Item Prices (1:1, same price).
 
 **Status:** Day 1 ✅ done 14 Dec (one day early). Evidence is in [SPRINT_RESULTS.md](SPRINT_RESULTS.md). Full suite 307/307, E1–E6 ✅, `reconcile.run` 0 mismatches.
 

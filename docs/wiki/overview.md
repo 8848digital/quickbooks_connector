@@ -1,0 +1,77 @@
+# Overview
+
+The QuickBooks Connector keeps ERPNext and QuickBooks Online in step, so your accountant can work in either system and both show the same customers, invoices, bills, payments and balances.
+
+## 1. What syncs in each direction
+
+| Document | ERPNext → QuickBooks | QuickBooks → ERPNext | Notes |
+|---|---|---|---|
+| Customer | ✅ Created when first needed; name, email, phone, billing address and Disabled sent on save | ✅ Created when a pulled document needs it; **Sync Customers** imports all | A customer and a vendor can't share a name in QuickBooks |
+| Supplier | ✅ Same as Customer | ✅ Same as Customer | |
+| Item | ✅ Created when first needed; description and Disabled sent on save | ✅ Created when a pulled document needs it; **Sync Items** imports all | |
+| Sales Invoice | ✅ Invoice (submit, amend, cancel) | ✅ Invoice (new, edit, void, delete) | |
+| Credit note (Sales Invoice return) | ✅ Credit Memo | ✅ Credit Memo | Credits applied in QuickBooks are linked in ERPNext |
+| Purchase Invoice | ✅ Bill | ✅ Bill | |
+| Debit note (Purchase Invoice return) | ✅ Vendor Credit | ✅ Vendor Credit | |
+| Payment Entry, customer (Receive) | ✅ Payment | ✅ Payment | Advances, deductions and credit notes included |
+| Payment Entry, supplier (Pay) | ✅ Bill Payment (check or credit card) | ✅ Bill Payment | A supplier advance goes as a Journal Entry |
+| QuickBooks Expense, Check, Credit card credit | – | ✅ Paid Purchase Invoice or Journal Entry | |
+| Account | ✅ Created when a payment needs it | ✅ **Sync Accounts**; created when a pulled document needs it | |
+| Journal Entry, Internal Transfer, refunds | Coming next | Coming next | See [Limitations and roadmap](limitations-and-roadmap.md) |
+
+## 2. How it works
+
+```mermaid
+flowchart LR
+    subgraph ERPNext
+      A[Submit / Cancel / Amend]
+      P[Pulled documents]
+    end
+    subgraph QuickBooks Online
+      Q[Records]
+    end
+    A -- "push (on submit, button or bulk)" --> Q
+    Q -- "pull (button or every 5 minutes)" --> P
+    A -. "Entity Map + SyncToken" .- Q
+```
+
+1. **Push.** When you submit, cancel or amend a document in ERPNext, the connector sends it to QuickBooks: at once for invoices and bills, in the background for payments.
+2. **Pull.** QuickBooks records created or changed since the last pull are brought into ERPNext, when you press **Pull from QuickBooks** or every 5 minutes if auto pull is on.
+3. **No loops.** A pulled document is never pushed back, and a pushed record is never pulled back as a new document.
+4. **Every failure is kept.** A record that can't sync opens a Sync Issue with a plain reason. It is retried automatically, and you can retry it by hand.
+
+## 3. Key terms
+
+| Term | Meaning |
+|---|---|
+| Push | Sending a record from ERPNext to QuickBooks. |
+| Pull | Bringing a record from QuickBooks into ERPNext. |
+| Entity Map | The list that says which ERPNext document belongs to which QuickBooks record (**QuickBooks Entity Map**). One row per link. |
+| Sync Issue | A record that failed to sync, with the reason and the retry schedule (**QuickBooks Sync Issue**). |
+| SyncToken | QuickBooks' version number for a record. It goes up every time the record changes. The connector stores it to tell "changed in QuickBooks" from "the same record we sent". |
+| Sync Log | The history of every call to QuickBooks (**Quickbooks Sync Log**). |
+
+:::note
+The connector works with **one ERPNext company** and **one QuickBooks company**, both set in Quickbooks Setting. Documents of other companies are not synced.
+:::
+
+## 4. The example used in this guide
+
+Every page uses the same fictional US company, so you can follow it from start to end:
+
+| What | Name |
+|---|---|
+| Customer (US sales tax) | **Sunrise Landscaping**, Oakland, CA |
+| Item | **HOSE-01**, "Garden Hose 50 ft" |
+| Supplier | **Greenleaf Nursery** |
+| EUR customer | **Berlin Gartenbau** |
+
+The full story is on [End-to-end example](end-to-end-example.md).
+
+## Related topics
+
+- [Installation and connecting to QuickBooks](installation-and-connecting.md)
+- [Settings reference](settings-reference.md)
+- [Payment Entry](payment-entry.md)
+- [How pulling works](how-pulling-works.md)
+- [Limitations and roadmap](limitations-and-roadmap.md)
