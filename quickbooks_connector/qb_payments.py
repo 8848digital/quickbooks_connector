@@ -252,9 +252,11 @@ def build_payment_entry(ctx, spec, record, party, allocations):
 		from quickbooks_connector import qb_currency
 
 		party_account = qb_currency.party_account(spec.party_type, party, company, currency)
-	bank = ctx.settings.get("default_account")
-	if not bank:
-		frappe.throw(_("Set 'Default Account' (the bank or cash account for payments) in Quickbooks Setting"))
+	from quickbooks_connector import qb_payment_accounts
+
+	bank = qb_payment_accounts.payment_account(ctx.settings, company, record, currency)
+	# a bank in the payment currency (EUR Petty Cash for a EUR payment) takes the payment amount
+	bank_rate = rate if frappe.get_cached_value("Account", bank, "account_currency") == currency else 1
 	total = flt(record.get("TotalAmt"))
 	posting_date = getdate(record.get("TxnDate"))
 	ref_no = record.get("PaymentRefNum") or record.get("DocNumber") or f"QB-{record['Id']}"
@@ -277,10 +279,10 @@ def build_payment_entry(ctx, spec, record, party, allocations):
 	})
 	if spec.payment_type == "Receive":
 		pe.update({"paid_from": party_account, "paid_to": bank, "paid_amount": total,
-			"source_exchange_rate": rate, "target_exchange_rate": 1, "received_amount": flt(total * rate, 2)})
+			"source_exchange_rate": rate, "target_exchange_rate": bank_rate, "received_amount": flt(total * rate / bank_rate, 2)})
 	else:
 		pe.update({"paid_from": bank, "paid_to": party_account, "received_amount": total,
-			"target_exchange_rate": rate, "source_exchange_rate": 1, "paid_amount": flt(total * rate, 2)})
+			"target_exchange_rate": rate, "source_exchange_rate": bank_rate, "paid_amount": flt(total * rate / bank_rate, 2)})
 	_set_references(pe, spec, allocations)
 	return pe
 
