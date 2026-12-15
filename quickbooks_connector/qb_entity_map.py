@@ -41,6 +41,30 @@ def get(entity, qbo_id, realm=None):
 	return frappe.get_doc(DOCTYPE, name) if name else None
 
 
+def linked_document(entity, qbo_id, doctypes):
+	"""
+	(doctype, name, docstatus) of the document the Entity Map links to this
+	QuickBooks record, when it is one of doctypes and not a draft. The pull
+	checks it after the id field, so a document whose id field is empty is
+	not created a second time.
+
+	Parameters:
+		entity (str, required): The QuickBooks entity.
+		qbo_id (str, required): The QuickBooks id.
+		doctypes (tuple, required): Accepted ERPNext doctypes.
+
+	Returns:
+		tuple | None
+	"""
+	row = get(entity, qbo_id)
+	if not row or row.status != "Linked" or row.reference_doctype not in doctypes:
+		return None
+	docstatus = frappe.db.get_value(row.reference_doctype, row.reference_name, "docstatus")
+	if docstatus not in (1, 2):
+		return None
+	return row.reference_doctype, row.reference_name, docstatus
+
+
 def for_document(doctype, name, role="Main"):
 	"""The document's own QuickBooks record (role Main), or the record the
 	connector made for it in another role."""

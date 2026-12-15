@@ -106,7 +106,10 @@ def linked(record_id):
 			"docstatus": docstatus}, "name", order_by="creation desc")
 		if name:
 			return name, docstatus
-	return None
+	from quickbooks_connector import qb_entity_map
+
+	row = qb_entity_map.linked_document(ENTITY, record_id, (DOCTYPE,))
+	return row[1:] if row else None
 
 
 def build(ctx, record, amended_from=None):

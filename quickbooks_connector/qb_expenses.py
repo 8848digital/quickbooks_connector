@@ -32,7 +32,9 @@ def linked(record_id):
 				"docstatus": docstatus}, "name", order_by="creation desc")
 			if name:
 				return doctype, name, docstatus
-	return None
+	from quickbooks_connector import qb_entity_map
+
+	return qb_entity_map.linked_document(ENTITY, record_id, ("Purchase Invoice", "Journal Entry"))
 
 
 def wants_purchase_invoice(record):

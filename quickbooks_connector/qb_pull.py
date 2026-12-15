@@ -454,9 +454,16 @@ class PullContext:
 		from quickbooks_connector import qb_issues
 		from quickbooks_connector.api import log_action
 
+		from quickbooks_connector import qb_push_lock
+
+		qb_id = str(record.get("Id"))
+		try:
+			qb_push_lock.hold_pull(entity, qb_id)
+		except qb_push_lock.PushBusy as e:
+			self.note("failed", entity, record, str(e))  # the cursor stays: the next pull reads it again
+			return
 		savepoint = "qb_pull_record"
 		frappe.db.savepoint(savepoint)
-		qb_id = str(record.get("Id"))
 		self._partial.discard((entity, qb_id))
 		skipped_before = len(self.skipped)
 		try:

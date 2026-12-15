@@ -108,3 +108,59 @@ class TestLatestRows(unittest.TestCase):
 		latest = qb_entity_map.rows_for_document("Payment Entry", name, latest=True)
 		self.assertEqual([(r.qbo_entity, r.qbo_id, r.link_role) for r in plain], [(r.qbo_entity, r.qbo_id, r.link_role) for r in latest])
 		frappe.db.rollback()  # free the row locks
+
+
+class TestPullGuard(unittest.TestCase):
+	"""Gap audit #5: one pull of a QuickBooks record at a time; the linked
+	lookups also read the Entity Map."""
+
+	def setUp(self):
+		frappe.flags.qb_test_push_lock = True
+		qb_push_lock.release_all()
+
+	def tearDown(self):
+		qb_push_lock.release_all()
+		frappe.flags.qb_test_push_lock = False
+
+	def test_busy_record_is_failed_without_running_and_keeps_the_cursor(self):
+		from types import SimpleNamespace
+
+		from quickbooks_connector import qb_pull
+
+		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		record = {"Id": "PULL-LOCK-1", "MetaData": {"LastUpdatedTime": "2026-12-01T10:00:00-08:00"}}
+		other = frappe.cache().lock("quickbooks_pull_lock:Payment:PULL-LOCK-1", timeout=30)
+		self.assertTrue(other.acquire(blocking=False))  # the other pull holds it
+		ran = []
+		try:
+			with mock.patch.object(qb_push_lock, "WAIT_SECONDS", 1), mock.patch("quickbooks_connector.qb_issues.record_failure") as issue:
+				ctx.run_in_savepoint("Payment", record, lambda: ran.append(1))
+		finally:
+			other.release()
+		self.assertEqual((ran, len(ctx.failed)), ([], 1))
+		issue.assert_not_called()
+		self.assertLess(ctx.next_cursor(frappe.utils.now_datetime()), frappe.utils.get_datetime("2026-12-02"))
+
+	def test_pull_holds_the_record_lock_while_it_applies(self):
+		from types import SimpleNamespace
+
+		from quickbooks_connector import qb_pull
+
+		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		probe = frappe.cache().lock("quickbooks_pull_lock:Purchase:PULL-LOCK-2", timeout=5)
+		held = []
+		with mock.patch.object(frappe.db, "commit"):
+			ctx.run_in_savepoint("Purchase", {"Id": "PULL-LOCK-2"}, lambda: held.append(probe.acquire(blocking=False)))
+		self.assertEqual(held, [False])
+
+	def test_linked_lookups_fall_back_to_the_entity_map(self):
+		from quickbooks_connector import qb_entity_map, qb_expenses, qb_journal_pull
+
+		row = frappe._dict(status="Linked", reference_doctype="Journal Entry", reference_name="JE-X")
+		with mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, f, *a, **k: 1 if dt == "Journal Entry" and f == "JE-X" else None), \
+			mock.patch.object(qb_entity_map, "get", return_value=row):
+			self.assertEqual(qb_expenses.linked("9"), ("Journal Entry", "JE-X", 1))
+			self.assertEqual(qb_journal_pull.linked("9"), ("JE-X", 1))
+		row.status = "Unlinked"
+		with mock.patch.object(frappe.db, "get_value", return_value=None), mock.patch.object(qb_entity_map, "get", return_value=row):
+			self.assertIsNone(qb_journal_pull.linked("9"))

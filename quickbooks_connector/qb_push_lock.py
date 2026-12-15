@@ -48,16 +48,50 @@ def hold(doctype, name, fresh=True):
 	Returns:
 		None. Raises PushBusy when the lock is not free after WAIT_SECONDS.
 	"""
+	__take(f"quickbooks_push_lock:{doctype}:{name}", fresh,
+		_("A QuickBooks push of {0} {1} is still running. Try again in a minute.").format(doctype, name))
+
+
+def hold_pull(entity, qbo_id):
+	"""
+	Take the pull lock of one QuickBooks record until the transaction ends
+	(gap audit #5). Two pulls of the same record (the scheduled pull and
+	"Import from QuickBooks") then run one after the other: the second one
+	finds the Entity Map row and the id field the first one committed, and
+	does not insert a duplicate.
+
+	Parameters:
+		entity (str, required): The QuickBooks entity, e.g. "Payment".
+		qbo_id (str, required): The QuickBooks id.
+
+	Returns:
+		None. Raises PushBusy when the lock is not free after WAIT_SECONDS.
+	"""
+	__take(f"quickbooks_pull_lock:{entity}:{qbo_id}", True,
+		_("A QuickBooks pull of {0} {1} is still running.").format(entity, qbo_id))
+
+
+def __take(key, fresh, busy_message):
+	"""
+	Take one Redis lock until the transaction ends (see hold()).
+
+	Parameters:
+		key (str, required): The Redis lock key.
+		fresh (bool, required): Commit once to get a fresh snapshot.
+		busy_message (str, required): The PushBusy message.
+
+	Returns:
+		None
+	"""
 	if frappe.flags.in_test and not frappe.flags.qb_test_push_lock:
 		return  # unit tests mock frappe.db: a lock would outlive them
 	held = __held()
-	key = f"quickbooks_push_lock:{doctype}:{name}"
 	if key in held:
 		return
 	nested = bool(held)
 	lock = frappe.cache().lock(key, timeout=LOCK_TIMEOUT, blocking_timeout=WAIT_SECONDS)
 	if not lock.acquire(blocking=True):
-		raise PushBusy(_("A QuickBooks push of {0} {1} is still running. Try again in a minute.").format(doctype, name))
+		raise PushBusy(busy_message)
 	if fresh and not nested and not frappe.flags.in_test:  # tests: no commit, keep the test transaction
 		frappe.db.commit()
 	held[key] = lock
