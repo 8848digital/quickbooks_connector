@@ -61,6 +61,7 @@
   "auto_sync_purchase_invoice",
   "section_break_payment_push",
   "auto_push_payment_entry",
+  "auto_push_journal_entry",
   "account_links"
  ],
  "fields": [
@@ -407,6 +408,13 @@
    "label": "Auto Push Payment Entry on Submit",
    "default": "0",
    "description": "Runs in the background after the Payment Entry is saved. Amendments of a Payment Entry that is already in QuickBooks are always sent."
+  },
+  {
+   "fieldname": "auto_push_journal_entry",
+   "fieldtype": "Check",
+   "label": "Auto Push Journal Entry on Submit",
+   "default": "0",
+   "description": "Runs in the background after the Journal Entry is submitted. Exchange Rate Revaluation and Exchange Gain Or Loss entries are never sent: QuickBooks books its own."
   },
   {
    "fieldname": "account_links",

@@ -229,6 +229,11 @@ def _push_failed(doctype, name, message, operation):
 			or values.get("quickbooks_bill_payment_id") or values.get("quickbooks_journal_id"), reference_doctype=doctype,
 			reference_name=name, operation=operation, details={"error": message, "traceback": frappe.get_traceback()})
 		return
+	if doctype == "Journal Entry":
+		qbo_id = frappe.db.get_value(doctype, name, "quickbooks_id")
+		record_failure("Push", message, entity="JournalEntry", qbo_id=qbo_id, reference_doctype=doctype,
+			reference_name=name, operation=operation, details={"error": message, "traceback": frappe.get_traceback()})
+		return
 	try:
 		values = frappe.db.get_value(doctype, name, ["is_return", "quickbooks_id", "quickbooks_entity"], as_dict=True) or {}
 		if not isinstance(values, dict):
@@ -357,6 +362,14 @@ def _retry_push(issue):
 			qb_payment_push.remove_from_quickbooks(doc)
 		else:
 			qb_payment_push.push(doc.name)
+		return
+	if doctype == "Journal Entry":
+		from quickbooks_connector import qb_journal_push
+
+		if doc.docstatus == 2:
+			qb_journal_push.remove_from_quickbooks(doc)
+		else:
+			qb_journal_push.push(doc.name)
 		return
 	if doctype in ("Supplier", "Item", "Customer") and doc.get("quickbooks_id"):
 		from quickbooks_connector import qb_master_push
