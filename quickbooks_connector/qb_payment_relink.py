@@ -88,6 +88,36 @@ def apply_journal_credits(ctx, spec, record):
 	return True
 
 
+def keep_journal_credit_allocations(pe, spec, allocations, record):
+	"""
+	Keep the allocations a Payment Entry's deductions pay outside its own
+	QuickBooks payment. A deduction journal that is not applied inside the
+	payment can be applied to invoices by another (often $0) QuickBooks
+	payment; those allocations are in ERPNext but not in this payment's lines.
+
+	Parameters:
+		pe (Document, required): The submitted Payment Entry.
+		spec (PaySpec, required): Payment or BillPayment spec.
+		allocations (dict, required): {document: amount} from this payment.
+		record (dict, required): The QuickBooks payment.
+
+	Returns:
+		dict: The allocations to compare with, the extra allocations kept
+		when they fit within the deductions not applied in this payment.
+	"""
+	from quickbooks_connector import qb_payments
+
+	spare = sum(flt(d.amount) for d in pe.get("deductions") or []) - qb_payments._deduction_credits(record)
+	if spare <= 0.005:
+		return allocations
+	current = current_allocations(pe, spec)
+	wanted = {n: __money(a) for n, a in allocations.items()}
+	extra = sum(max(0, current.get(n, 0) - wanted.get(n, 0)) for n in current)
+	if extra <= 0.005 or extra > spare + 0.005:
+		return allocations
+	return {n: max(wanted.get(n, 0), current.get(n, 0)) for n in set(wanted) | set(current)}
+
+
 def current_allocations(pe, spec):
 	"""
 	The Payment Entry's allocations to invoices or bills.

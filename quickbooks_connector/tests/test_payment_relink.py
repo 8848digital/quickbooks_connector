@@ -209,3 +209,14 @@ class TestPaymentRelink(unittest.TestCase):
 			qb_payments.apply_payment(self.ctx, "Payment", record)  # pulled again: no second allocation
 		self.assertEqual(self._refs(pe.name), {self.si1.name: 45, self.si2.name: 5})
 		self.assertEqual(self.ctx.note.call_args.args[0], "skipped")
+
+	def test_own_payment_pulled_again_keeps_the_journal_credit_allocation(self):
+		pe = _payment(self.customer, 45, [(self.si1.name, 45)], self.ids[2], deduction=5)
+		jid = f"j{self.ids[2]}"
+		frappe.get_doc({"doctype": "QuickBooks Entity Map", "reference_doctype": "Payment Entry", "reference_name": pe.name,
+			"qbo_entity": "JournalEntry", "qbo_id": jid, "link_role": "Deduction", "status": "Linked", "origin": "ERPNext"}).insert(ignore_permissions=True)
+		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False):
+			qb_payments.apply_payment(self.ctx, "Payment", _record(f"z{self.ids[2]}", 0, [(self.ids[1], 5)], journal=(jid, 5)))
+			qb_payments.apply_payment(self.ctx, "Payment", _record(self.ids[2], 45, [(self.ids[0], 45)]))
+		self.assertEqual(self._refs(pe.name), {self.si1.name: 45, self.si2.name: 5})
+		self.assertEqual(self.ctx.note.call_args.args[0], "skipped")

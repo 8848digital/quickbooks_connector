@@ -114,11 +114,12 @@ def apply_payment(ctx, entity, record):
 		return
 
 	pe = frappe.get_doc("Payment Entry", existing)
+	from quickbooks_connector import qb_payment_relink
+
+	allocations = qb_payment_relink.keep_journal_credit_allocations(pe, spec, allocations, record)
 	if _same(pe, allocations, total, spec):
 		ctx.note("skipped", entity, record, "already in ERPNext", existing)
 		return
-	from quickbooks_connector import qb_payment_relink
-
 	if qb_payment_relink.relink(pe, allocations, total, spec):
 		pe.reload()
 		_after(ctx, spec, pe, record, "updated", note=_("changed in QuickBooks: links updated, no amend"))
