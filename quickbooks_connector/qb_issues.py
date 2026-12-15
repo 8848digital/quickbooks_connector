@@ -332,6 +332,12 @@ def _retry_pull(issue):
 		frappe.throw(_("Retry is not available for QuickBooks {0}").format(issue.qbo_entity))
 	frappe.flags.in_quickbooks_pull = True
 	try:
+		if issue.operation == "Delete" and spec.entity == "JournalEntry":
+			from quickbooks_connector import qb_journal_pull
+
+			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
+			ctx.run_in_savepoint(spec.entity, record, lambda: qb_journal_pull.cancel_deleted(ctx, record), operation="Delete")
+			return
 		if issue.operation in ("Delete", "Void"):
 			linked = qb_pull.linked_doc(spec, issue.qbo_id)
 			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
