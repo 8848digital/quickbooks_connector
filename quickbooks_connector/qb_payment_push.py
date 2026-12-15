@@ -444,7 +444,9 @@ def update_allocations(pe, api, settings):
 		return {"status": "skipped", "message": _("{0} is not linked to a live QuickBooks record").format(pe.name)}
 	kind = kind_of(pe)
 	if row.qbo_entity == "JournalEntry":
-		return _sync_advance_link(pe, api, settings, row)
+		result = _sync_advance_link(pe, api, settings, row)
+		_mark_synced(pe)  # the update hook set Pending; the advance's JE itself is unchanged
+		return result
 	current = _get(api, row.qbo_entity, row.qbo_id)
 	lines = reference_lines(pe, kind, api)
 	deduction = qb_entity_map.for_document(DOCTYPE, pe.name, role="Deduction")
@@ -661,6 +663,13 @@ def _saved(pe, entity, saved, role):
 	for key, value in values.items():
 		pe.set(key, value)
 	qb_entity_map.record(DOCTYPE, pe.name, entity, saved, "Push", origin="ERPNext", role=role)
+
+
+def _mark_synced(pe):
+	values = {"quickbooks_sync_status": "Synced", "quickbooks_sync_error": "", "quickbooks_sync_timestamp": now_datetime()}
+	frappe.db.set_value(DOCTYPE, pe.name, values, update_modified=False)
+	for key, value in values.items():
+		pe.set(key, value)
 
 
 def _mark(pe, status, error):

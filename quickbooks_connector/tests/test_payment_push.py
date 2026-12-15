@@ -302,6 +302,23 @@ class TestUpdateAllocations(Base):
 		self.assertEqual(sorted((l["LinkedTxn"][0]["TxnType"], l["Amount"]) for l in payload["Line"]),
 			[("Bill", 25), ("JournalEntry", 25)])
 		self.record.assert_any_call("Payment Entry", pe.name, "BillPayment", mock.ANY, "Push", origin="ERPNext", role="Advance Link")
+		self.assertEqual(pe.quickbooks_sync_status, "Synced")
+
+	def test_supplier_advance_already_applied_clears_pending(self):
+		# the update hook sets Pending when the advance is allocated on a bill;
+		# a re-push that finds the link unchanged must still mark it Synced
+		pe = make_pe(payment_type="Pay", party_type="Supplier", party="Supp A", paid_from="Checking - UTC",
+			paid_to="Creditors - UTC", received_amount=25, references=[ref("Purchase Invoice", "PINV-1", 25)],
+			quickbooks_sync_status="Pending")
+		row = frappe._dict(qbo_entity="JournalEntry", qbo_id="475", status="Linked", origin="ERPNext")
+		link = frappe._dict(qbo_entity="BillPayment", qbo_id="476", status="Linked")
+		current = {"Id": "476", "SyncToken": "0", "_entity": "BillPayment", "Line": [pp.line(25, "21", "Bill"), pp.line(25, "475", "JournalEntry")]}
+		api = FakeAPI(gets={("billpayment", "476"): current})
+		with mock.patch(f"{M}._linked_main", return_value=row), mock.patch(f"{M}.qb_entity_map.for_document", return_value=link):
+			result = pp.update_allocations(pe, api, self.settings)
+		self.assertFalse(api.posts("billpayment"))
+		self.assertEqual(result["status"], "synced")
+		self.assertEqual(pe.quickbooks_sync_status, "Synced")
 
 
 class TestCancel(Base):
