@@ -143,6 +143,30 @@ class TestPullIntegration(Base):
 			ctx.run_in_savepoint("Invoice", record, lambda: None)
 		self.assertEqual(issues()[0].resolution, "Resolved")
 
+	def test_ignored_record_is_skipped_without_new_issue_and_cursor_moves(self):
+		qb_pull, ctx = self._ctx()
+		record = {"Id": f"{T}12", "DocNumber": "Q-12", "MetaData": {"LastUpdatedTime": "2026-10-31T10:00:00-07:00"}}
+		with mock.patch("quickbooks_connector.api.log_action"):
+			ctx.run_in_savepoint("Invoice", record, lambda: frappe.throw("Item not found"))
+			qi._close(issues()[0].name, "Ignored")
+			ctx = self._ctx()[1]
+			ctx.run_in_savepoint("Invoice", record, lambda: frappe.throw("Item not found"))
+		self.assertEqual([r.resolution for r in issues()], ["Ignored"])
+		self.assertEqual((ctx.failed, len(ctx.skipped)), ([], 1))
+		self.assertIn("skipped (ignored", ctx.skipped[0]["reason"])
+		started = now_datetime()
+		self.assertEqual(ctx.next_cursor(started), started)
+
+	def test_ignored_master_is_skipped_without_new_issue(self):
+		from quickbooks_connector import qb_pull
+
+		record = {"Id": f"{T}13", "DisplayName": "X"}
+		with mock.patch("quickbooks_connector.api.create_or_update_customer", side_effect=Exception("boom"), create=True):
+			self.assertEqual(qb_pull.pull_master("Customer", record, "create_or_update_customer"), "failed")
+			qi._close(issues()[0].name, "Ignored")
+			self.assertEqual(qb_pull.pull_master("Customer", record, "create_or_update_customer"), "skipped")
+		self.assertEqual([r.resolution for r in issues()], ["Ignored"])
+
 	def test_partial_stays_open(self):
 		qb_pull, ctx = self._ctx()
 		record = {"Id": f"{T}11", "DocNumber": "Q-11"}

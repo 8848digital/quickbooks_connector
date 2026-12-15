@@ -214,6 +214,9 @@ def pull_master(entity, record, fn_name):
 	except Exception as e:
 		frappe.db.rollback(save_point="qb_pull_master")
 		frappe.clear_messages()
+		if qb_issues.ignored_issue("Pull", entity=entity, qbo_id=record.get("Id")):
+			frappe.db.commit()
+			return "skipped"
 		qb_issues.record_failure("Pull", str(e)[:500], entity=entity, qbo_id=record.get("Id"),
 			doc_number=record.get("DisplayName") or record.get("Name"), operation="Create / Update",
 			details={"error": str(e), "traceback": frappe.get_traceback()})
@@ -462,6 +465,12 @@ class PullContext:
 			frappe.db.rollback(save_point=savepoint)
 			frappe.clear_messages()
 			reason = str(e)[:500]
+			ignored = qb_issues.ignored_issue("Pull", entity=entity, qbo_id=qb_id)
+			if ignored:
+				# Ignored by a person: no new issue, and the cursor moves on.
+				self.note("skipped", entity, record, f"skipped (ignored, {ignored}): {reason}")
+				frappe.db.commit()
+				return
 			self.note("failed", entity, record, reason)
 			traceback = frappe.get_traceback()
 			log_action(

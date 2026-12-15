@@ -70,6 +70,16 @@ def _key_filters(direction, entity=None, qbo_id=None, reference_doctype=None, re
 	return filters
 
 
+def ignored_issue(direction, entity=None, qbo_id=None, reference_doctype=None, reference_name=None):
+	"""Name of the Ignored issue of this record, or None. A person ignored
+	it, so a new failure of the same record is not reported again."""
+	filters = _key_filters(direction, entity, qbo_id, reference_doctype, reference_name)
+	if not filters:
+		return None
+	filters["resolution"] = "Ignored"
+	return frappe.db.get_value(DOCTYPE, filters, "name")
+
+
 def record_failure(direction, message, *, entity=None, qbo_id=None, doc_number=None, reference_doctype=None,
 		reference_name=None, operation=None, details=None, status=None, error_type=None):
 	"""Open (or update) the issue for this record. Never raises."""
