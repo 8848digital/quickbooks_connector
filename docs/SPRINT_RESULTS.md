@@ -51,3 +51,48 @@ Scope and decisions: [FULL_TWO_WAY_PLAN.md](FULL_TWO_WAY_PLAN.md), "Sprint 15–
 | Unit tests, whole suite in one process | 307 / 307 ✅ |
 | Push regression E1–E6 (live) | ✅: E1 SINV 00140 → Invoice 517, total 108.25 and tax 8.25 equal ERPNext · E2 voided · E3 amend → same Invoice 517, 324.75 · E4 CreditMemo 519 and VendorCredit 521 deleted · E5 Bill 522 deleted, amend → Bill 523 (70) · E6 rename → DisplayName updated |
 | `reconcile.run` | Customers 53 match, 0 mismatch · Vendors 33 match, 0 mismatch ✅ (before: 8 + 2 mismatches, all bugs 4–6) |
+
+## Day 2: reconciliation both ways and Journal Entries (run on 15 Dec 2026)
+
+Test data: a new customer and supplier for each run (`D2 Customer …`, `D2 Supplier …`, `D2A …`). Manual test guide: [MANUAL_TESTS_DAY2.md](MANUAL_TESTS_DAY2.md).
+
+| # | Scenario | ERPNext | QuickBooks result | |
+|---|---|---|---|---|
+| J1 | Write-off journal against an invoice ($100, write off $30), button push | SINV 00154, JE ACC-JV-2026-00025 | JournalEntry 573 (Dr Write Off 30 / Cr A/R 30, customer). $0 Payment 574 links Invoice 572 = 30 and JE 573 = 30. Invoice balance 70 | ✅ |
+| J2 | Cancel J1 | JE 00025 Deleted | Payment 574 deleted first, then JE 573. Invoice balance 100 | ✅ |
+| J3 | Amend J1 to $40 (no button: the hook pushes an amendment) | JE 00025-1 | JournalEntry 575 and its link. Invoice balance 60 | ✅ |
+| J4 | Supplier journal against a bill ($80, $20), then cancel | PINV 00128, JE 00026 | JournalEntry 578 (Dr A/P 20, vendor); $0 BillPayment 579 links Bill 577 and the JE. Bill balance 60. Cancel: 579 and 578 deleted, bill balance 80 | ✅ |
+| J5 | Payment Entry that pays a journal (customer debit JE $45) | JE 00028, PE 00078 | JournalEntry 586 pushed first; Payment 587 has the line JournalEntry 586 = 45 (was "Not supported yet") | ✅ |
+| R1 | Credit note with "Update Outstanding for Self" **ticked**, then Payment Reconciliation | SINV 00155 ($90), credit note 00156 ($25), system JE 00027 (Credit Note) | Before: Credit Memo 25 unapplied, invoice 90. After: $0 Payment 582 (Credit Link) links both. Invoice balance 65, credit 0 | ✅ |
+| R2 | Return with "Update Outstanding for Self" **unticked** | SINV 00157 ($60), return 00158 ($20) | Credit Memo applied to the original. Invoice balance 40 | ✅ |
+| R3 | Unreconcile Payment on a pushed Payment Entry | PE 00079 ($40 → SINV 00157) | Payment 588: no invoice line, unapplied 40. Invoice balance 40, as in ERPNext | ✅ |
+| R4 | Day 1 re-check: customer advance used by an invoice (advances table) | PE 00080 ($50), SINV 00159 ($30) | Payment 589: Invoice 590 = 30, unapplied 20 | ✅ |
+| R5 | Day 1 re-check: re-allocate the rest of the advance with Payment Reconciliation | SINV 00160 ($40) | Same Payment 589: Invoice 590 = 30 + Invoice 591 = 20, unapplied 0. Invoice balance 20 | ✅ |
+| R6 | Day 1 re-check: supplier advance used by a bill | PE 00081 ($25), PINV 00129 ($60) | JE 592 + $0 BillPayment 594. PE status Synced (not Pending). Bill balance 35 | ✅ |
+| P1 | QuickBooks: invoice added to the unapplied Payment 588 (same total), then pull | PE 00079 | The **same** PE 00079 allocated 40 to SINV 00157 (no amend). Invoice outstanding 0 in both | ✅ |
+| P2 | QuickBooks: new journal entry (Dr Advertising 12.50 / Cr A/R 12.50, customer), pull | JE 595 | ACC-JV-2026-00029 created, party on the Debtors row. Our own journals (492 … 575) skipped in the same pull | ✅ |
+| P3 | QuickBooks: amounts changed to 20, pull | | JE 00029 cancelled, 00029-1 ($20) submitted | ✅ |
+| P4 | QuickBooks: memo only changed, pull | | "edited in QuickBooks (not financial): token updated", no new JE | ✅ |
+| P5 | QuickBooks: journal deleted, pull | | JE 00029-1 cancelled with a comment | ✅ |
+
+### Bugs found by the live run (fixed the same day, each with a unit test)
+
+1. **A pulled payment ignored its own deduction journal line.** QuickBooks Payment 548 applies Invoice 436 = 5, Invoice 527 = 95 and its deduction JE 547 = 5, total 95. The pull capped the allocations at 95, so SINV 00145 got 90. The deduction journal now counts with the money. PE 00073 was re-linked correctly (00145 = 95).
+2. **QuickBooks applied deduction journals with its own $0 payment.** Sandbox "Automatically apply credits" is on. QuickBooks applied the unapplied payments 554, 556 and 558 to open invoices. It also made $0 Payment 562, which applies the deduction journals 553, 555 and 557 (5 + 5 + 15) to Invoice 436. The pull now:
+   - mirrors the payment link changes on the same Payment Entries (item 5);
+   - allocates the deduction amounts of PEs 00074, 00075 and 00077 to SINV 00100-1 for Payment 562;
+   - keeps those allocations when Payments 554, 556 and 558 are pulled again.
+3. **Script error, not product:** the first J1 run rolled back after the push. The orphan JournalEntry 570 and Payment 571 were deleted in QuickBooks, and ERPNext JE 00024 was cancelled.
+
+### End of day 2 checks
+
+| Check | Result |
+|---|---|
+| Unit tests, whole suite in one process | 339 / 339 ✅ (Day 1: 307) |
+| Push regression E1–E6 (live) | ✅: E1 SINV 00161 → Invoice 596, 108.25 / tax 8.25 · E2 voided · E3 amend → same Invoice 596, 324.75 · E4 CreditMemo 598 and VendorCredit 600 deleted · E5 Bill 601 deleted, amend → Bill 602 (70) · E6 rename → DisplayName updated |
+| `reconcile.run`, documents | Customers 56 match, 0 mismatch · Vendors 36 match, 0 mismatch ✅ |
+| `reconcile.run`, net balances | Vendors 36 match, 0 mismatch ✅ · Customers 57 match, 2 mismatch: both known, below |
+
+**The 2 known net differences (not Day 2 bugs):**
+- **Lakeside Gardens P1, −100.** QuickBooks Payment 428 was pulled twice on 9 Dec (PE 00047 and PE 00048, within seconds, in one pull run). PE 00048 is the duplicate. Cancelling it with the pull flag set (so QuickBooks is not changed) fixes the difference. This waits for approval because it cancels a submitted document. The same run also made a duplicate bill from Purchase 136: PINV 00097 and PINV 00109.
+- **Travis Waldron, −81.** QuickBooks invoice 42 has only a SubTotal line (a statement charge) and can't be imported. The $81 payment 98 is in ERPNext as an advance. Sync Issue QBI-00030 is retried on every pull. That retry is a backlog item.

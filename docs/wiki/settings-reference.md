@@ -86,6 +86,7 @@ See [US sales tax](us-sales-tax.md).
 | Field | Description | Default |
 |---|---|---|
 | Auto Push Payment Entry on Submit | A submitted Payment Entry is sent to QuickBooks by a background job after it is saved. Amendments of a Payment Entry that is already in QuickBooks are always sent. | Off |
+| Auto Push Journal Entry on Submit | A submitted Journal Entry is sent to QuickBooks by a background job. Credit / debit note allocations from Payment Reconciliation and amendments of a journal already in QuickBooks are always sent. | Off |
 | Account Links (ERPNext → QuickBooks) | Table: **ERPNext Account**, **QuickBooks Account ID**, **QuickBooks Account Name**, **QuickBooks Account Type**. Which QuickBooks account an ERPNext account posts to. Filled automatically when an account with the same name exists in QuickBooks; cash accounts without a link go to *Undeposited Funds*. Add a row to choose another account. | Empty |
 
 :::tip

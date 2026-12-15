@@ -6,6 +6,8 @@ A submitted Purchase Invoice becomes a QuickBooks **Bill**, and a debit note (Pu
 
 The QuickBooks fields are at the top of the Purchase Invoice form: **QuickBooks Sync Status** (Pending, Synced, Error, Voided, Deleted), **QuickBooks Sync Error**, **QuickBooks Bill ID**, **QuickBooks Entity** (Bill, VendorCredit or Purchase), **QuickBooks Doc Number** and **QuickBooks Last Sync**.
 
+In the **Purchase Invoice list**, the status indicator stays ERPNext's own (Paid, Unpaid, Overdue…), or **Sync Error** when the push failed. **QuickBooks Sync Status** is a list column and a filter.
+
 ## 2. Push a bill
 
 | Way | How |

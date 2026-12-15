@@ -32,7 +32,7 @@ The CEO deadline replaces the 67–77 day plan with a 3-day sprint. **Only the i
 - Pull: a QuickBooks payment that applies a credit to an invoice that is not in ERPNext fails with a Sync Issue naming the invoice. The credit is never spread over the other invoices.
 - Pull: an item sold in fractional quantities moves to the unit "QuickBooks Unit" together with its Item Prices (1:1, same price).
 
-**Status:** Day 1 ✅ done 14 Dec (one day early). Evidence is in [SPRINT_RESULTS.md](SPRINT_RESULTS.md). Full suite 307/307, E1–E6 ✅, `reconcile.run` 0 mismatches.
+**Status:** Day 1 ✅ done 14 Dec (one day early). Day 2 ✅ done 15 Dec (one day early). Evidence is in [SPRINT_RESULTS.md](SPRINT_RESULTS.md). After Day 2: full suite 339/339, E1–E6 ✅, `reconcile.run` 0 mismatches except 2 known items (Day 2 checks).
 
 Each item below gives:
 - its **state** (✅ done · ⚠️ partial · ❌ missing), with file and function;

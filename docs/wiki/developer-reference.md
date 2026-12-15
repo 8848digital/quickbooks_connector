@@ -15,6 +15,12 @@ All in `quickbooks_connector/` (Python package of the app).
 | `qb_payments.py` | Pull side of Payment / BillPayment | `apply_payment`, `desired_allocations`, `amend_payment`, `cancel_payment` |
 | `qb_credits.py` | Credit / debit notes applied to invoices / bills, both ways | `link_credit_notes`, `already_applied`, `apply_pushed_credit` |
 | `qb_expenses.py` | QuickBooks Purchase (expense, check, card credit) → Purchase Invoice or Journal Entry | `apply_purchase` |
+| `qb_journal_push.py` | Journal Entry → JournalEntry, $0 Payment / BillPayment links (Reference Link, Credit Link) | `push`, `ensure_pushed`, `remove_from_quickbooks`, `is_reconciliation_entry` |
+| `qb_journal_hooks.py` | Journal Entry and Unreconcile Payment events, button | `on_journal_entry_submit`, `on_journal_entry_cancel`, `on_unreconcile_submit`, `push_journal_entry` |
+| `qb_links.py` | $0 Payment / BillPayment that links charges and credits | `sync_link`, `remove_link` |
+| `qb_journal_pull.py` | QuickBooks JournalEntry → Journal Entry | `apply_journal`, `cancel_deleted` |
+| `qb_payment_relink.py` | Pull: payment link changes → reconcile / unreconcile on the same Payment Entry | `relink`, `apply_journal_credits` |
+| `reconcile_net.py` | Balance check: net balance per party and currency | `compare_net` |
 | `qb_masters.py` | Customer / Supplier / Item linking and creation | `ensure_master`, `find_qb_id`, `qb_name` |
 | `qb_master_push.py` | Supplier and Item edits → QuickBooks | `on_supplier_update`, `on_item_update`, `post_master` |
 | `qb_customer_hooks.py` | Customer edits → QuickBooks | `on_customer_update`, `sync_customer_to_qb` |
