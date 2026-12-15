@@ -1,0 +1,66 @@
+{
+  "space": {
+    "name": "QuickBooks Connector",
+    "route": "quickbooks-connector"
+  },
+  "groups": [
+    {
+      "title": "Getting started",
+      "slug": "getting-started",
+      "pages": [
+        "overview.md",
+        "installation-and-connecting.md",
+        "settings-reference.md",
+        "initial-setup-and-first-import.md"
+      ]
+    },
+    {
+      "title": "ERPNext → QuickBooks",
+      "slug": "erpnext-to-quickbooks",
+      "pages": [
+        "customers-suppliers-and-items.md",
+        "sales-invoice-and-credit-notes.md",
+        "purchase-invoice-and-debit-notes.md",
+        "payment-entry.md"
+      ]
+    },
+    {
+      "title": "QuickBooks → ERPNext",
+      "slug": "quickbooks-to-erpnext",
+      "pages": [
+        "how-pulling-works.md",
+        "invoices-credit-memos-and-sales-tax.md",
+        "bills-vendor-credits-and-expenses.md",
+        "payments-from-quickbooks.md",
+        "edits-voids-and-deletes.md"
+      ]
+    },
+    {
+      "title": "Special topics",
+      "slug": "special-topics",
+      "pages": [
+        "multi-currency.md",
+        "us-sales-tax.md"
+      ]
+    },
+    {
+      "title": "Monitoring and support",
+      "slug": "monitoring-and-support",
+      "pages": [
+        "sync-dashboard-and-sync-issues.md",
+        "balance-check.md",
+        "troubleshooting.md",
+        "limitations-and-roadmap.md"
+      ]
+    },
+    {
+      "title": "Reference",
+      "slug": "reference",
+      "pages": [
+        "end-to-end-example.md",
+        "developer-reference.md",
+        "changelog.md"
+      ]
+    }
+  ]
+}

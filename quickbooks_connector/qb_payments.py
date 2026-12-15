@@ -72,7 +72,12 @@ def linked_payment(spec, qb_id, company):
 
 
 def apply_payment(ctx, entity, record):
+	from quickbooks_connector import qb_entity_map
+
 	spec = PAY_SPECS[entity]
+	if qb_entity_map.is_own_push(entity, record):
+		ctx.note("skipped", entity, record, "own push from ERPNext (same SyncToken)")
+		return
 	existing = linked_payment(spec, record["Id"], ctx.company)
 
 	if is_voided_payment(record):

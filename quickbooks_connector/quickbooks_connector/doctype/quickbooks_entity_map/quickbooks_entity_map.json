@@ -2,7 +2,7 @@
  "actions": [],
  "autoname": "hash",
  "creation": "2026-12-01 18:39:25.868696",
- "modified": "2026-12-02 13:15:53.713723",
+ "modified": "2026-12-15 09:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "doctype": "DocType",
@@ -15,6 +15,7 @@
   "reference_name",
   "origin",
   "status",
+  "link_role",
   "column_break_1",
   "qbo_entity",
   "qbo_id",
@@ -70,7 +71,7 @@
    "fieldname": "qbo_entity",
    "fieldtype": "Select",
    "label": "QuickBooks Entity",
-   "options": "Customer\nVendor\nItem\nAccount\nInvoice\nCreditMemo\nBill\nVendorCredit\nPayment\nBillPayment\nPurchase\nCreditApplication",
+   "options": "Customer\nVendor\nItem\nAccount\nInvoice\nCreditMemo\nBill\nVendorCredit\nPayment\nBillPayment\nPurchase\nCreditApplication\nJournalEntry\nTransfer\nTerm",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "reqd": 1
@@ -122,6 +123,14 @@
    "fieldname": "qbo_last_updated",
    "fieldtype": "Data",
    "label": "QuickBooks Last Updated"
+  },
+  {
+   "fieldname": "link_role",
+   "fieldtype": "Select",
+   "label": "Link Role",
+   "default": "Main",
+   "options": "Main\nDeduction\nAdvance\nAdvance Link\nCredit Link\nReference Link",
+   "description": "Main: the document's own QuickBooks record. The others are records the connector made for it (deduction or advance Journal Entry, $0 linking payments)."
   }
  ],
  "links": [],

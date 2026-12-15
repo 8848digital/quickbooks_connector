@@ -341,6 +341,22 @@ def is_voided(record):
 # ------------------------------------------------------------------ context
 
 
+def number_reused(spec, doc_number, record):
+	"""The QuickBooks record carries the number of an ERPNext document but is
+	not that document: the ERPNext document is linked to another QuickBooks
+	record and belongs to another party (the naming series restarted after
+	documents were deleted). Anything less certain is still skipped, so our
+	own pushes (link not written yet) are never imported back."""
+	values = frappe.db.get_value(spec.doctype, doc_number,
+		["quickbooks_id", "customer" if spec.selling else "supplier"], as_dict=True)
+	linked_to = str(values.get("quickbooks_id") or "")
+	if not linked_to or linked_to == str(record.get("Id")):
+		return False
+	party = values.get("customer") or values.get("supplier")
+	party_qbo = str(frappe.db.get_value(spec.party_type, party, "quickbooks_id") or "")
+	return bool(party_qbo) and party_qbo != str((record.get(spec.party_ref) or {}).get("value") or "")
+
+
 class PullContext:
 	def __init__(self, api, settings):
 		self.api = api
@@ -478,7 +494,7 @@ class PullContext:
 			self.note("skipped", entity, record, "voided in QuickBooks, not in ERPNext")
 			return
 		doc_number = record.get("DocNumber")
-		if doc_number and frappe.db.exists(spec.doctype, doc_number):
+		if doc_number and frappe.db.exists(spec.doctype, doc_number) and not number_reused(spec, doc_number, record):
 			self.note("skipped", entity, record, f"number {doc_number} is an ERPNext document", doc_number)
 			return
 		doc = self.build(spec, record)
@@ -972,6 +988,11 @@ def allow_fractions(item_code):
 		uom = frappe.get_doc({"doctype": "UOM", "uom_name": FRACTION_UOM, "must_be_whole_number": 0})
 		uom.flags.ignore_permissions = True
 		uom.insert()
+	# ERPNext rebuilds the unit table when the stock unit changes and refuses
+	# to drop a unit an Item Price uses: move the item's prices to the new
+	# unit first (1:1, so the price itself is unchanged)
+	for price in frappe.get_all("Item Price", filters={"item_code": item_code, "uom": stock_uom}, pluck="name"):
+		frappe.db.set_value("Item Price", price, "uom", FRACTION_UOM)
 	item = frappe.get_doc("Item", item_code)
 	for row in item.get("uoms") or []:
 		if row.uom == stock_uom:

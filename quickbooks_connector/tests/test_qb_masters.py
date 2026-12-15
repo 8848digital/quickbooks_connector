@@ -466,3 +466,9 @@ class TestBillAddr(unittest.TestCase):
 	def test_empty(self):
 		self.assertEqual(qb_address.bill_addr(None, make_settings()), {})
 		self.assertEqual(qb_address.bill_addr({"address_line1": None}, make_settings()), {})
+
+
+def tearDownModule():
+	from quickbooks_connector.tests.utils import reset_controllers
+
+	reset_controllers()

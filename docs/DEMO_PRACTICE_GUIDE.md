@@ -109,7 +109,7 @@ Optional:
 
 ## Things to say, and not to show
 
-- **Payments entered in ERPNext are not sent to QuickBooks.** Payments go QuickBooks → ERPNext. Cancelling a payment that came from QuickBooks voids it there (B7).
+- **Payments go both ways.** A submitted Payment Entry made in ERPNext is sent to QuickBooks as a Payment (customer) or Bill Payment (supplier), applied to the same invoices or bills. Cancelling it voids the Payment or deletes the Bill Payment there. Payments pulled from QuickBooks are never sent back; cancelling one voids it in QuickBooks (B7). Details: Wiki page "Payment Entry".
 - QuickBooks can't void bills, vendor credits or credit memos; cancelling them in ERPNext **deletes** them in QuickBooks after recording a comment.
 - Whatever is pulled is never pushed back, so there are no loops or duplicates.
 - Every failure becomes a Sync Issue with a plain reason and is retried automatically.

@@ -11,7 +11,7 @@ from urllib.parse import urlencode, quote
 import secrets
 from datetime import timedelta
 from frappe.utils import cint, flt
-from quickbooks_connector import qb_address, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_tax
+from quickbooks_connector import qb_address, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_refs, qb_tax
 
 # ============ CONSTANTS ============
 DEFAULT_CUSTOMER_TYPE = "Company"
@@ -1577,11 +1577,11 @@ def create_qb_invoice_from_sales_invoice(si):
         _mark_sales_invoice_sync_error(si, msg)
         frappe.throw(_(msg))
 
-    doc_number = si.name
+    doc_number = qb_refs.doc_number(si.name, "Invoice", "Sales Invoice")
 
     payload = {
         "CustomerRef": {"value": str(qb_customer_id)},
-        "DocNumber": str(si.name),
+        "DocNumber": doc_number,
         "TxnDate": str(si.posting_date),
         "DueDate": str(si.due_date),
         "Line": lines
@@ -1840,7 +1840,7 @@ def create_qb_bill_from_purchase_invoice(pi):
     qb_currency.apply_to_payload(payload, pi)
 
     if pi.name:
-        payload["DocNumber"] = pi.name
+        payload["DocNumber"] = qb_refs.doc_number(pi.name, "Bill", "Purchase Invoice")
 
     if getattr(pi, "due_date", None):
         payload["DueDate"] = getdate(pi.due_date).strftime('%Y-%m-%d')
@@ -3571,7 +3571,7 @@ def manual_create_credit_memo(sales_invoice_name):
 
         payload = {
             "CustomerRef": {"value": str(qb_customer_id)},
-            "DocNumber": str(si.name),
+            "DocNumber": qb_refs.doc_number(si.name, "CreditMemo", "Sales Invoice"),
             "TxnDate": str(si.posting_date),
             "Line": lines,
         }
@@ -3664,7 +3664,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
         payload = {
             "VendorRef": {"value": str(qb_vendor_id)},
             "TxnDate": str(pi.posting_date),
-            "DocNumber": str(pi.name)[:21],  # QuickBooks number = ERPNext debit note
+            "DocNumber": qb_refs.doc_number(pi.name, "VendorCredit", "Purchase Invoice"),  # QuickBooks number = ERPNext debit note
             "Line": lines,
         }
         qb_tax.apply_purchase_tax(

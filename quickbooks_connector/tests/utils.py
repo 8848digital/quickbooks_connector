@@ -266,3 +266,29 @@ def run_builder(builder, doc, settings=None):
 		if not result.get("success"):
 			raise AssertionError(f"{builder} failed: {result.get('error')}")
 		return cap.posted(endpoint)
+
+
+def reset_controllers():
+	"""Forget what this process cached while frappe.db was mocked.
+
+	DocType controller classes:
+
+	With frappe.db mocked, frappe.get_controller() reads "is_tree" as a
+	truthy MagicMock and caches NestedSet as the class of whatever doctype
+	it was asked for (e.g. QuickBooks Sync Issue), which breaks every later
+	insert of that doctype in the same process. Every module that mocks
+	frappe.db uses this as its tearDownModule.
+
+	Also drops the Sync Issue "write again after rollback" list: when it was
+	started under a mocked frappe.db, its after_commit / after_rollback
+	callbacks went to the mock and never run, so it would never reset.
+
+	And is_virtual_doctype (a site_cache): a MagicMock answer makes
+	frappe.get_all() treat the doctype as virtual and return []."""
+	from frappe.model.utils import is_virtual_doctype
+
+	frappe.controllers.pop(frappe.local.site, None)
+	is_virtual_doctype.clear_cache()
+	from quickbooks_connector import qb_issues
+
+	setattr(frappe.local, qb_issues._PENDING, None)

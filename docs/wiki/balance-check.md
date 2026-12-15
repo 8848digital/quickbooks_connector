@@ -1,0 +1,66 @@
+# Balance check (reconcile)
+
+The balance check compares every customer's and vendor's open balance in QuickBooks with ERPNext, per currency, so you can prove that both systems agree. It only reads: nothing is changed in either system.
+
+## 1. Run it
+
+1. Open a terminal on the bench.
+2. Run:
+
+```bash
+bench --site <your site> execute quickbooks_connector.reconcile.run
+```
+
+It takes about 30 seconds on a small company.
+
+## 2. Read the output
+
+```text
+Open balances, QuickBooks vs ERPNext · company US Test Co · read-only
+
+=== Customers (Invoice vs Sales Invoice)
+  Party                                        Ccy   QuickBooks     ERPNext      Diff
+✓ Berlin Gartenbau                             EUR        80.00       80.00      0.00
+✓ Greenleaf Nursery Customer                   USD       100.00      100.00      0.00
+✓ Sunrise Landscaping                          USD        88.25       88.25      0.00
+
+=== Vendors (Bill vs Purchase Invoice)
+  Party                                        Ccy   QuickBooks     ERPNext      Diff
+
+Summary: Customers: 3 match, 0 mismatch · Vendors: 0 match, 0 mismatch
+```
+
+This is the result at the end of the [End-to-end example](end-to-end-example.md). Parties with nothing open on either side are not listed.
+
+| Column | Meaning |
+|---|---|
+| ✓ / ✗ | The two balances agree (within $0.01) / differ. |
+| Party | The ERPNext customer or supplier. A QuickBooks party not in ERPNext shows as `[QuickBooks <name> #<id>, not in ERPNext]`. |
+| Ccy | Document currency. A party with two currencies has two lines. |
+| QuickBooks | Sum of open Invoice / Bill balances in QuickBooks. |
+| ERPNext | Sum of outstanding amounts of submitted Sales / Purchase Invoices (not returns). |
+| Diff | ERPNext − QuickBooks. |
+
+**Expected result:** every line ✓ and **0 mismatch** in the summary.
+
+## 3. What to do with a mismatch
+
+Each ✗ line is followed by the documents that explain it:
+
+| Line under the party | Meaning | What to do |
+|---|---|---|
+| `QuickBooks Invoice 178 (…) open 100.00: not in ERPNext (not pulled yet)` | QuickBooks has an open document ERPNext doesn't. | Click **Pull from QuickBooks**, or **Import from QuickBooks** for older documents. Check the Sync Dashboard for a failed pull. |
+| `QuickBooks Invoice 178 (…) open 100.00: ACC-SINV-… is Paid in ERPNext (outstanding 0.00)` | Paid or cancelled in ERPNext, open in QuickBooks. | Push the ERPNext payment, or cancel the document in QuickBooks too. |
+| `ACC-SINV-… open 60.00: paid in QuickBooks (Invoice 512, balance 0.00)` (or *voided* / *deleted in QuickBooks*) | Open in ERPNext, settled in QuickBooks. | Pull, so the payment or void arrives. |
+| `ACC-SINV-… open 60.00: never synced to QuickBooks (no QuickBooks id)` | The ERPNext document was never pushed. | Push it (**QuickBooks > Push to QuickBooks**). |
+| `ACC-SINV-2026-00029 / QuickBooks 34: ERPNext 375.00 vs QuickBooks 158.50` | Open in both with a different balance. | Compare the payments and credits on both documents. A credit QuickBooks applied automatically is a common cause (see [Troubleshooting](troubleshooting.md)). |
+
+:::tip
+Run the balance check after the first import, after each day of heavy work, and before a demo. Keep the output: it is your proof that both systems agree.
+:::
+
+## Related topics
+
+- [Initial setup and first import](initial-setup-and-first-import.md)
+- [Sync Dashboard and Sync Issues](sync-dashboard-and-sync-issues.md)
+- [Troubleshooting](troubleshooting.md)

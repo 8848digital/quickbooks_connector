@@ -670,3 +670,9 @@ class TestCustomerPaymentEntry(unittest.TestCase):
 			self.assertEqual(api.create_or_update_payment_entry({"Id": "150"}), "created")
 		one.assert_called_once_with("Payment", {"Id": "150"})
 
+
+
+def tearDownModule():
+	from quickbooks_connector.tests.utils import reset_controllers
+
+	reset_controllers()

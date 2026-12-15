@@ -18,14 +18,21 @@ ENTITY = "CreditApplication"
 
 def link_credit_notes(ctx, spec, record, credit_links):
 	"""spec: qb_payments.PaySpec; credit_links: [(credit QuickBooks id, amount)]."""
-	targets = []
+	# (document, amount QuickBooks applied to it in this payment), in line
+	# order. Every applied document must be in ERPNext: otherwise its share
+	# of the credit would land on the others.
+	targets, line_amount = [], {}
 	for line in record.get("Line", []):
 		for txn in line.get("LinkedTxn", []):
 			if txn.get("TxnType") == spec.doc_type:
 				name = frappe.db.get_value(spec.ref_doctype,
 					{"quickbooks_id": str(txn.get("TxnId")), "docstatus": 1, "is_return": 0}, "name")
-				if name:
+				if not name:
+					frappe.throw(_("QuickBooks {0} {1} applied by {2} {3} is not in ERPNext").format(
+						spec.doc_type, txn.get("TxnId"), spec.entity, record.get("Id")))
+				if name not in line_amount:
 					targets.append(name)
+				line_amount[name] = line_amount.get(name, 0) + flt(line.get("Amount"))
 	for credit_id, amount in credit_links:
 		key = f"{record['Id']}-{credit_id}"
 		if frappe.db.exists("Journal Entry", {"quickbooks_id": key, "quickbooks_entity": ENTITY, "docstatus": 1}):
@@ -60,7 +67,10 @@ def link_credit_notes(ctx, spec, record, credit_links):
 			if remaining <= 0:
 				break
 			outstanding = flt(frappe.db.get_value(spec.ref_doctype, target, "outstanding_amount"))
-			allocate = min(remaining, outstanding)
+			# never more than QuickBooks applied to this document in this payment
+			room = line_amount[target] - already_applied(note.name, target)
+			allocate = min(remaining, outstanding, room)
+			line_amount[target] -= max(allocate, 0)
 			if allocate <= 0:
 				continue
 			je = _allocation_entry(spec, note.name, target, allocate, record, key)

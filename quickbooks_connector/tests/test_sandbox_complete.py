@@ -613,13 +613,13 @@ class TestCreditLinks(unittest.TestCase):
 
 	applied = {}
 
-	def _run(self, note, applied=None):
+	def _run(self, note, applied=None, invoices=None, outstanding=None):
 		from quickbooks_connector import qb_credits, qb_payments
 
 		self.applied = applied or {}
 
-		invoices = {"145": "SINV-6", "34": "SINV-28"}
-		outstanding = {"SINV-6": 108.25, "SINV-28": 375.0}
+		invoices = invoices or {"145": "SINV-6", "34": "SINV-28"}
+		outstanding = outstanding or {"SINV-6": 108.25, "SINV-28": 375.0}
 
 		def get_value(doctype, filters, fields=None, **kw):
 			if isinstance(filters, dict) and filters.get("is_return") == 0:
@@ -643,6 +643,18 @@ class TestCreditLinks(unittest.TestCase):
 		allocations, ctx = self._run(note)
 		self.assertEqual(allocations, [("SINV-11", "SINV-6", 108.25), ("SINV-11", "SINV-28", 216.5)])
 		ctx.partial.assert_not_called()
+
+	def test_each_invoice_gets_at_most_what_quickbooks_applied_to_it(self):
+		note = frappe._dict(name="SINV-11", outstanding_amount=-324.75, return_against="SINV-10")
+		allocations, _ctx = self._run(note, outstanding={"SINV-6": 500.0, "SINV-28": 375.0})
+		self.assertEqual(allocations, [("SINV-11", "SINV-6", 108.25), ("SINV-11", "SINV-28", 216.5)])
+
+	def test_applied_invoice_missing_in_erpnext_fails_instead_of_misallocating(self):
+		# live: Invoice 145 not in ERPNext put the whole 324.75 on SINV-28
+		note = frappe._dict(name="SINV-11", outstanding_amount=-324.75, return_against="SINV-10")
+		with self.assertRaises(frappe.ValidationError) as cm:
+			self._run(note, invoices={"34": "SINV-28"})
+		self.assertIn("Invoice 145 applied by Payment 164 is not in ERPNext", str(cm.exception))
 
 	def test_credit_already_applied_to_the_same_invoices_is_left_alone(self):
 		# QBI-00495: applied by hand earlier (Credit Note entry), same invoices as QuickBooks
@@ -768,12 +780,18 @@ class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
 		client.make_request.side_effect = lambda endpoint, **kw: {"Payment": {"SyncToken": "2"}} if "/" in endpoint else {}
 		doc = frappe._dict(name="PE-1", quickbooks_payment_id="367", flags=frappe._dict())
 		with mock.patch.object(qb_payment_hooks, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
-			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=client), mock.patch.object(frappe.db, "set_value") as set_value:
+			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=client), \
+			mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=[]), \
+			mock.patch("quickbooks_connector.qb_entity_map.set_status") as set_status, \
+			mock.patch("quickbooks_connector.api.log_action"), mock.patch.object(frappe.db, "set_value") as set_value:
 			qb_payment_hooks.on_payment_entry_cancel(doc)
 		post = client.make_request.call_args_list[1]
 		self.assertEqual(post.kwargs["params"]["operation"], "void")
 		self.assertEqual(post.kwargs["data"], {"Id": "367", "SyncToken": "2", "sparse": True})
-		set_value.assert_called_once_with("Payment Entry", "PE-1", "quickbooks_payment_id", "")
+		# the link stays on the cancelled Payment Entry (an amendment fills the same payment again)
+		set_status.assert_called_once_with("Payment", "367", "Deleted in QuickBooks")
+		set_value.assert_called_once_with("Payment Entry", "PE-1", {"quickbooks_sync_status": "Deleted",
+			"quickbooks_sync_error": ""}, update_modified=False)
 
 	def test_void_refused_falls_back_to_zero_without_error_popup(self):
 		# B7 in the demo practice: QuickBooks error 6000 on "void" for a payment entered in its own screen
@@ -795,7 +813,10 @@ class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
 		doc = frappe._dict(name="PE-67", quickbooks_payment_id="434", flags=frappe._dict())
 		frappe.local.message_log = []
 		with mock.patch.object(qb_payment_hooks, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
-			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=client), mock.patch.object(frappe.db, "set_value"):
+			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=client), \
+			mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=[]), \
+			mock.patch("quickbooks_connector.qb_entity_map.set_status"), mock.patch("quickbooks_connector.qb_entity_map.record"), \
+			mock.patch("quickbooks_connector.api.log_action"), mock.patch.object(frappe.db, "set_value"):
 			qb_payment_hooks.on_payment_entry_cancel(doc)
 		self.assertEqual(posts, ["void", None])
 		shown = [str(m) for m in frappe.local.message_log]
@@ -880,10 +901,15 @@ class TestImportFixes(unittest.TestCase):
 		values = {("Item", "Design", "stock_uom"): "Nos", ("UOM", "Nos", "must_be_whole_number"): 1}
 		with mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, n, f: values[(dt, n, f)]), \
 			mock.patch.object(frappe.db, "exists", side_effect=lambda dt, f=None: dt == "UOM"), \
+			mock.patch.object(frappe, "get_all", return_value=["PRICE-1"]) as get_all, \
+			mock.patch.object(frappe.db, "set_value") as set_value, \
 			mock.patch.object(frappe, "get_doc", return_value=item):
 			qb_pull.allow_fractions("Design")
 		self.assertEqual(item.stock_uom, qb_pull.FRACTION_UOM)
 		self.assertEqual(item.uoms[0].uom, qb_pull.FRACTION_UOM)
+		# its Item Prices move to the new unit first (ERPNext refuses otherwise)
+		self.assertEqual(get_all.call_args.kwargs["filters"], {"item_code": "Design", "uom": "Nos"})
+		set_value.assert_called_once_with("Item Price", "PRICE-1", "uom", qb_pull.FRACTION_UOM)
 		item.save.assert_called_once()
 
 	def test_fractional_quantity_on_stock_item_with_transactions_stops(self):
@@ -984,3 +1010,9 @@ class TestInactiveBlockedByBalance(unittest.TestCase):
 		with mock.patch.object(frappe, "get_doc", return_value=doc), mock.patch.object(qb_master_push, "repush") as repush:
 			qb_issues._retry_push(SimpleNamespace(reference_doctype="Supplier", reference_name="Greenleaf"))
 		repush.assert_called_once_with(doc)
+
+
+def tearDownModule():
+	from quickbooks_connector.tests.utils import reset_controllers
+
+	reset_controllers()

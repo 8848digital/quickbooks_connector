@@ -1,0 +1,66 @@
+# Purchase Invoice and debit notes
+
+A submitted Purchase Invoice becomes a QuickBooks **Bill**, and a debit note (Purchase Invoice return) becomes a QuickBooks **Vendor Credit**.
+
+## 1. Where to see the sync
+
+The QuickBooks fields are at the top of the Purchase Invoice form: **QuickBooks Sync Status** (Pending, Synced, Error, Voided, Deleted), **QuickBooks Sync Error**, **QuickBooks Bill ID**, **QuickBooks Entity** (Bill, VendorCredit or Purchase), **QuickBooks Doc Number** and **QuickBooks Last Sync**.
+
+## 2. Push a bill
+
+| Way | How |
+|---|---|
+| Automatically | Tick **Auto Push Purchase Invoice on Submit** in Quickbooks Setting. |
+| One bill | On a submitted Purchase Invoice without a QuickBooks ID, click **QuickBooks > Push to QuickBooks**. |
+| Several bills | In the Purchase Invoice list, select them, then **Actions > Push to QuickBooks**. |
+
+### Item lines or account lines
+
+| ERPNext row | QuickBooks bill line |
+|---|---|
+| Item that is in QuickBooks **and** has an expense account there | Item line (the item, quantity and price) |
+| Any other row | Account line on the expense account |
+
+### Example
+
+1. Create a Purchase Invoice: Supplier **Greenleaf Nursery**, Item **HOSE-01**, Qty 2, Rate 25.
+2. Enter **Supplier Invoice No** `GL-1`.
+3. Click **Save**, then **Submit**.
+
+**Expected result**
+- **ERPNext:** total $50, QuickBooks Sync Status **Synced**, QuickBooks Bill ID filled.
+- **QuickBooks:** **Expenses > Vendors** lists `Greenleaf Nursery`. A Bill of $50 with the item line `HOSE-01`.
+
+## 3. Cancel a bill
+
+1. Open the Purchase Invoice.
+2. Click **Cancel** and confirm.
+
+**Expected result**
+- **ERPNext:** QuickBooks Sync Status **Deleted**. A comment records what the bill was (QuickBooks ID, number, amount, date) before it was deleted.
+- **QuickBooks:** the Bill is **deleted**. QuickBooks can't void a bill.
+
+## 4. Amend a bill
+
+1. Open the cancelled Purchase Invoice.
+2. Click **Amend**, change what you need, then **Save** and **Submit**.
+
+**Expected result:** the amendment is always sent (even with auto push off). Because the old bill was deleted on cancel, a **new** Bill is created in QuickBooks. If it failed, use **QuickBooks > Update QB Bill**.
+
+## 5. Debit notes
+
+1. On a submitted Purchase Invoice, click **Create > Return / Debit Note**, then **Save** and **Submit**.
+2. If auto push is off, click **QuickBooks > Create Vendor Credit in QB**.
+
+**Expected result:** a QuickBooks **Vendor Credit** for the same amount; the button shows **Vendor Credit Synced ✓**. Cancelling the debit note **deletes** the Vendor Credit, with a comment first.
+
+:::caution
+QuickBooks won't make a vendor inactive while it has an open bill, and ERPNext won't cancel a bill of a disabled supplier. Cancel first, then disable.
+:::
+
+## Related topics
+
+- [Payment Entry](payment-entry.md)
+- [Customers, suppliers and items](customers-suppliers-and-items.md)
+- [Bills, vendor credits, expenses and card refunds](bills-vendor-credits-and-expenses.md) (from QuickBooks)
+- [Limitations and roadmap](limitations-and-roadmap.md)

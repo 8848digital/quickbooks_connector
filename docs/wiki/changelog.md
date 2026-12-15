@@ -1,0 +1,48 @@
+# Changelog
+
+What changed in the connector, newest first.
+
+## 14 Dec 2026: Payment Entry push (sprint day 1)
+
+- **New:** Payment Entries are sent to QuickBooks: Receive → Payment, Pay → Bill Payment (check or credit card), advances, deductions, credit notes, EUR, cancel and amend. See [Payment Entry](payment-entry.md).
+- **New:** **Auto Push Payment Entry on Submit** (background job), **Push to QuickBooks** button and bulk action, **Account Links** table.
+- **New:** reference numbers shortened to QuickBooks' 21-character limit for invoices, bills, credits and payments.
+- **Fixed:** cancelling a Bill Payment pulled from QuickBooks deletes it (QuickBooks can't void it).
+- **Fixed:** the pull imports QuickBooks documents whose number was reused by a newer ERPNext document.
+- **Fixed:** a credit applied to several invoices goes to each invoice up to its own amount; a missing invoice opens a Sync Issue.
+- **Fixed:** items with fractional quantities move to **QuickBooks Unit** together with their Item Prices.
+- Checked on the sandbox: 12 payment scenarios, push regression, balance check at 0 differences.
+
+## 2 Dec 2026: Sandbox-complete
+
+- **New:** expenses, checks and card refunds from QuickBooks; credit links; item lines on bills; missing accounts created on pull.
+- **New:** multi-currency both ways.
+- **New:** edits and voids of paid documents move their payments.
+- **New:** **Import from QuickBooks** since the **Sync Start Date**; payments pulled with their documents.
+- **New:** read-only [balance check](balance-check.md).
+- **New:** supplier and item edits and Disabled pushed to QuickBooks.
+- **Fixed:** every QuickBooks call through one path with retries; tokens only in Password fields; one token refresh at a time.
+
+## 1 Dec 2026: Sync tracking and two-way documents
+
+- **New:** [Sync Dashboard](sync-dashboard-and-sync-issues.md), Sync Issues with automatic retries, QuickBooks Entity Map, QuickBooks Integration workspace.
+- **New:** pull of invoices, credit memos, bills and vendor credits (button and every 5 minutes); edits amend, voids and deletes cancel.
+- **Fixed:** amendments sync automatically on submit; bills, credit memos and vendor credits are deleted on cancel (with a record first); copied QuickBooks fields cleared on Duplicate and Amend.
+
+## 30 Nov 2026: Two-way master data
+
+- **New:** customers, suppliers and items linked by name or created in QuickBooks when a document needs them; **Two-way Master Sync**.
+
+## 25 Nov 2026: US sales tax
+
+- **New:** **QuickBooks Region** (UK / US), TAX/NON line codes, Automated Sales Tax override, **Synced with Warning** on tax mismatch, US state codes in addresses.
+
+## Before Nov 2026
+
+- Sales Invoice and Purchase Invoice push, credit memo and vendor credit buttons, amend and cancel, customer address sync, UK VAT.
+
+## Related topics
+
+- [Overview](overview.md)
+- [Limitations and roadmap](limitations-and-roadmap.md)
+- [Developer reference](developer-reference.md)

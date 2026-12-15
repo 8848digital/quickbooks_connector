@@ -58,7 +58,10 @@
   "column_break_sync",
   "enable_auto_sync",
   "auto_sync_sales_invoice",
-  "auto_sync_purchase_invoice"
+  "auto_sync_purchase_invoice",
+  "section_break_payment_push",
+  "auto_push_payment_entry",
+  "account_links"
  ],
  "fields": [
   {
@@ -262,7 +265,7 @@
   {
    "fieldname": "section_break_pull",
    "fieldtype": "Section Break",
-   "label": "QuickBooks → ERPNext Pull"
+   "label": "QuickBooks \u2192 ERPNext Pull"
   },
   {
    "default": "0",
@@ -327,7 +330,7 @@
    "fieldtype": "Table",
    "label": "Parent Group per QuickBooks Account Type",
    "options": "QuickBooks Account Type Map",
-   "description": "A QuickBooks account the pull needs but ERPNext doesn't have (same name) is created under this group. Types not listed use the standard group (e.g. Expense → Indirect Expenses, Bank → Bank Accounts, Credit Card → Current Liabilities)."
+   "description": "A QuickBooks account the pull needs but ERPNext doesn't have (same name) is created under this group. Types not listed use the standard group (e.g. Expense \u2192 Indirect Expenses, Bank \u2192 Bank Accounts, Credit Card \u2192 Current Liabilities)."
   },
   {
    "fieldname": "section_break_sync",
@@ -391,11 +394,31 @@
    "fieldname": "auto_sync_purchase_invoice",
    "fieldtype": "Check",
    "label": "Auto Push Purchase Invoice on Submit"
+  },
+  {
+   "fieldname": "section_break_payment_push",
+   "fieldtype": "Section Break",
+   "label": "Payments and Journal Entries \u2192 QuickBooks",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "auto_push_payment_entry",
+   "fieldtype": "Check",
+   "label": "Auto Push Payment Entry on Submit",
+   "default": "0",
+   "description": "Runs in the background after the Payment Entry is saved. Amendments of a Payment Entry that is already in QuickBooks are always sent."
+  },
+  {
+   "fieldname": "account_links",
+   "fieldtype": "Table",
+   "label": "Account Links (ERPNext \u2192 QuickBooks)",
+   "options": "QuickBooks Account Link",
+   "description": "Which QuickBooks account an ERPNext account is posted to. Filled automatically when an account with the same name exists in QuickBooks; cash accounts without a link go to Undeposited Funds."
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-02 14:27:53.714995",
+ "modified": "2026-12-15 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

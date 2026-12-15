@@ -1,0 +1,54 @@
+{
+ "actions": [],
+ "creation": "2026-12-15 09:00:00.000000",
+ "modified": "2026-12-15 09:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "istable": 1,
+ "module": "Quickbooks Connector",
+ "name": "QuickBooks Account Link",
+ "field_order": [
+  "erpnext_account",
+  "qbo_account_id",
+  "qbo_account_name",
+  "qbo_account_type"
+ ],
+ "fields": [
+  {
+   "fieldname": "erpnext_account",
+   "fieldtype": "Link",
+   "label": "ERPNext Account",
+   "options": "Account",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "qbo_account_id",
+   "fieldtype": "Data",
+   "label": "QuickBooks Account ID",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "qbo_account_name",
+   "fieldtype": "Data",
+   "label": "QuickBooks Account Name",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "qbo_account_type",
+   "fieldtype": "Data",
+   "label": "QuickBooks Account Type",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
