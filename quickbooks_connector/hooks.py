@@ -23,6 +23,23 @@ fixtures = [
     }
 ]
 
+# `bench --site <site> 8848-export-fixtures` (8848 skills setup). Same filter as
+# `fixtures` above: these Custom Fields have no module, so a module filter matches none.
+custom_fixtures = [
+    {
+        "dt": "Custom Field",
+        "filters": [
+            ["dt", "in", [
+                "Customer", "Supplier", "Item",
+                "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry"
+            ]],
+            ["fieldname", "like", "quickbooks_%"]
+        ]
+    }
+]
+
+commands = ["quickbooks_connector.commands.export_fixtures.export_fixtures"]
+
 
 # icon sprite for the "QuickBooks Integration" workspace (icon "quickbooks")
 app_include_icons = ["quickbooks_connector/icons/quickbooks.svg"]
