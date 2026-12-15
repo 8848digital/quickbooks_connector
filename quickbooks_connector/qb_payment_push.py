@@ -245,8 +245,13 @@ def create(pe, api, settings):
 
 	deduction = None
 	if deductions(pe):
+		if kind == "pay" and not lines:
+			not_supported(_("deductions on a supplier advance"))
 		deduction = push_deduction_journal(pe, kind, api, settings, party_id, currency, rate)
-		lines.append(line(deduction["amount"], deduction["Id"], "JournalEntry"))
+		# QuickBooks refuses a credit in a payment that pays no invoice: the
+		# JournalEntry of an advance stays on its own until an invoice is paid
+		if lines:
+			lines.append(line(deduction["amount"], deduction["Id"], "JournalEntry"))
 
 	try:
 		if kind == "pay" and not lines:
@@ -449,9 +454,7 @@ def update_allocations(pe, api, settings):
 		return result
 	current = _get(api, row.qbo_entity, row.qbo_id)
 	lines = reference_lines(pe, kind, api)
-	deduction = qb_entity_map.for_document(DOCTYPE, pe.name, role="Deduction")
-	if deduction and deduction.status == "Linked":
-		lines += [l for l in current.get("Line", []) if _txn(l) == ("JournalEntry", str(deduction.qbo_id))][:1]
+	lines += _deduction_lines(api, pe, current, lines)
 	if row.origin == "QuickBooks" and any(_txn(l)[0] in ("CreditMemo", "VendorCredit", "JournalEntry")
 			for l in current.get("Line", [])):
 		not_supported(_("re-allocating QuickBooks {0} {1}, which also applies credits in QuickBooks").format(
@@ -470,6 +473,35 @@ def update_allocations(pe, api, settings):
 	pe.add_comment("Comment", message)
 	_log(f"ERPNext Payment Entry allocations -> QuickBooks {row.qbo_entity}", pe, row.qbo_entity, saved, {"lines": lines})
 	return {"status": "synced", "entity": row.qbo_entity, "qb_id": row.qbo_id, "message": message}
+
+
+def _deduction_lines(api, pe, current, invoice_lines):
+	"""The payment line that applies the deduction JournalEntry, or none.
+
+	QuickBooks refuses a credit in a payment that pays no invoice, so the
+	JournalEntry stays out of the payment while nothing is allocated, and is
+	applied again once an invoice is (advance allocated later).
+
+	Parameters:
+		api (QuickBooksAPI, required): The QuickBooks client.
+		pe (Document, required): The Payment Entry.
+		current (dict, required): The QuickBooks payment as it is now.
+		invoice_lines (list, required): The payment lines for the allocations.
+
+	Returns:
+		list: Zero or one payment line.
+	"""
+	deduction = qb_entity_map.for_document(DOCTYPE, pe.name, role="Deduction")
+	if not invoice_lines or not deduction or deduction.status != "Linked":
+		return []
+	je_id = str(deduction.qbo_id)
+	applied = [l for l in current.get("Line", []) if _txn(l) == ("JournalEntry", je_id)]
+	if applied:
+		return applied[:1]
+	journal = _get(api, "JournalEntry", je_id)
+	amount = sum(flt(l.get("Amount")) for l in journal.get("Line", [])
+		if (l.get("JournalEntryLineDetail") or {}).get("Entity"))
+	return [line(amount, je_id, "JournalEntry")]
 
 
 def _sync_advance_link(pe, api, settings, row):

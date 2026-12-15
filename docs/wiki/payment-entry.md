@@ -103,6 +103,8 @@ Sunrise Landscaping pays $95 on a $100 invoice and you write off $5.
 | Payment | Synced; Payment ID and Journal Entry ID filled | Payment $95 applying the invoice ($100) and the journal ($5) |
 | Invoice | Paid | Balance $0 |
 
+A deduction on a customer **advance** (no invoice in **Payment References**) works too. QuickBooks doesn't accept a journal inside a payment that pays no invoice, so the journal stays on its own: QuickBooks shows an unapplied Payment of $95 and the $5 journal, a $100 credit for the customer, as in ERPNext. When the advance is later used on an invoice, the journal is applied in the payment together with the invoice.
+
 ### Example: payment that uses a credit note
 
 The credit note was made with **Update Outstanding for Self** ticked, so its $20 credit is still open.
@@ -190,6 +192,7 @@ These Payment Entries are not sent. The push stops with status **Error** and a S
 - **Refunds**: Pay to a Customer, Receive from a Supplier.
 - Parties other than Customer and Supplier (Employee, Shareholder…).
 - Taxes on a Payment Entry, and advances booked in a separate party account.
+- Deductions on a **supplier advance** (a Pay entry with no bill in **Payment References**).
 - A Payment Entry that refers to a **Journal Entry**.
 
 Sales Order and Purchase Order references are sent as an **unapplied** amount: QuickBooks has no link to orders.

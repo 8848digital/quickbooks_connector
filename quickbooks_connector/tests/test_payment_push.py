@@ -166,6 +166,41 @@ class TestReceive(Base):
 		self.record.assert_any_call("Payment Entry", pe.name, "JournalEntry", mock.ANY, "Push", origin="ERPNext", role="Deduction")
 		self.assertEqual((pe.quickbooks_journal_id, pe.quickbooks_payment_id), ("901", "902"))
 
+	def test_advance_with_deduction_keeps_journal_out_of_payment(self):
+		# no invoice: paid 95 + write-off 5 = advance 100. QuickBooks refuses a
+		# credit in a payment that pays no invoice (error 6000)
+		pe = make_pe(paid_amount=95, total_allocated_amount=0, unallocated_amount=100,
+			deductions=[frappe._dict(account="Write Off - UTC", amount=5)])
+		api = FakeAPI()
+		pp.create(pe, api, self.settings)
+		(_m, entity, je, _p), (_m2, _e2, payment, _p2) = api.posts()
+		self.assertEqual((entity, je["Line"][-1]["Amount"]), ("journalentry", 5))
+		self.assertEqual((payment["TotalAmt"], payment["Line"]), (95, []))
+
+	def test_supplier_advance_with_deduction_not_supported(self):
+		pe = make_pe(payment_type="Pay", party_type="Supplier", party="Supp A", paid_from="Checking - UTC",
+			paid_to="Creditors - UTC", received_amount=95, total_allocated_amount=0, unallocated_amount=100,
+			deductions=[frappe._dict(account="Discount - UTC", amount=-5)])
+		api = FakeAPI()
+		with self.assertRaises(pp.NotSupported):
+			pp.create(pe, api, self.settings)
+		self.assertFalse(api.posts())
+
+	def test_advance_allocated_later_applies_its_deduction_journal(self):
+		pe = make_pe(paid_amount=95, total_allocated_amount=100, unallocated_amount=0,
+			references=[ref("Sales Invoice", "SINV-1", 100)])
+		row = frappe._dict(qbo_entity="Payment", qbo_id="902", status="Linked", origin="ERPNext")
+		deduction = frappe._dict(qbo_entity="JournalEntry", qbo_id="901", status="Linked")
+		journal = {"Id": "901", "_entity": "JournalEntry", "Line": [
+			pp._je_line(5, "Debit", "8"), pp._je_line(5, "Credit", "84", entity=("Customer", "58"))]}
+		api = FakeAPI(gets={("payment", "902"): {"Id": "902", "SyncToken": "1", "Line": [], "CustomerRef": {"value": "58"}},
+			("journalentry", "901"): journal})
+		with mock.patch(f"{M}._linked_main", return_value=row), mock.patch(f"{M}.qb_entity_map.for_document", return_value=deduction):
+			pp.update_allocations(pe, api, self.settings)
+		lines = api.posts("payment")[0][2]["Line"]
+		self.assertEqual(sorted((l["LinkedTxn"][0]["TxnType"], l["Amount"]) for l in lines),
+			[("Invoice", 100), ("JournalEntry", 5)])
+
 	def test_failed_payment_removes_its_deduction_journal(self):
 		pe = make_pe(references=[ref("Sales Invoice", "SINV-1", 100)], paid_amount=95, total_allocated_amount=100,
 			deductions=[frappe._dict(account="Write Off - UTC", amount=5)])
