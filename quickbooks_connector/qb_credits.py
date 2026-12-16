@@ -13,6 +13,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
+from quickbooks_connector import qb_push_registry
+
 ENTITY = "CreditApplication"
 
 
@@ -232,8 +234,8 @@ def apply_pushed_credit(api, doc, credit_id):
 		payload["CurrencyRef"] = original["CurrencyRef"]
 	if endpoint == "billpayment":
 		payload.update({"PayType": "Check", "CheckPayment": {"BankAccountRef": {"value": _bank_account_id(api)}}})
-	saved = api.make_request(endpoint, method="POST", data=payload, params=params)
-	payment = saved.get("Payment") or saved.get("BillPayment") or {}
+	entity = "BillPayment" if endpoint == "billpayment" else "Payment"
+	payment = qb_push_registry.post(api, entity, payload, doc.doctype, doc.name, params)
 	doc.add_comment("Comment", _("Applied to {0} in QuickBooks too ({1} {2} → {3} {4}, {5}).").format(
 		doc.return_against, credit_entity, credit_id, original_entity, original_id, amount))
 	return payment.get("Id")

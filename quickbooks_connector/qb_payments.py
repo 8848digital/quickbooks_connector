@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
-from quickbooks_connector import qb_refs
+from quickbooks_connector import qb_push_registry, qb_refs
 
 
 @dataclass(frozen=True)
@@ -111,7 +111,7 @@ def apply_payment(ctx, entity, record):
 	allocations = desired_allocations(spec, record)
 
 	if not existing:
-		origin = qb_refs.pushed_from_erpnext(record)
+		origin = qb_push_registry.pushed_from_erpnext(entity, record)
 		if origin:
 			ctx.note("skipped", entity, record, _("pushed from ERPNext {0} {1} (push still saving its link)").format(*origin))
 			return

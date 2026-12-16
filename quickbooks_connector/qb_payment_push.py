@@ -23,7 +23,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime
 
-from quickbooks_connector import qb_entity_map, qb_issues, qb_refs
+from quickbooks_connector import qb_entity_map, qb_issues, qb_push_registry, qb_refs
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 DOCTYPE = "Payment Entry"
@@ -280,7 +280,7 @@ def create(pe, api, settings):
 			if reused:
 				current = _get(api, "Payment", reused)
 				payload.update({"Id": reused, "SyncToken": current["SyncToken"]})
-			saved = _post(api, spec["entity"], payload)
+			saved = _post(api, spec["entity"], payload, pe)
 			entity, role = spec["entity"], "Main"
 	except Exception:
 		if deduction:  # nothing applies it yet: remove it again
@@ -410,7 +410,7 @@ def push_deduction_journal(pe, kind, api, settings, party_id, currency, rate):
 		"Line": lines,
 		**_currency_fields(pe, currency, rate),
 	}
-	saved = _post(api, "JournalEntry", payload)
+	saved = _post(api, "JournalEntry", payload, pe)
 	return {"Id": str(saved["Id"]), "amount": party_amount, "record": saved}
 
 
@@ -433,7 +433,7 @@ def push_advance_journal(pe, api, settings, party_id, currency, rate, amount):
 		],
 		**_currency_fields(pe, currency, rate),
 	}
-	return _post(api, "JournalEntry", payload)
+	return _post(api, "JournalEntry", payload, pe)
 
 
 def _je_line(amount, posting, account_id, entity=None, description=None):
@@ -485,7 +485,7 @@ def update_allocations(pe, api, settings):
 		not_supported(_("removing every allocation from QuickBooks BillPayment {0}").format(row.qbo_id))
 	saved = _post(api, row.qbo_entity, {"Id": row.qbo_id, "SyncToken": current["SyncToken"], "sparse": True, "Line": lines,
 		**({"VendorRef": current["VendorRef"], "PayType": current["PayType"]} if row.qbo_entity == "BillPayment"
-			else {"CustomerRef": current["CustomerRef"]})})
+			else {"CustomerRef": current["CustomerRef"]})}, pe)
 	_saved(pe, row.qbo_entity, saved, "Main")
 	message = _("QuickBooks {0} {1}: allocations updated").format(row.qbo_entity, row.qbo_id)
 	pe.add_comment("Comment", message)
@@ -553,7 +553,7 @@ def _sync_advance_link(pe, api, settings, row):
 			return {"status": "synced", "entity": "BillPayment", "qb_id": link.qbo_id,
 				"message": _("Supplier advance already applied in QuickBooks")}
 		payload.update({"Id": link.qbo_id, "SyncToken": current["SyncToken"]})
-	saved = _post(api, "BillPayment", payload)
+	saved = _post(api, "BillPayment", payload, pe)
 	qb_entity_map.record(DOCTYPE, pe.name, "BillPayment", saved, "Push", origin="ERPNext", role="Advance Link")
 	message = _("Supplier advance (Journal Entry {0}) applied to bills in QuickBooks by BillPayment {1}").format(
 		row.qbo_id, saved["Id"])
@@ -690,8 +690,10 @@ def _get(api, entity, qb_id, missing_ok=False):
 	return api.make_request(f"{entity.lower()}/{qb_id}", params=PARAMS, missing_ok=missing_ok).get(entity) or {}
 
 
-def _post(api, entity, payload):
-	saved = api.make_request(entity.lower(), method="POST", data=payload, params=PARAMS).get(entity)
+def _post(api, entity, payload, pe):
+	"""POST a record pushed from the Payment Entry; the push registry knows it
+	before the push commits (qb_push_registry)."""
+	saved = qb_push_registry.post(api, entity, payload, DOCTYPE, pe.name, PARAMS)
 	if not saved or not saved.get("Id"):
 		frappe.throw(_("QuickBooks returned no {0}").format(entity))
 	return saved

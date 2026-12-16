@@ -22,7 +22,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_entity_map, qb_refs
+from quickbooks_connector import qb_entity_map, qb_push_registry, qb_refs
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 PARAMS = {"minorversion": MINOR_VERSION}
@@ -78,7 +78,7 @@ def sync_link(doc, role, party_type, party, records, api, currency=None, rate=No
 		payload.update({"Id": str(current["Id"]), "SyncToken": str(current["SyncToken"])})
 	elif row:
 		remove_link(doc, role, api, _("replaced by a link for another party"))
-	saved = api.make_request(entity.lower(), method="POST", data=payload, params=PARAMS).get(entity) or {}
+	saved = qb_push_registry.post(api, entity, payload, doc.doctype, doc.name, PARAMS)
 	if not saved.get("Id"):
 		frappe.throw(_("QuickBooks returned no {0}").format(entity))
 	qb_entity_map.record(doc.doctype, doc.name, entity, saved, "Push", origin="ERPNext", role=role)
