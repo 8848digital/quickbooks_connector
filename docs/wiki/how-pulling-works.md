@@ -40,9 +40,10 @@ For a demo, keep auto pull **off** and press **Pull from QuickBooks** after each
 ## 4. What is pulled, and in which order
 
 1. **Currencies** used by the QuickBooks company, with today's exchange rate.
-2. **Documents**: Invoices, Credit Memos, Bills, Vendor Credits, Expenses (cash, check and card purchases, card refunds).
+2. **Documents**: Invoices, Credit Memos, Bills, Vendor Credits, Expenses (cash, check and card purchases, card refunds), Sales Receipts and Refund Receipts.
 3. **Payments**: customer Payments, then Bill Payments, which allocate to the documents above.
-4. **Voids and deletes** since the last pull.
+4. **Bank movements**: Deposits, Transfers (also sales tax payments), Credit Card Payments. See [Bank, cash and card movements](bank-cash-and-card-movements.md).
+5. **Voids and deletes** since the last pull.
 
 Customers, vendors, items, accounts and tax accounts a document needs are created on the way, or linked when a record with the same name exists.
 

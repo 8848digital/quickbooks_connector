@@ -12,6 +12,9 @@ A submitted Payment Entry is sent to QuickBooks: money received from a customer 
 | **Pay** to a Supplier from a credit card account | **Bill Payment**, type **Credit Card** |
 | **Pay** to a Supplier, not allocated (advance) | **Journal Entry**: debit Accounts Payable (the vendor), credit the bank |
 | Any of the above with **Deductions** | A **Journal Entry** for the deductions, applied inside the payment |
+| **Internal Transfer** | **Transfer** (see [Bank, cash and card movements](bank-cash-and-card-movements.md)) |
+| **Pay** to a Customer (refund) | **Check** with an Accounts Receivable line, linked to the credit notes it pays |
+| **Receive** from a Supplier (refund) | **Deposit** with an Accounts Payable line, linked to the debit notes it settles |
 
 The bank or card account is chosen through **Account Links** in Quickbooks Setting (same name by default). A cash account without a link goes to **Undeposited Funds**.
 
@@ -189,11 +192,12 @@ The **Cheque/Reference No** (else the Payment Entry name) is sent as the QuickBo
 
 These Payment Entries are not sent. The push stops with status **Error** and a Sync Issue "Not supported yet: …":
 
-- **Internal Transfer** between two accounts.
-- **Refunds**: Pay to a Customer, Receive from a Supplier.
 - Parties other than Customer and Supplier (Employee, Shareholder…).
 - Taxes on a Payment Entry, and advances booked in a separate party account.
 - Deductions on a **supplier advance** (a Pay entry with no bill in **Payment References**).
+- Taxes or deductions on a **refund**, and a refund allocated to an invoice that is not a return.
+
+Internal Transfers and refunds are sent: see [Bank, cash and card movements](bank-cash-and-card-movements.md).
 
 Sales Order and Purchase Order references are sent as an **unapplied** amount: QuickBooks has no link to orders.
 

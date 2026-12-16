@@ -2,6 +2,19 @@
 
 What changed in the connector, newest first.
 
+## 16 Dec 2026: Bank, cash and card movements both ways
+
+- **New:** QuickBooks **bank deposits** are pulled as Journal Entries (Dr bank, Cr Undeposited Funds for the payments they include, Cr the line's account for other money, cash back on its own line).
+- **New:** **Internal Transfer** Payment Entries are sent as QuickBooks Transfers (also USD ↔ EUR); cancel deletes the Transfer. QuickBooks Transfers are pulled as Internal Transfers, or as Journal Entries between two currencies or to a non-bank account.
+- **New:** QuickBooks **credit card payments** are pulled as Internal Transfers, bank → card.
+- **New:** QuickBooks **sales receipts** are pulled as paid Sales Invoices (Is POS, one payment row on the deposit account).
+- **New:** **refunds both ways**: Pay to a Customer → QuickBooks Check, Receive from a Supplier → QuickBooks Deposit, each linked to its credit or debit note; QuickBooks refund receipts → credit note + refund Payment Entry.
+- **New:** QuickBooks **sales tax payments** are pulled as Journal Entries (Dr tax payable, Cr bank).
+- **New:** the [Balance check](balance-check.md) compares bank, cash and card account balances.
+- **Changed:** a paid (Is POS) Sales Invoice is no longer sent as an unpaid QuickBooks invoice; it opens a "Not supported yet" Sync Issue.
+- **Fixed:** Sync Issue **Retry** works for deposits, transfers and card payments; QuickBooks errors written in lower case show their message.
+- After the update, run `qb_pull.import_entities` once to bring in older records (see [Bank, cash and card movements](bank-cash-and-card-movements.md#8-old-records)).
+
 ## 16 Dec 2026: Payment and journal gaps closed
 
 - **New:** a QuickBooks payment that applies a journal entry to an invoice or bill (often a $0 payment) reconciles that Journal Entry in ERPNext. A payment that pays a journal entry charge is allocated to it.

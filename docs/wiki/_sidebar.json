@@ -40,6 +40,7 @@
       "title": "Special topics",
       "slug": "special-topics",
       "pages": [
+        "bank-cash-and-card-movements.md",
         "reconciliation.md",
         "multi-currency.md",
         "us-sales-tax.md"

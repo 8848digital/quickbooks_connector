@@ -1,6 +1,6 @@
 # QuickBooks connector: status, 16 December 2026
 
-**In short:** ERPNext and QuickBooks Online now stay in step in both directions for sales, purchases, payments, journals and master records. On 16 December we tested every case again on the QuickBooks sandbox. Every case passed. The test found one new problem, which is fixed.
+**In short:** ERPNext and QuickBooks Online now stay in step in both directions for sales, purchases, payments, journals, master records and, new today, bank, cash and card movements. The bank, savings, euro cash and credit card balances now match in both systems to the cent. On 16 December we tested every case on the QuickBooks sandbox. Every case passed.
 
 ## What syncs both ways
 
@@ -13,11 +13,24 @@
   - a supplier payment that loses all its bills in ERPNext becomes a supplier advance in QuickBooks;
   - a QuickBooks payment that also uses credit notes can be re-allocated in ERPNext; the credits stay applied.
 - **Journal entries** of all common types, and the links that apply them to invoices and bills (also when the link is made in QuickBooks).
+- **Bank, cash and card movements** (new):
+  - bank deposits, transfers between accounts (also dollars ↔ euros), credit card payments and sales tax payments made in QuickBooks arrive in ERPNext;
+  - transfers made in ERPNext go to QuickBooks;
+  - sales receipts made in QuickBooks arrive as paid sales invoices;
+  - refunds both ways: a refund to a customer or from a supplier made in ERPNext goes to QuickBooks and closes the credit note there too; a refund receipt made in QuickBooks arrives as a credit note and its refund payment;
+  - edits and deletes on either side follow, as for invoices.
 - **Safety:** each record is sent once, even when two pushes start together or someone edits its memo in QuickBooks. When a payment is deleted in QuickBooks, its write-off journal is deleted there too. Anything the connector can't do yet opens a clear Sync Issue instead of being skipped silently.
 
-## Next phase (not synced yet)
+## Balances today
 
-Bank deposits, transfers between accounts, refunds, sales receipts, credit card payments and sales tax payments. Until then, bank and cash balances differ between the two systems by exactly these records. Customer and supplier balances already match.
+- **Customers and suppliers:** match, except Travis Waldron (below).
+- **Checking, Savings, EUR Petty Cash, Visa, Mastercard:** match to the cent.
+- **Undeposited Funds:** differs by $115, payment 755 (below).
+
+## Not synced yet
+
+- A paid (POS) sales invoice made in ERPNext is not sent to QuickBooks as a sales receipt yet. It shows a clear Sync Issue instead of arriving in QuickBooks as an unpaid invoice.
+- A sales tax payment deleted in QuickBooks: QuickBooks doesn't report it. Cancel its journal entry in ERPNext by hand.
 
 ## Known items
 

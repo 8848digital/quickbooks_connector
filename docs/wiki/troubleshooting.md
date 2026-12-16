@@ -18,7 +18,9 @@ Symptoms you may see, why they happen, and how to fix them. Most problems also s
 |---|---|---|
 | Invoice or bill submitted in ERPNext but not in QuickBooks | Auto push is off. | Tick **Auto Push Sales Invoice on Submit** / **Auto Push Purchase Invoice on Submit**, or use **QuickBooks > Push to QuickBooks** on the document. |
 | Payment Entry stays **Pending** | The background job hasn't run: workers stopped. | Start the bench workers. Then reload the form; or use **Push to QuickBooks**. |
-| Payment Entry **Error** "Not supported yet: …" | Internal Transfer, refund, Employee party, taxes or a Journal Entry reference. | Not built yet. Enter it in QuickBooks by hand, then **Ignore** the issue. See [Limitations and roadmap](limitations-and-roadmap.md). |
+| Payment Entry **Error** "Not supported yet: …" | Employee or Shareholder party, taxes, deductions on a supplier advance or a refund. | Not built yet. Enter it in QuickBooks by hand, then **Ignore** the issue. See [Limitations and roadmap](limitations-and-roadmap.md). |
+| Internal Transfer **Error** "QuickBooks doesn't allow transfers between currencies — use a Journal Entry" | The two accounts are in two different foreign currencies. | Cancel the Payment Entry and book the move as a Journal Entry. |
+| Sales Invoice **Error** "Not supported yet: paid (POS) Sales Invoice …" | The invoice has **Is POS** ticked. | Record the sale in QuickBooks as a sales receipt, or use an unpaid invoice and a Payment Entry. |
 | "Duplicate Name Exists" | A customer and a vendor can't share a name in QuickBooks. | Rename the ERPNext customer or supplier, then **Retry**. |
 | "QuickBooks can't make vendor … inactive while it has an open balance" (orange message) | The supplier has open bills in QuickBooks. | Untick **Disabled**, Save; cancel or pay the open bills; tick **Disabled** again. The Sync Issue closes by itself. |
 | Bill payment fails: the account is not a bank or credit card account | The ERPNext account maps to a QuickBooks account of another type (for example Undeposited Funds). | Add a row in **Account Links** that maps it to a QuickBooks bank or card account. |
