@@ -2,6 +2,15 @@
 
 What changed in the connector, newest first.
 
+## 16 Dec 2026: Customers, suppliers and items both ways
+
+- **New:** renaming a customer, supplier or item in ERPNext (name field or **Rename**) renames it in QuickBooks.
+- **New:** shipping address, primary contact, payment terms (QuickBooks Term) and item prices are sent to QuickBooks; changes to an Address, Contact or Item Price are sent in the background.
+- **New:** customer, vendor and item edits made in QuickBooks are pulled (also by the 5-minute pull): names, addresses, contact, terms, Active, item description and sales price.
+- **New:** setting **Rename ERPNext documents from QuickBooks** (off by default).
+- **New:** only changed fields are synced; a change made in both systems is a **Conflict**: the system that created the record wins, and a Sync Issue keeps both versions.
+- Checked on the sandbox: every case of the master manual test guide.
+
 ## 16 Dec 2026: Default Account split
 
 - **Changed:** the **Default Account** setting is now two settings: **Fallback account for pulled payments** and **Default income account for imported items**. The update copies the old value into both; check them in Quickbooks Setting.

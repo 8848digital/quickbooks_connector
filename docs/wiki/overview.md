@@ -6,9 +6,9 @@ The QuickBooks Connector keeps ERPNext and QuickBooks Online in step, so your ac
 
 | Document | ERPNext → QuickBooks | QuickBooks → ERPNext | Notes |
 |---|---|---|---|
-| Customer | ✅ Created when first needed; name, email, phone, billing address and Disabled sent on save | ✅ Created when a pulled document needs it; **Sync Customers** imports all | A customer and a vendor can't share a name in QuickBooks |
+| Customer | ✅ Created when first needed; name (also **Rename**), contact, billing and shipping address, payment terms and Disabled sent when they change | ✅ Created when a pulled document needs it; edits (name, addresses, contact, terms, Active) pulled | A customer and a vendor can't share a name in QuickBooks. Changed in both: the creator wins (Conflict issue) |
 | Supplier | ✅ Same as Customer | ✅ Same as Customer | |
-| Item | ✅ Created when first needed; description and Disabled sent on save | ✅ Created when a pulled document needs it; **Sync Items** imports all | |
+| Item | ✅ Created when first needed; Item Code (also **Rename**), description, selling price, cost and Disabled sent when they change | ✅ Created when a pulled document needs it; name, description, sales price and Active pulled | |
 | Sales Invoice | ✅ Invoice (submit, amend, cancel) | ✅ Invoice (new, edit, void, delete) | |
 | Credit note (Sales Invoice return) | ✅ Credit Memo | ✅ Credit Memo | Credits applied in QuickBooks are linked in ERPNext |
 | Purchase Invoice | ✅ Bill | ✅ Bill | |
