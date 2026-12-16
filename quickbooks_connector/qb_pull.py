@@ -121,6 +121,9 @@ def _run_pull():
 		except Exception as e:
 			frappe.db.rollback()
 			log_action("QuickBooks currency pull failed", {"error": str(e)}, status="Failed")
+		for entity, fn in MASTER_PULL:  # master edits made in QuickBooks (a failure opens a Sync Issue)
+			for record in query_changed(ctx.api, entity, since):
+				pull_master(entity, record, fn)
 		for entity in PULL_ORDER:
 			for record in query_changed(ctx.api, entity, since):
 				ctx.process(entity, record)
@@ -222,9 +225,31 @@ def pull_master(entity, record, fn_name):
 			details={"error": str(e), "traceback": frappe.get_traceback()})
 		frappe.db.commit()
 		return "failed"
+	if outcome == "created":
+		__snapshot_new_master(entity, record)
 	qb_issues.resolve("Pull", entity=entity, qbo_id=record.get("Id"))
 	frappe.db.commit()
 	return outcome or "skipped"
+
+
+def __snapshot_new_master(entity, record):
+	"""
+	Store the snapshots of a master the pull just created, so the next pull
+	skips it until it changes.
+
+	Parameters:
+		entity (str, required): Customer, Vendor or Item.
+		record (dict, required): The QuickBooks record.
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_master_pull, qb_master_sync
+
+	name = qb_master_pull.linked(entity, record.get("Id"))
+	if name:
+		doc = frappe.get_doc(qb_master_pull.DOCTYPES[entity], name)
+		qb_master_sync.set_snapshots(entity, record["Id"], qb_master_sync.erp_values(doc), record)
 
 
 def scheduled_pull():

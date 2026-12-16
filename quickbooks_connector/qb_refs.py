@@ -52,6 +52,30 @@ def _used_by_other(number, entity, reference_doctype, name):
 	return bool(frappe.db.exists("QuickBooks Entity Map", filters))
 
 
+def pushed_from_erpnext(record, doctypes=("Payment Entry", "Journal Entry")):
+	"""
+	The ERPNext document a QuickBooks record was pushed from, read from its
+	PrivateNote ("ERPNext <name>: ..."). The pull checks it before it creates
+	a document, so a record whose push is still running (its Entity Map row
+	not committed yet) is not pulled back as a second document.
+
+	Parameters:
+		record (dict, required): QuickBooks Payment, BillPayment or JournalEntry.
+		doctypes (tuple, optional): Doctypes the name may belong to.
+
+	Returns:
+		tuple | None: (doctype, name) when that document exists in ERPNext.
+	"""
+	note = record.get("PrivateNote") or ""
+	if not note.startswith("ERPNext "):
+		return None
+	name = note[len("ERPNext "):].split(":", 1)[0].strip()
+	for doctype in doctypes if name else ():
+		if frappe.db.exists(doctype, name):
+			return doctype, name
+	return None
+
+
 def private_note(name, remarks=None, limit=4000):
 	"""PrivateNote that always carries the full ERPNext name."""
 	text = f"ERPNext {name}"

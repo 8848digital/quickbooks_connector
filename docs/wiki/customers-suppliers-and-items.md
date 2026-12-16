@@ -39,13 +39,18 @@ Name rules QuickBooks imposes:
 
 ## 3. Edits sent to QuickBooks
 
-When you save a linked record in ERPNext, these changes are sent:
+Edits of a linked record are sent when you save it, after a **Rename**, and (in the background, a few seconds later) when you change one of its addresses, contacts or prices. Only the fields that changed since the last sync are sent.
 
 | Record | Sent to QuickBooks |
 |---|---|
-| Customer | Customer Name, email, mobile number, primary billing address, Disabled (inactive in QuickBooks) |
-| Supplier | Supplier Name, email, mobile number, primary address, Disabled |
-| Item | Item Name / description, Disabled |
+| Customer | Customer Name (also after **Rename**), primary contact (first and last name, email, mobile number), billing address, shipping address, **Payment Terms Template** (as a QuickBooks Term), Disabled (inactive) |
+| Supplier | Supplier Name (also after **Rename**), primary contact, billing address, Payment Terms Template, Disabled. A QuickBooks vendor has no shipping address. |
+| Item | Item Code (also after **Rename**) as the QuickBooks Name, description, the price in the **selling** price list in the company currency as the sales price, the price in the **buying** price list in the company currency as the cost, Disabled |
+
+- **Shipping address:** the address with **Preferred Shipping Address** ticked, else an address of type *Shipping*.
+- **Payment terms:** the QuickBooks Term with the template's name is used, or created. Only templates with one row (100 %, days after the invoice date) can be sent; others open a "Not supported yet" Sync Issue and the other changes are still sent.
+- **Currency** can't change in QuickBooks once the customer or vendor exists. Changing it in ERPNext opens a "Not supported yet" Sync Issue.
+- **Merging** two records with **Rename > Merge** is not sent. A Sync Issue asks you to merge them in QuickBooks too.
 
 ### Example: rename and disable a supplier
 
@@ -62,15 +67,35 @@ When you save a linked record in ERPNext, these changes are sent:
 QuickBooks won't make a customer or vendor inactive while it has an open balance. The other changes are saved, the record stays active, and an orange message and a Sync Issue explain why. Settle or cancel the open documents first (untick **Disabled**, cancel, tick **Disabled** again), then click **Retry** on the Sync Issue.
 :::
 
-## 4. From QuickBooks
+## 4. Edits pulled from QuickBooks
 
 - Pulled documents create the customer, vendor or item they need, or link a same-named one.
-- **Sync Customers**, **Sync Suppliers** and **Sync Items** (menu **Sync**) import all QuickBooks records of that type.
-- QuickBooks *Category* items are skipped.
+- **Pull from QuickBooks** (and the 5-minute auto pull) also reads customers, vendors and items changed in QuickBooks, and applies what changed:
 
-:::note
-**Coming next:** renaming the ERPNext document itself (**Rename**), shipping addresses, contacts, payment terms and item prices both ways, and pulling master edits made in QuickBooks automatically. See [Limitations and roadmap](limitations-and-roadmap.md).
-:::
+| QuickBooks | ERPNext |
+|---|---|
+| Display Name | Customer Name / Supplier Name. The document itself is renamed only when **Rename ERPNext documents from QuickBooks** is on in Quickbooks Setting (and the new name is free). |
+| Billing address, shipping address | The billing / shipping **Address** (updated, or created and linked) |
+| First / last name, email, phone | The primary **Contact** (updated, or created) |
+| Terms | **Payment Terms Template** with the same name (created if missing) |
+| Active | Disabled |
+| Item Name | Item Name. The **Item Code** is renamed only with the same setting. |
+| Item description, sales price | Description; the price in the selling price list in the company currency |
+
+- Fields that exist only in ERPNext stay as they are: customer group, territory, credit limit, item group, UOM, Maintain Stock, valuation.
+- **Sync Customers**, **Sync Suppliers** and **Sync Items** (menu **Sync**) import all QuickBooks records of that type. QuickBooks *Category* items are skipped.
+- The first time a record is synced this way, only values QuickBooks has are filled in; nothing in ERPNext is cleared.
+
+## 5. Changed in both systems (conflict)
+
+If a record changed in ERPNext **and** in QuickBooks since the last sync, the system where it was **created** wins:
+
+- **Created in ERPNext:** the ERPNext version is sent to QuickBooks and overwrites it.
+- **Created in QuickBooks:** nothing is sent, and the QuickBooks version is pulled over the ERPNext one a few seconds later.
+
+A Sync Issue with error type **Conflict** keeps both versions in its details. It stays open until you mark it resolved.
+
+**Example:** customer `Bay Gardens` was created in ERPNext. Someone changes its phone in QuickBooks, and before the next pull someone else changes its contact's mobile number in ERPNext. On save, QuickBooks gets the ERPNext number and a Conflict issue shows both numbers.
 
 ## Related topics
 

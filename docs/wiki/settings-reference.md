@@ -25,7 +25,6 @@ Read-only fields are filled by the connector. Don't type in them.
 | Last Sync | When **Sync All** last ran. Read-only. | – |
 | Connection Status Log | Messages from connecting and testing. Read-only. | – |
 | Company | The ERPNext company that is synced with QuickBooks. | – |
-| Fallback account for pulled payments | The bank or cash account of a payment pulled from QuickBooks when its QuickBooks deposit, bank or card account has no match (see [Payments from QuickBooks](payments-from-quickbooks.md)). | – |
 | Default income account for imported items | Income account set on items imported by **Sync Items**. | – |
 | Default Country | Country used for an address that has none. | – |
 | Default Warehouse | Not used by the current version. | – |
@@ -46,6 +45,7 @@ See [US sales tax](us-sales-tax.md).
 | Field | Description | Default |
 |---|---|---|
 | Create Missing Masters in QuickBooks on Push | Before an invoice, bill, credit memo or vendor credit is pushed, a customer, supplier or item without a QuickBooks ID is linked to the QuickBooks record with the same name, or created there. | On |
+| Rename ERPNext documents from QuickBooks | Off: a name changed in QuickBooks changes only the Customer Name, Supplier Name or Item Name. On: the ERPNext document (an item's Item Code) is renamed too, when the new name is free. See [Customers, suppliers and items](customers-suppliers-and-items.md). | Off |
 | Push New Masters in Sync All | **Sync All** (and the daily sync) also creates in QuickBooks the ERPNext customers, suppliers and items that are missing there. | Off |
 | Income Account ID for New Items | QuickBooks account ID set on items created from ERPNext. Blank: *Sales of Product Income*, else *Services*. | – |
 | Expense Account ID for New Items | QuickBooks account ID set on purchasable items created from ERPNext. Blank: the account bills use. | – |

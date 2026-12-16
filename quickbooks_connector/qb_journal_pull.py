@@ -22,6 +22,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
+from quickbooks_connector import qb_refs
+
 ENTITY = "JournalEntry"
 DOCTYPE = "Journal Entry"
 PARTY_TYPES = {"Customer": "Customer", "Vendor": "Supplier"}
@@ -47,6 +49,10 @@ def apply_journal(ctx, record):
 	found = linked(record["Id"])
 	token = str(record.get("SyncToken"))
 	if not found:
+		origin = qb_refs.pushed_from_erpnext(record)
+		if origin:
+			ctx.note("skipped", ENTITY, record, _("pushed from ERPNext {0} {1} (push still saving its link)").format(*origin))
+			return
 		new = build(ctx, record)
 		__submit(new, record)
 		ctx.note("created", ENTITY, record, "created", new.name, doctype=DOCTYPE)

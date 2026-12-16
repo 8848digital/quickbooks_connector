@@ -2,7 +2,7 @@
  "actions": [],
  "autoname": "hash",
  "creation": "2026-12-01 18:39:25.868696",
- "modified": "2026-12-15 09:00:00.000000",
+ "modified": "2026-12-16 10:40:31.559026",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "doctype": "DocType",
@@ -26,7 +26,9 @@
   "last_synced_at",
   "column_break_2",
   "sync_token",
-  "qbo_last_updated"
+  "qbo_last_updated",
+  "erp_snapshot",
+  "qbo_snapshot"
  ],
  "fields": [
   {
@@ -123,6 +125,22 @@
    "fieldname": "qbo_last_updated",
    "fieldtype": "Data",
    "label": "QuickBooks Last Updated"
+  },
+  {
+   "description": "The ERPNext values (JSON) at the last master sync. The next sync sends only the fields that differ.",
+   "fieldname": "erp_snapshot",
+   "fieldtype": "Code",
+   "label": "ERPNext Values at Last Sync",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "description": "The QuickBooks values (JSON) at the last master sync. The next pull applies only the fields that differ.",
+   "fieldname": "qbo_snapshot",
+   "fieldtype": "Code",
+   "label": "QuickBooks Values at Last Sync",
+   "read_only": 1,
+   "options": "JSON"
   },
   {
    "fieldname": "link_role",

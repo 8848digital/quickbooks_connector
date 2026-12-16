@@ -23,7 +23,7 @@ class TestPullGuard(unittest.TestCase):
 		self.assertTrue(pull_in_progress(frappe._dict(flags=frappe._dict())))
 
 	def test_push_hooks_make_no_quickbooks_call_during_pull(self):
-		from quickbooks_connector import qb_customer_hooks, qb_invoice_hooks, qb_payment_hooks, qb_purchase_hooks
+		from quickbooks_connector import qb_invoice_hooks, qb_master_sync, qb_payment_hooks, qb_purchase_hooks
 
 		frappe.flags.in_quickbooks_pull = True
 		doc = frappe._dict(flags=frappe._dict(), name="X", doctype="Sales Invoice", quickbooks_id="1",
@@ -33,7 +33,7 @@ class TestPullGuard(unittest.TestCase):
 			mock.patch("quickbooks_connector.api.get_settings") as settings:
 			for hook in (qb_invoice_hooks.on_sales_invoice_submit, qb_invoice_hooks.on_sales_invoice_cancel,
 				qb_purchase_hooks.on_purchase_invoice_submit, qb_purchase_hooks.on_purchase_invoice_cancel,
-				qb_payment_hooks.on_payment_entry_cancel, qb_customer_hooks.on_customer_update):
+				qb_payment_hooks.on_payment_entry_cancel, qb_master_sync.on_master_update, qb_master_sync.on_linked_change):
 				hook(doc)
 		client.assert_not_called()
 		self.assertFalse(req.mock_calls)

@@ -46,6 +46,7 @@ Buttons at the top: **Sync now** (pulls from QuickBooks), **Retry all failed**. 
 | API Error | QuickBooks didn't answer or returned an error. | Usually fixed by the automatic retry. |
 | Stale Object | The record changed in QuickBooks meanwhile. | Retried automatically. |
 | Has Payments | An edit in QuickBooks needs a manual amend in ERPNext. | Amend the document by hand. |
+| Conflict | A customer, supplier or item changed in both systems since the last sync. The system where it was created won; **Details** shows both versions. | Check the record, fix it if needed, then **Mark Resolved**. The issue never closes by itself. |
 
 ## 3. Retries
 

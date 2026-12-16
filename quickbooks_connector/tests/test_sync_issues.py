@@ -70,6 +70,16 @@ class TestRecordAndResolve(Base):
 			self.assertIsNone(qi.record_failure("Pull", "x", entity="Invoice", qbo_id=f"{T}4"))
 
 
+class TestConflictIssues(Base):
+	def test_conflict_issue_is_kept_apart_and_never_auto_resolved(self):
+		doc = dict(reference_doctype="Customer", reference_name=f"{T}CUST", entity="Customer", qbo_id=None)
+		qi.record_failure("Push", "both changed", status="Partial", error_type="Conflict", **doc)
+		qi.record_failure("Push", "QuickBooks error 6000: boom", **doc)
+		qi.resolve("Push", reference_doctype="Customer", reference_name=f"{T}CUST")
+		rows = frappe.get_all(qi.DOCTYPE, filters={"reference_name": f"{T}CUST"}, fields=["error_type", "resolution"])
+		self.assertEqual(sorted((r.error_type, r.resolution) for r in rows), [("API Error", "Resolved"), ("Conflict", "Open")])
+
+
 class TestClassify(unittest.TestCase):
 	def test_cases(self):
 		cases = {

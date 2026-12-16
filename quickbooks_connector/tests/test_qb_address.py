@@ -86,27 +86,12 @@ class TestOutboundAddresses(unittest.TestCase):
 		self.assertEqual(addr["CountrySubDivisionCode"], "California")
 
 	def _customer_payload(self, settings):
-		from quickbooks_connector import qb_customer_hooks
+		from quickbooks_connector import qb_master_sync
 
-		api_instance = mock.MagicMock()
-		api_instance.settings = settings
-		api_instance.make_request.return_value = {"Customer": {"SyncToken": "3"}}
-
-		def get_value(doctype, filters=None, fieldname=None, *args, **kwargs):
-			if doctype == "Address":
-				return frappe._dict(vars(us_address()))
-			return None
-
-		customer = SimpleNamespace(
-			name="Cust A", customer_name="Cust A", email_id=None, mobile_no=None,
-			customer_primary_address="ADDR-1",
-		)
-		with mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=api_instance), mock.patch.object(
-			frappe, "db", mock.MagicMock()
-		):
-			frappe.db.get_value.side_effect = get_value
-			qb_customer_hooks.sync_customer_to_qb(customer, "58")
-		return api_instance.make_request.call_args.kwargs["data"]
+		customer = frappe._dict(doctype="Customer", name="Cust A", customer_primary_address="ADDR-1")
+		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+			mock.patch.object(frappe.db, "get_value", return_value=frappe._dict(vars(us_address()))):
+			return {"BillAddr": getattr(qb_master_sync, "__address")(customer, qb_master_sync.SPECS["Customer"], shipping=False)}
 
 	def test_customer_sync_us_state_code(self):
 		payload = self._customer_payload(make_settings(qb_region="US"))
@@ -183,32 +168,18 @@ class TestInboundCustomerSync(unittest.TestCase):
 		self.assertTrue(new_doc.flags.from_quickbooks)
 		new_doc.insert.assert_called_once()
 
-	def test_on_customer_update_skips_flagged_docs(self):
-		from quickbooks_connector import qb_customer_hooks
+	def test_on_master_update_skips_flagged_docs(self):
+		from quickbooks_connector import qb_master_sync
 
-		doc = SimpleNamespace(name="Cust A", quickbooks_id="14", flags=frappe._dict(from_quickbooks=True))
-		with mock.patch.object(qb_customer_hooks, "sync_customer_to_qb") as push, mock.patch(
-			"quickbooks_connector.api.get_settings"
-		) as get_settings:
-			qb_customer_hooks.on_customer_update(doc)
+		doc = frappe._dict(doctype="Customer", name="Cust A", quickbooks_id="14", flags=frappe._dict(from_quickbooks=True))
+		with mock.patch.object(qb_master_sync, "push") as push:
+			qb_master_sync.on_master_update(doc)
 		push.assert_not_called()
-		get_settings.assert_not_called()
 
-	def test_on_customer_update_still_pushes_user_edits(self):
-		from quickbooks_connector import qb_customer_hooks
+	def test_on_master_update_still_pushes_user_edits(self):
+		from quickbooks_connector import qb_master_sync
 
-		doc = SimpleNamespace(name="Cust A", quickbooks_id="14", flags=frappe._dict())
-		# the push returns what blocked it (None: nothing); a bare MagicMock would
-		# read as "blocked" and write a real Error Log row on every test run
-		with mock.patch.object(qb_customer_hooks, "sync_customer_to_qb", return_value=None) as push, mock.patch(
-			"quickbooks_connector.api.get_settings", return_value=make_settings()
-		), mock.patch("quickbooks_connector.qb_issues.resolve"), mock.patch.object(frappe, "log_error") as log_error:
-			qb_customer_hooks.on_customer_update(doc)
-		push.assert_called_once_with(doc, "14")
-		log_error.assert_not_called()
-
-
-def tearDownModule():
-	from quickbooks_connector.tests.utils import reset_controllers
-
-	reset_controllers()
+		doc = frappe._dict(doctype="Customer", name="Cust A", quickbooks_id="14", flags=frappe._dict(), is_new=lambda: False)
+		with mock.patch.object(qb_master_sync, "push") as push:
+			qb_master_sync.on_master_update(doc)
+		push.assert_called_once_with(doc)

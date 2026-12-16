@@ -85,13 +85,28 @@ doc_events = {
         "on_submit": "quickbooks_connector.qb_journal_hooks.on_unreconcile_submit"
     },
     "Customer": {
-        "on_update": "quickbooks_connector.qb_customer_hooks.on_customer_update"
+        "on_update": "quickbooks_connector.qb_master_sync.on_master_update",
+        "after_rename": "quickbooks_connector.qb_master_sync.on_master_rename"
     },
     "Supplier": {
-        "on_update": "quickbooks_connector.qb_master_push.on_supplier_update"
+        "on_update": "quickbooks_connector.qb_master_sync.on_master_update",
+        "after_rename": "quickbooks_connector.qb_master_sync.on_master_rename"
     },
     "Item": {
-        "on_update": "quickbooks_connector.qb_master_push.on_item_update"
+        "on_update": "quickbooks_connector.qb_master_sync.on_master_update",
+        "after_rename": "quickbooks_connector.qb_master_sync.on_master_rename"
+    },
+    "Address": {
+        "on_update": "quickbooks_connector.qb_master_sync.on_linked_change",
+        "on_trash": "quickbooks_connector.qb_master_sync.on_linked_change"
+    },
+    "Contact": {
+        "on_update": "quickbooks_connector.qb_master_sync.on_linked_change",
+        "on_trash": "quickbooks_connector.qb_master_sync.on_linked_change"
+    },
+    "Item Price": {
+        "on_update": "quickbooks_connector.qb_master_sync.on_item_price_change",
+        "on_trash": "quickbooks_connector.qb_master_sync.on_item_price_change"
     }
 }
  
