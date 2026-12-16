@@ -11,16 +11,20 @@ sees at once:
   while the POST is still on its way back is known too;
 - right after the POST returns: a key by entity + QuickBooks id.
 
-Both keys name the ERPNext document. They expire after an hour (the Entity
-Map row is committed long before) and are removed when the push's
+Both keys name the ERPNext document. They expire after 24 hours (the
+Entity Map row is committed long before) and are removed when the push's
 transaction rolls back. The pull checks the Entity Map first, then this
 registry, and only then the "ERPNext <name>" PrivateNote, which a user can
 change in QuickBooks.
+
+The registry is only a short-term helper: when Redis is restarted or
+unreachable, a lookup finds nothing and a write is skipped (logged), and
+the sync goes on with the Entity Map and the PrivateNote.
 """
 
 import frappe
 
-TTL_SECONDS = 3600
+TTL_SECONDS = 24 * 3600
 PREFIX = "qb_push_registry"
 
 
@@ -116,7 +120,7 @@ def deleted_by_push(entity, qbo_id):
 	Returns:
 		tuple | None: (doctype, name).
 	"""
-	value = frappe.cache.get_value(_key(entity, "deleted", qbo_id))
+	value = _get(_key(entity, "deleted", qbo_id))
 	return tuple(value) if value else None
 
 
@@ -135,7 +139,7 @@ def lookup(entity, record):
 	if record.get("DocNumber"):
 		keys.append(_key(entity, "doc", record["DocNumber"]))
 	for key in keys:
-		value = frappe.cache.get_value(key)
+		value = _get(key)
 		if value:
 			return tuple(value)
 	return None
@@ -171,14 +175,41 @@ def forget(*keys):
 	"""
 	keys = [key for key in keys if key]
 	if keys:
-		frappe.cache.delete_value(keys)
+		try:
+			frappe.cache.delete_value(keys)
+		except Exception as e:
+			_redis_down("delete", e)
 
 
 def _set(key, doctype, name):
 	"""Save one key and remove it again if the push's transaction rolls back."""
-	frappe.cache.set_value(key, [doctype, name], expires_in_sec=TTL_SECONDS)
+	try:
+		frappe.cache.set_value(key, [doctype, name], expires_in_sec=TTL_SECONDS)
+	except Exception as e:
+		_redis_down("write", e)
+		return None
 	frappe.db.after_rollback.add(lambda: forget(key))
 	return key
+
+
+def _get(key):
+	"""Read one key; None when Redis is not reachable."""
+	try:
+		return frappe.cache.get_value(key)
+	except Exception as e:
+		_redis_down("read", e)
+		return None
+
+
+def _redis_down(what, error):
+	"""Log a Redis failure once per request; the sync goes on without the registry."""
+	if frappe.flags.get("qb_push_registry_logged"):
+		return
+	frappe.flags.qb_push_registry_logged = True
+	try:
+		frappe.log_error("QuickBooks push registry", f"Redis {what} failed, Entity Map and PrivateNote used instead: {error}")
+	except Exception:
+		pass
 
 
 def _key(entity, kind, value):
