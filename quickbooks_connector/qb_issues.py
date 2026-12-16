@@ -57,8 +57,11 @@ def classify(message):
 # ------------------------------------------------------------- record / resolve
 
 
-def _key_filters(direction, entity=None, qbo_id=None, reference_doctype=None, reference_name=None):
-	filters = {"resolution": "Open", "direction": direction}
+def _key_filters(direction, entity=None, qbo_id=None, reference_doctype=None, reference_name=None, error_type=None):
+	# A Conflict issue is kept apart: a later sync of the record never
+	# overwrites or resolves it; a person closes it after reading both versions.
+	filters = {"resolution": "Open", "direction": direction,
+		"error_type": "Conflict" if error_type == "Conflict" else ["!=", "Conflict"]}
 	if direction == "Pull" and entity and qbo_id:
 		filters.update({"qbo_entity": entity, "qbo_id": str(qbo_id)})
 	elif reference_doctype and reference_name:
@@ -101,7 +104,8 @@ def _upsert(p):
 	auto_status, auto_type = classify(p["message"])
 	status, error_type = p.get("status") or auto_status, p.get("error_type") or auto_type
 	now = now_datetime()
-	filters = _key_filters(p["direction"], p.get("entity"), p.get("qbo_id"), p.get("reference_doctype"), p.get("reference_name"))
+	filters = _key_filters(p["direction"], p.get("entity"), p.get("qbo_id"), p.get("reference_doctype"), p.get("reference_name"),
+		p.get("error_type"))
 	if not filters:
 		return None
 	details = p.get("details")
