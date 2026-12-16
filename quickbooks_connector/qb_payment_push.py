@@ -482,7 +482,7 @@ def update_allocations(pe, api, settings):
 		return {"status": "synced", "entity": row.qbo_entity, "qb_id": row.qbo_id,
 			"message": _("QuickBooks {0} {1} already has these allocations").format(row.qbo_entity, row.qbo_id)}
 	if row.qbo_entity == "BillPayment" and not lines:
-		not_supported(_("removing every allocation from QuickBooks BillPayment {0}").format(row.qbo_id))
+		return _bill_payment_to_advance(pe, api, settings, row, current)
 	saved = _post(api, row.qbo_entity, {"Id": row.qbo_id, "SyncToken": current["SyncToken"], "sparse": True, "Line": lines,
 		**({"VendorRef": current["VendorRef"], "PayType": current["PayType"]} if row.qbo_entity == "BillPayment"
 			else {"CustomerRef": current["CustomerRef"]})}, pe)
@@ -681,6 +681,50 @@ def _delete_quietly(api, entity, qb_id):
 	except Exception as e:
 		frappe.clear_messages()
 		frappe.log_error("QB cleanup failed", f"{entity} {qb_id}: {e}")
+
+
+def _bill_payment_to_advance(pe, api, settings, row, current):
+	"""
+	A supplier payment lost every allocation in ERPNext (C3). QuickBooks
+	refuses a BillPayment without a bill, so the money becomes a supplier
+	advance JournalEntry (as create() pushes an unallocated supplier
+	payment) and the BillPayment is deleted. The journal is posted first;
+	when the delete fails, the journal is removed again.
+
+	Parameters:
+		pe (Document, required): The Payment Entry, now without allocations.
+		api (QuickBooksAPI, required): The API client.
+		settings (Document, required): Quickbooks Setting.
+		row (dict, required): The Entity Map row of the BillPayment.
+		current (dict, required): The BillPayment as QuickBooks has it.
+
+	Returns:
+		dict: The push result.
+	"""
+	from quickbooks_connector import qb_masters
+
+	if deductions(pe):
+		not_supported(_("deductions on a supplier advance"))
+	party_id = qb_masters.ensure_master("Supplier", pe.party, api)
+	currency, rate, amount = party_currency_and_rate(pe, "pay")
+	saved = push_advance_journal(pe, api, settings, party_id, currency, rate, amount)
+	try:
+		qb_push_registry.remember_deleted("BillPayment", row.qbo_id, DOCTYPE, pe.name)
+		api.make_request("billpayment", method="POST", data={"Id": str(row.qbo_id), "SyncToken": str(current["SyncToken"])},
+			params={**PARAMS, "operation": "delete"})
+	except Exception:
+		_delete_quietly(api, "JournalEntry", saved["Id"])
+		raise
+	qb_entity_map.set_status("BillPayment", row.qbo_id, "Cancelled")
+	frappe.db.set_value(DOCTYPE, pe.name, "quickbooks_bill_payment_id", None, update_modified=False)
+	pe.set("quickbooks_bill_payment_id", None)
+	_saved(pe, "JournalEntry", saved, "Main")
+	message = _("No allocations left: QuickBooks BillPayment {0} deleted, the money is now supplier advance Journal Entry {1}").format(
+		row.qbo_id, saved["Id"])
+	pe.add_comment("Comment", message)
+	_log("ERPNext Payment Entry unallocated -> QuickBooks supplier advance", pe, "JournalEntry", saved,
+		{"deleted_bill_payment": row.qbo_id})
+	return {"status": "synced", "entity": "JournalEntry", "qb_id": str(saved["Id"]), "message": message}
 
 
 # ------------------------------------------------------------------ helpers

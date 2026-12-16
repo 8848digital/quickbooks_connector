@@ -314,7 +314,13 @@ def _cancel_deleted_payment(ctx, entity, record):
 
 	from quickbooks_connector import qb_credits
 
+	from quickbooks_connector import qb_push_registry
+
 	pay_spec = qb_payments.PAY_SPECS[entity]
+	pushed = qb_push_registry.deleted_by_push(entity, record.get("Id"))
+	if pushed:  # a push replaced it (supplier payment now an advance journal), maybe not committed yet
+		ctx.note("skipped", entity, record, "deleted by the push of {0} {1}".format(*pushed))
+		return
 	name = qb_payments.linked_payment(pay_spec, record.get("Id"), ctx.company)
 	if name or qb_credits.entries_of_payment(record.get("Id")):  # a credit-only payment has no Payment Entry
 		ctx.run_in_savepoint(entity, record, lambda: qb_payments.cancel_payment(ctx, pay_spec, name, record, "Deleted"),

@@ -325,6 +325,42 @@ class TestUpdateAllocations(Base):
 			pp.update_allocations(pe, api, self.settings)
 		self.assertEqual(api.posts(), [])
 
+	def _unallocated_supplier_payment(self, api, deductions=()):
+		pe = make_pe(payment_type="Pay", party_type="Supplier", party="Supp A", paid_from="Checking - UTC",
+			paid_to="Creditors - UTC", paid_amount=30, received_amount=30, references=[], deductions=list(deductions),
+			quickbooks_bill_payment_id="479")
+		row = frappe._dict(qbo_entity="BillPayment", qbo_id="479", status="Linked", origin="QuickBooks")
+		with mock.patch(f"{M}._linked_main", return_value=row), mock.patch(f"{M}.qb_entity_map.for_document", return_value=None), \
+			mock.patch(f"{M}.qb_entity_map.set_status") as status, \
+			mock.patch(f"{M}.qb_push_registry.remember_deleted") as remember, \
+			mock.patch(f"{M}.qb_push_registry.post", side_effect=lambda api, e, data, dt, n, params: api.make_request(
+				e.lower(), method="POST", data=data, params=params)[e]):
+			result = pp.update_allocations(pe, api, self.settings)
+		return pe, result, status, remember
+
+	def test_supplier_payment_losing_every_allocation_becomes_advance(self):
+		api = FakeAPI(gets={("billpayment", "479"): {"Id": "479", "SyncToken": "3", "Line": [pp.line(30, "21", "Bill")],
+			"VendorRef": {"value": "41"}, "PayType": "Check", "_entity": "BillPayment"}})
+		pe, result, status, remember = self._unallocated_supplier_payment(api)
+		(_m, _e, journal, _p), (_m2, _e2, delete, params) = api.posts("journalentry")[0], api.posts("billpayment")[0]
+		self.assertEqual([(l["JournalEntryLineDetail"]["PostingType"], l["Amount"]) for l in journal["Line"]], [("Debit", 30), ("Credit", 30)])
+		self.assertEqual(journal["Line"][0]["JournalEntryLineDetail"]["Entity"], {"Type": "Vendor", "EntityRef": {"value": "41"}})
+		self.assertEqual((delete, params["operation"]), ({"Id": "479", "SyncToken": "3"}, "delete"))
+		remember.assert_called_once_with("BillPayment", "479", "Payment Entry", pe.name)
+		status.assert_called_once_with("BillPayment", "479", "Cancelled")
+		self.record.assert_any_call("Payment Entry", pe.name, "JournalEntry", mock.ANY, "Push", origin="ERPNext", role="Main")
+		self.assertIsNone(pe.quickbooks_bill_payment_id)
+		self.assertEqual((result["entity"], result["status"]), ("JournalEntry", "synced"))
+
+	def test_failed_bill_payment_delete_removes_the_new_journal(self):
+		api = FakeAPI(gets={("billpayment", "479"): {"Id": "479", "SyncToken": "3", "Line": [pp.line(30, "21", "Bill")],
+			"VendorRef": {"value": "41"}, "PayType": "Check", "_entity": "BillPayment"}, ("journalentry", "901"): {"Id": "901", "SyncToken": "0", "_entity": "JournalEntry"}},
+			fail_post={("BillPayment", "delete")})
+		with self.assertRaises(frappe.ValidationError):
+			self._unallocated_supplier_payment(api)
+		deletes = [c for c in api.posts("journalentry") if c[3].get("operation") == "delete"]
+		self.assertEqual(deletes[0][2]["Id"], "901")
+
 	def test_supplier_advance_linked_by_zero_bill_payment(self):
 		pe = make_pe(payment_type="Pay", party_type="Supplier", party="Supp A", paid_from="Checking - UTC",
 			paid_to="Creditors - UTC", received_amount=25, references=[ref("Purchase Invoice", "PINV-1", 25)])

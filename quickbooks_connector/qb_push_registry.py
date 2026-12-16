@@ -87,6 +87,39 @@ def remember(entity, qbo_id, doctype, name):
 	return _set(_key(entity, "id", qbo_id), doctype, name)
 
 
+def remember_deleted(entity, qbo_id, doctype, name):
+	"""
+	Register a record a push is about to delete while its ERPNext document
+	stays submitted (a supplier payment that became an advance). The pull
+	of the delete must not cancel that document.
+
+	Parameters:
+		entity (str, required): QuickBooks entity.
+		qbo_id (str, required): The QuickBooks id.
+		doctype (str, required): ERPNext doctype.
+		name (str, required): ERPNext name.
+
+	Returns:
+		str: The Redis key.
+	"""
+	return _set(_key(entity, "deleted", qbo_id), doctype, name)
+
+
+def deleted_by_push(entity, qbo_id):
+	"""
+	The ERPNext document whose push deleted this QuickBooks record.
+
+	Parameters:
+		entity (str, required): QuickBooks entity.
+		qbo_id (str, required): The QuickBooks id.
+
+	Returns:
+		tuple | None: (doctype, name).
+	"""
+	value = frappe.cache.get_value(_key(entity, "deleted", qbo_id))
+	return tuple(value) if value else None
+
+
 def lookup(entity, record):
 	"""
 	The ERPNext document a push registered for this QuickBooks record.
