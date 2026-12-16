@@ -146,7 +146,7 @@ def _run_pull():
 			for record in query_changed(ctx.api, entity, since):
 				pull_master(entity, record, fn)
 		for entity in PULL_ORDER:
-			for record in query_changed(ctx.api, entity, since):
+			for record in fetch_changed(ctx, entity, since):
 				ctx.process(entity, record)
 		pull_deleted_and_voided(ctx, max(since, add_days(started, -CDC_MAX_DAYS)))
 	finally:
@@ -207,7 +207,7 @@ def run_import(since=None):
 					outcome = pull_master(entity, record, fn)
 					counts[outcome] = counts.get(outcome, 0) + 1
 			for entity in PULL_ORDER:
-				for record in query_changed(ctx.api, entity, since):
+				for record in fetch_changed(ctx, entity, since):
 					ctx.process(entity, record)
 			pull_deleted_and_voided(ctx, max(since, add_days(now_datetime(), -CDC_MAX_DAYS)))
 		finally:
@@ -422,7 +422,20 @@ def fetch_changed(ctx, entity, since):
 	Returns:
 		list: QuickBooks records.
 	"""
-	return list(query_changed(ctx.api, entity, since))
+	rows = list(query_changed(ctx.api, entity, since))
+	if entity == "Transfer":  # sales tax payments: Transfers the query doesn't list (qb_bank_transfers)
+		from quickbooks_connector import qb_bank_transfers
+
+		seen = {str(r["Id"]) for r in rows}
+		try:
+			rows += [r for r in qb_bank_transfers.sales_tax_payments(ctx.api, since) if str(r["Id"]) not in seen]
+		except Exception as e:  # the report is extra: the rest of the pull goes on, the next pull tries again
+			frappe.clear_messages()
+			from quickbooks_connector.api import log_action
+
+			log_action("QuickBooks sales tax payments not read", {"error": str(e)[:500], "since": str(since)},
+				status="Failed", entity_type="Transfer")
+	return rows
 
 
 def pull_one(entity, record):

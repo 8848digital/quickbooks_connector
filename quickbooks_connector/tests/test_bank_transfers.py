@@ -223,3 +223,51 @@ class TestBankRetry(unittest.TestCase):
 		ctx, cancel = self._retry(None)
 		cancel.assert_called_once()
 		ctx.process.assert_not_called()
+
+
+REPORT = {"Rows": {"Row": [
+	{"ColData": [{"value": "2026-09-17"}, {"value": "Sales Tax Payment", "id": "123"}]},
+	{"ColData": [{"value": "2026-09-17"}, {"value": "Transfer", "id": "958"}]},
+	{"Rows": {"Row": [{"ColData": [{"value": "2026-09-17"}, {"value": "Sales Tax Payment", "id": "124"}]},
+		{"ColData": [{"value": "2026-09-18"}, {"value": "Sales Tax Payment", "id": "123"}]}]}},
+]}}
+
+
+class TestSalesTaxPayments(unittest.TestCase):
+	def test_report_ids_of_one_type_with_sections(self):
+		self.assertEqual(bt.report_ids(REPORT["Rows"], "Sales Tax Payment"), ["123", "124"])
+
+	def test_sales_tax_payments_are_fetched_and_marked(self):
+		import datetime
+
+		api = mock.Mock()
+		api.make_request.return_value = REPORT
+		with mock.patch("quickbooks_connector.qb_pull.fetch_one", side_effect=lambda a, e, i: {"Id": i, "Amount": 38.4}):
+			found = bt.sales_tax_payments(api, datetime.datetime(2026, 12, 1, 10, 0))
+		self.assertEqual([(r["Id"], r["_qb_txn_type"]) for r in found], [("123", "Sales Tax Payment"), ("124", "Sales Tax Payment")])
+		params = api.make_request.call_args.kwargs["params"]
+		self.assertEqual((api.make_request.call_args.args[0], params["start_moddate"]), ("reports/TransactionList", "2026-12-01"))
+
+	def test_fetch_changed_adds_them_to_transfers_once(self):
+		from quickbooks_connector import qb_pull
+
+		ctx = SimpleNamespace(api=mock.Mock())
+		with mock.patch.object(qb_pull, "query_changed", return_value=iter([{"Id": "958"}, {"Id": "123"}])), \
+			mock.patch.object(bt, "sales_tax_payments", return_value=[{"Id": "123"}, {"Id": "124"}]):
+			self.assertEqual([r["Id"] for r in qb_pull.fetch_changed(ctx, "Transfer", None)], ["958", "123", "124"])
+
+	def test_report_failure_does_not_stop_the_pull(self):
+		from quickbooks_connector import qb_pull
+
+		ctx = SimpleNamespace(api=mock.Mock())
+		with mock.patch.object(qb_pull, "query_changed", return_value=iter([{"Id": "958"}])), \
+			mock.patch.object(bt, "sales_tax_payments", side_effect=frappe.ValidationError("report down")), \
+			mock.patch("quickbooks_connector.api.log_action") as log:
+			self.assertEqual([r["Id"] for r in qb_pull.fetch_changed(ctx, "Transfer", None)], ["958"])
+		log.assert_called_once()
+
+	def test_journal_remark_says_sales_tax_payment(self):
+		with mock.patch.object(bt.bj, "apply") as apply:
+			bt.apply_transfer(SimpleNamespace(), {"Id": "123", "FromAccountRef": {"value": "35"}, "ToAccountRef": {"value": "89"},
+				"_qb_txn_type": "Sales Tax Payment"})
+		self.assertEqual(apply.call_args.args[4], "sales tax payment")

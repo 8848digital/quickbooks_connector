@@ -12,6 +12,16 @@
 | payment to the tax liability) or between     |                                                |
 | accounts in two currencies                   |                                                |
 
+Sales tax payments (step 4.6): the TaxPayment API answers "not supported
+for this region" on the US sandbox (minorversion 75). QuickBooks keeps a
+sales tax payment as a Transfer (bank → the tax agency's payable account)
+that "SELECT * FROM Transfer" and CDC don't return, but GET transfer/<id>
+does. sales_tax_payments() finds them in the TransactionList report
+(type "Sales Tax Payment", by modification date) and the pull books them
+as Journal Entries (Dr tax payable, Cr bank). A sales tax payment deleted
+in QuickBooks is not reported by CDC: cancel its Journal Entry by hand
+(the account check of reconcile.run shows the difference).
+
 Edits and deletes work as for deposits (qb_bank_journals.apply): a
 financial change cancels and amends, a memo-only change updates the
 remark, a delete cancels. Accounts that are not in ERPNext yet are made
@@ -27,6 +37,7 @@ from quickbooks_connector import qb_bank_journals as bj
 DOCTYPE = "Payment Entry"
 MONEY_TYPES = ("Bank", "Cash")
 LABELS = {"Transfer": "transfer", "CreditCardPayment": "credit card payment"}
+SALES_TAX_PAYMENT = "Sales Tax Payment"  # TransactionList type; also set on the record as _qb_txn_type
 
 
 def apply_transfer(ctx, record):
@@ -74,7 +85,7 @@ def _apply(ctx, entity, record, from_ref, to_ref):
 	"""
 	if not from_ref or not to_ref:
 		frappe.throw(_("Missing account: QuickBooks {0} {1} has no from or to account").format(entity, record.get("Id")))
-	label = _(LABELS[entity])
+	label = _("sales tax payment") if record.get("_qb_txn_type") == SALES_TAX_PAYMENT else _(LABELS[entity])
 	bj.apply(ctx, entity, record, lambda previous: draft(ctx, entity, record, from_ref, to_ref, label, previous), label)
 
 
@@ -180,3 +191,52 @@ def internal_transfer(ctx, entity, record, paid_from, paid_to, label, amended_fr
 	pe.paid_amount, pe.received_amount = amount, amount
 	pe.source_exchange_rate = pe.target_exchange_rate = rate
 	return pe
+
+
+def sales_tax_payments(api, since):
+	"""
+	QuickBooks sales tax payments changed since a datetime: Transfers that
+	query and CDC don't list, found in the TransactionList report.
+
+	Parameters:
+		api (QuickBooksAPI, required): The QuickBooks client.
+		since (datetime, required): Changed after (the report filters by date).
+
+	Returns:
+		list: Transfer records, each with _qb_txn_type = "Sales Tax Payment".
+	"""
+	from frappe.utils import add_days, today
+
+	from quickbooks_connector import qb_pull
+
+	report = api.make_request("reports/TransactionList", params={"minorversion": qb_pull.MINOR_VERSION,
+		"start_moddate": str(getdate(since)), "end_moddate": str(add_days(today(), 1)),
+		"start_date": "2000-01-01", "end_date": str(add_days(today(), 3650))})
+	out = []
+	for qbo_id in report_ids(report.get("Rows") or {}, SALES_TAX_PAYMENT):
+		record = qb_pull.fetch_one(api, "Transfer", qbo_id)
+		if record:
+			out.append({**record, "_qb_txn_type": SALES_TAX_PAYMENT})
+	return out
+
+
+def report_ids(rows, txn_type):
+	"""
+	Ids of the report rows of one transaction type (column 2), sections included.
+
+	Parameters:
+		rows (dict, required): The report's Rows block.
+		txn_type (str, required): Transaction type, e.g. "Sales Tax Payment".
+
+	Returns:
+		list: QuickBooks ids, in report order, without repeats.
+	"""
+	out = []
+	for row in rows.get("Row") or []:
+		if row.get("Rows"):
+			out += [i for i in report_ids(row["Rows"], txn_type) if i not in out]
+			continue
+		cells = row.get("ColData") or []
+		if len(cells) > 1 and cells[1].get("value") == txn_type and cells[1].get("id") and cells[1]["id"] not in out:
+			out.append(cells[1]["id"])
+	return out
