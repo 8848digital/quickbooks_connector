@@ -35,6 +35,7 @@
   "section_break_masters",
   "auto_create_masters",
   "push_masters_in_sync_all",
+  "rename_documents_from_quickbooks",
   "column_break_masters",
   "qb_item_income_account",
   "qb_item_expense_account",
@@ -257,6 +258,13 @@
    "description": "Sync All (and the daily scheduled sync) also creates ERPNext Customers, Suppliers and Items that are missing in QuickBooks."
   },
   {
+   "default": "0",
+   "description": "Off: a name changed in QuickBooks changes only the customer / supplier / item name field. On: the ERPNext document (and an item's Item Code) is renamed too.",
+   "fieldname": "rename_documents_from_quickbooks",
+   "fieldtype": "Check",
+   "label": "Rename ERPNext documents from QuickBooks"
+  },
+  {
    "fieldname": "column_break_masters",
    "fieldtype": "Column Break"
   },
@@ -275,7 +283,7 @@
   {
    "fieldname": "section_break_pull",
    "fieldtype": "Section Break",
-   "label": "QuickBooks \u2192 ERPNext Pull"
+   "label": "QuickBooks → ERPNext Pull"
   },
   {
    "default": "0",
@@ -340,7 +348,7 @@
    "fieldtype": "Table",
    "label": "Parent Group per QuickBooks Account Type",
    "options": "QuickBooks Account Type Map",
-   "description": "A QuickBooks account the pull needs but ERPNext doesn't have (same name) is created under this group. Types not listed use the standard group (e.g. Expense \u2192 Indirect Expenses, Bank \u2192 Bank Accounts, Credit Card \u2192 Current Liabilities)."
+   "description": "A QuickBooks account the pull needs but ERPNext doesn't have (same name) is created under this group. Types not listed use the standard group (e.g. Expense → Indirect Expenses, Bank → Bank Accounts, Credit Card → Current Liabilities)."
   },
   {
    "fieldname": "section_break_sync",
@@ -408,7 +416,7 @@
   {
    "fieldname": "section_break_payment_push",
    "fieldtype": "Section Break",
-   "label": "Payments and Journal Entries \u2192 QuickBooks",
+   "label": "Payments and Journal Entries → QuickBooks",
    "collapsible": 1
   },
   {
@@ -428,14 +436,14 @@
   {
    "fieldname": "account_links",
    "fieldtype": "Table",
-   "label": "Account Links (ERPNext \u2192 QuickBooks)",
+   "label": "Account Links (ERPNext → QuickBooks)",
    "options": "QuickBooks Account Link",
    "description": "Which QuickBooks account an ERPNext account is posted to. Filled automatically when an account with the same name exists in QuickBooks; cash accounts without a link go to Undeposited Funds."
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-16 10:19:03.202172",
+ "modified": "2026-12-16 10:24:35.161493",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

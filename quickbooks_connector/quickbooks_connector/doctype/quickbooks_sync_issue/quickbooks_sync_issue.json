@@ -2,7 +2,7 @@
  "actions": [],
  "autoname": "format:QBI-{#####}",
  "creation": "2026-12-01 18:44:56.136658",
- "modified": "2026-12-01 18:44:56.136658",
+ "modified": "2026-12-16 10:24:35.161493",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "doctype": "DocType",
@@ -60,7 +60,7 @@
    "fieldname": "error_type",
    "fieldtype": "Select",
    "label": "Error Type",
-   "options": "\nClosed Period\nMissing Mapping\nValidation\nTotal Mismatch\nAPI Error\nStale Object\nHas Payments\nError",
+   "options": "\nClosed Period\nMissing Mapping\nValidation\nTotal Mismatch\nAPI Error\nStale Object\nHas Payments\nConflict\nError",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "read_only": 1

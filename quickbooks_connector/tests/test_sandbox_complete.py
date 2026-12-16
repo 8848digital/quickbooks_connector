@@ -540,33 +540,7 @@ class TestPhase5Hardening(unittest.TestCase):
 				_client().make_request("invoice", method="POST", data={"Id": "9", "SyncToken": "2"})
 		self.assertEqual(req.call_count, 1)
 
-	def test_supplier_push_only_on_relevant_change(self):
-		from quickbooks_connector import qb_master_push
-
-		doc = mock.MagicMock()
-		doc.get.side_effect = lambda k, d=None: {"quickbooks_id": "77"}.get(k, d)
-		doc.flags = frappe._dict()
-		doc.is_new.return_value = False
-		doc.has_value_changed.side_effect = lambda f: f == "disabled"
-		with mock.patch.object(qb_master_push, "_push") as push:
-			qb_master_push.on_supplier_update(doc)
-		push.assert_called_once()
-		doc.has_value_changed.side_effect = lambda f: f == "website"
-		with mock.patch.object(qb_master_push, "_push") as push:
-			qb_master_push.on_supplier_update(doc)
-		push.assert_not_called()
-
-	def test_master_push_failure_opens_issue(self):
-		from quickbooks_connector import qb_master_push
-
-		doc = SimpleNamespace(doctype="Item", name="HOSE", quickbooks_id="55", disabled=1, get=lambda k, d=None: None)
-		client = mock.MagicMock()
-		client.make_request.side_effect = frappe.ValidationError("QuickBooks error 610: Object Not Found")
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=SimpleNamespace(is_connected=1)), \
-			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=client), \
-			mock.patch("quickbooks_connector.qb_issues.record_failure") as record:
-			qb_master_push._push(doc, "Item", qb_master_push._item_changes)
-		self.assertEqual(record.call_args.kwargs["reference_name"], "HOSE")
+	# master push tests: test_master_sync.py
 
 
 class TestReconcile(unittest.TestCase):

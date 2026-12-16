@@ -988,6 +988,11 @@ def create_or_update_customer(qb_customer):
             {"quickbooks_id": customer_id},
             ["name", "customer_name"]
         )
+        if existing:
+            # linked already: names, addresses, contact, terms (qb_master_pull)
+            from quickbooks_connector import qb_master_pull
+
+            return qb_master_pull.update_existing("Customer", qb_customer, existing[0])
         if not existing:
             # Same-named ERPNext customer not linked yet (e.g. created in
             # ERPNext first): link it instead of creating a duplicate.
@@ -1098,6 +1103,10 @@ def create_or_update_supplier(qb_vendor):
             {"quickbooks_id": vendor_id},
             "name"
         )
+        if existing:
+            from quickbooks_connector import qb_master_pull
+
+            return qb_master_pull.update_existing("Vendor", qb_vendor, existing)
         if not existing:
             # Same-named ERPNext supplier not linked yet: link, don't duplicate.
             existing = qb_masters.find_unlinked("Supplier", supplier_name)
@@ -2946,6 +2955,10 @@ def create_or_update_item(qb_item):
             {"quickbooks_id": item_id},
             ["name", "item_name"]
         )
+        if existing:
+            from quickbooks_connector import qb_master_pull
+
+            return qb_master_pull.update_existing("Item", qb_item, existing[0])
         if not existing:
             # Same item_code in ERPNext not linked yet: link, don't duplicate.
             linked = qb_masters.find_unlinked("Item", item_name[:140])
