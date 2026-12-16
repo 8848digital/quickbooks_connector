@@ -33,7 +33,7 @@ The Payment Entry uses the account the money went to in QuickBooks: **Deposit to
 1. The connector looks for that QuickBooks account in the **Account Links** table of Quickbooks Setting.
 2. If it is not there, it uses the Entity Map, then an ERPNext account with the same name in the company.
 3. The account must be a Bank or Cash account (not a group), in the company currency or the payment currency.
-4. If no account fits, the **Default Account** of Quickbooks Setting is used. A payment kept in **Undeposited Funds** usually lands there.
+4. If no account fits, the **Fallback account for pulled payments** of Quickbooks Setting is used. A payment kept in **Undeposited Funds** usually lands there.
 
 **Example:** a bill paid from **Checking** in QuickBooks is a Payment Entry paid from **Checking - UTC**, when Checking - UTC is linked to Checking in Account Links.
 

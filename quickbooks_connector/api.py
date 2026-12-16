@@ -2974,8 +2974,8 @@ def create_or_update_item(qb_item):
         if unit_price is not None:
             item_data["standard_rate"] = float(unit_price)
 
-        if getattr(settings, 'default_account', None):
-            item_data["income_account"] = settings.default_account
+        if getattr(settings, 'default_income_account', None):
+            item_data["income_account"] = settings.default_income_account
 
         if existing:
             # Only the link and Active flag. Group, UOM, stock flag, name and

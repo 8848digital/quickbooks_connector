@@ -13,7 +13,7 @@ COMPANY = "US Test Co"
 
 def settings(links=(), default="Cash - UTC"):
 	rows = [frappe._dict(erpnext_account=acc, qbo_account_id=qid) for acc, qid in links]
-	return frappe._dict(account_links=rows, default_account=default)
+	return frappe._dict(account_links=rows, pulled_payment_fallback_account=default)
 
 
 class TestPaymentAccount(unittest.TestCase):
@@ -48,6 +48,22 @@ class TestPaymentAccount(unittest.TestCase):
 		self.assertEqual(pa.payment_account(settings(), COMPANY, record, "EUR"), "EUR Petty Cash - UTC")
 		self.assertEqual(pa.payment_account(settings(), COMPANY, record, "USD"), "Cash - UTC")
 
-	def test_no_default_account_throws(self):
+	def test_no_fallback_account_throws(self):
 		with self.assertRaises(frappe.ValidationError):
 			pa.payment_account(settings(default=None), COMPANY, {}, "USD")
+
+
+class TestSplitDefaultAccountPatch(unittest.TestCase):
+	"""The old Default Account value goes into both new settings, only where empty."""
+
+	def test_copies_into_empty_fields_only(self):
+		from quickbooks_connector.patches import split_default_account as patch
+
+		rows = [frappe._dict(name="S1", default_account="Cash - X")]
+		current = frappe._dict(pulled_payment_fallback_account=None, default_income_account="Sales - X")
+		with mock.patch.object(frappe.db, "has_column", return_value=True), \
+			mock.patch.object(frappe.db, "sql", return_value=rows), \
+			mock.patch.object(frappe.db, "get_value", return_value=current), \
+			mock.patch.object(frappe.db, "set_value") as set_value:
+			patch.execute()
+		set_value.assert_called_once_with(patch.DOCTYPE, "S1", {"pulled_payment_fallback_account": "Cash - X"}, update_modified=False)
