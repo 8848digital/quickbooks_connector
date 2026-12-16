@@ -4,7 +4,7 @@ Everything that talks to QuickBooks or the database is mocked, so these
 tests never call Intuit and never write to the site's database.
 """
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from types import SimpleNamespace
 from unittest import mock
 
@@ -292,3 +292,47 @@ def reset_controllers():
 	from quickbooks_connector import qb_issues
 
 	setattr(frappe.local, qb_issues._PENDING, None)
+
+
+SETTINGS_DOCTYPE = "Quickbooks Setting"
+# Fields a test must never leave changed on the site. is_connected and the
+# Datetime / token fields are left out: the site's own jobs change them.
+SETTINGS_FIELDTYPES = ("Check", "Link", "Select", "Int")
+SETTINGS_RUNTIME_FIELDS = ("is_connected",)
+
+
+def settings_snapshot():
+	"""
+	The configuration values of every Quickbooks Setting row on the site.
+
+	Returns:
+		dict: {setting name: {fieldname: value}}.
+	"""
+	meta = frappe.get_meta(SETTINGS_DOCTYPE)
+	fields = sorted({f.fieldname for f in meta.fields
+		if f.fieldtype in SETTINGS_FIELDTYPES and f.fieldname not in SETTINGS_RUNTIME_FIELDS})
+	rows = frappe.get_all(SETTINGS_DOCTYPE, fields=["name", *fields], order_by="name")
+	return {row.pop("name"): dict(row) for row in rows}
+
+
+@contextmanager
+def preserve_settings():
+	"""
+	Save the Quickbooks Setting values before a block and put back every value
+	the block changed, even when it fails. A test that has to write a setting
+	on the real site does it inside this block.
+
+	Returns:
+		Iterator[dict]: The snapshot taken before the block.
+	"""
+	before = settings_snapshot()
+	try:
+		yield before
+	finally:
+		after = settings_snapshot()
+		for name, values in before.items():
+			changed = {k: v for k, v in values.items() if after.get(name, {}).get(k) != v}
+			if changed:
+				frappe.db.set_value(SETTINGS_DOCTYPE, name, changed, update_modified=False)
+				frappe.db.commit()
+				frappe.clear_document_cache(SETTINGS_DOCTYPE, name)
