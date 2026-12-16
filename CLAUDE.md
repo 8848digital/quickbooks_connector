@@ -341,6 +341,24 @@ module, never one shared copy at the app root.
 
 ---
 
+## Data-changing scripts: dry run first
+
+This rule is **mandatory** for any script, patch run or one-off command that
+changes data on a site (ERPNext documents, settings, Entity Map rows) or in
+QuickBooks.
+
+1. When the user asks for a dry run first, run **only** the dry run, show its
+   list of changes, and **stop**. Wait for the user's approval.
+2. Never run the real (data-changing) run on any site without that approval.
+   An approval for one site or one run does not cover another.
+3. A data-changing script supports a dry run (`dry_run=1` by default) that
+   lists every change and changes nothing.
+
+Example: `bench --site site1.local execute <module>.run` prints the plan;
+`--kwargs "{'dry_run': 0}"` runs it only after the user approves that plan.
+
+---
+
 ## Issue-first workflow
 
 This rule is **mandatory** for every change in every repo: a feature, a
