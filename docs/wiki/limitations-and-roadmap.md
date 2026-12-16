@@ -25,7 +25,6 @@ These items are **not built yet**. They are planned for the next days of the cur
 | **Internal Transfer** → QuickBooks Transfer | "Not supported yet" Sync Issue. |
 | **Refunds** (pay a customer, receive from a supplier) | "Not supported yet" Sync Issue. |
 | Pull of QuickBooks **Deposits**, **Transfers**, **Refund Receipts**, **Sales Receipts**, **Credit Card Payments** and **Sales Tax Payments** | Not pulled yet, and no Sync Issue. Until they are, the **bank, cash and credit card balances differ** between the two systems by these records. Customer and vendor balances are not affected. Book them in ERPNext by hand if you need the bank balance to match now. |
-| A journal entry applied to an invoice inside QuickBooks | The invoice balance in ERPNext does not change. Reconcile it by hand in ERPNext. |
 | Merging records, sub-customers / jobs, accounts and classes | Not synced. A merge opens a "Not supported yet" Sync Issue. |
 | **Webhooks** (instant pull instead of every 5 minutes) | Pull every 5 minutes or on the button. |
 

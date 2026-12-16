@@ -24,7 +24,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime
 
-from quickbooks_connector import qb_entity_map, qb_issues, qb_links, qb_refs
+from quickbooks_connector import qb_entity_map, qb_issues, qb_links, qb_push_registry, qb_refs
 from quickbooks_connector.qb_constants import MINOR_VERSION
 from quickbooks_connector.qb_payment_push import not_supported
 
@@ -192,7 +192,7 @@ def __push_journal(je, api, settings):
 	existing = __existing_journal(je, api)
 	if existing:
 		payload.update({"Id": str(existing["Id"]), "SyncToken": str(existing["SyncToken"])})
-	saved = api.make_request("journalentry", method="POST", data=payload, params=PARAMS).get("JournalEntry") or {}
+	saved = qb_push_registry.post(api, "JournalEntry", payload, DOCTYPE, je.name, PARAMS)
 	if not saved.get("Id"):
 		frappe.throw(_("QuickBooks returned no JournalEntry"))
 	__saved(je, saved)

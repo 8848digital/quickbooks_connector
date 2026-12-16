@@ -23,7 +23,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime
 
-from quickbooks_connector import qb_entity_map, qb_issues, qb_refs
+from quickbooks_connector import qb_entity_map, qb_issues, qb_push_registry, qb_refs
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 DOCTYPE = "Payment Entry"
@@ -280,7 +280,7 @@ def create(pe, api, settings):
 			if reused:
 				current = _get(api, "Payment", reused)
 				payload.update({"Id": reused, "SyncToken": current["SyncToken"]})
-			saved = _post(api, spec["entity"], payload)
+			saved = _post(api, spec["entity"], payload, pe)
 			entity, role = spec["entity"], "Main"
 	except Exception:
 		if deduction:  # nothing applies it yet: remove it again
@@ -410,7 +410,7 @@ def push_deduction_journal(pe, kind, api, settings, party_id, currency, rate):
 		"Line": lines,
 		**_currency_fields(pe, currency, rate),
 	}
-	saved = _post(api, "JournalEntry", payload)
+	saved = _post(api, "JournalEntry", payload, pe)
 	return {"Id": str(saved["Id"]), "amount": party_amount, "record": saved}
 
 
@@ -433,7 +433,7 @@ def push_advance_journal(pe, api, settings, party_id, currency, rate, amount):
 		],
 		**_currency_fields(pe, currency, rate),
 	}
-	return _post(api, "JournalEntry", payload)
+	return _post(api, "JournalEntry", payload, pe)
 
 
 def _je_line(amount, posting, account_id, entity=None, description=None):
@@ -475,17 +475,16 @@ def update_allocations(pe, api, settings):
 	lines += _deduction_lines(api, pe, current, lines)
 	if row.origin == "QuickBooks" and any(_txn(l)[0] in ("CreditMemo", "VendorCredit", "JournalEntry")
 			for l in current.get("Line", [])):
-		not_supported(_("re-allocating QuickBooks {0} {1}, which also applies credits in QuickBooks").format(
-			row.qbo_entity, row.qbo_id))
+		lines = _keep_credit_lines(kind, row, current, lines)
 	if _same_lines(current.get("Line", []), lines):
 		_saved(pe, row.qbo_entity, current, "Main")
 		return {"status": "synced", "entity": row.qbo_entity, "qb_id": row.qbo_id,
 			"message": _("QuickBooks {0} {1} already has these allocations").format(row.qbo_entity, row.qbo_id)}
 	if row.qbo_entity == "BillPayment" and not lines:
-		not_supported(_("removing every allocation from QuickBooks BillPayment {0}").format(row.qbo_id))
+		return _bill_payment_to_advance(pe, api, settings, row, current)
 	saved = _post(api, row.qbo_entity, {"Id": row.qbo_id, "SyncToken": current["SyncToken"], "sparse": True, "Line": lines,
 		**({"VendorRef": current["VendorRef"], "PayType": current["PayType"]} if row.qbo_entity == "BillPayment"
-			else {"CustomerRef": current["CustomerRef"]})})
+			else {"CustomerRef": current["CustomerRef"]})}, pe)
 	_saved(pe, row.qbo_entity, saved, "Main")
 	message = _("QuickBooks {0} {1}: allocations updated").format(row.qbo_entity, row.qbo_id)
 	pe.add_comment("Comment", message)
@@ -553,13 +552,67 @@ def _sync_advance_link(pe, api, settings, row):
 			return {"status": "synced", "entity": "BillPayment", "qb_id": link.qbo_id,
 				"message": _("Supplier advance already applied in QuickBooks")}
 		payload.update({"Id": link.qbo_id, "SyncToken": current["SyncToken"]})
-	saved = _post(api, "BillPayment", payload)
+	saved = _post(api, "BillPayment", payload, pe)
 	qb_entity_map.record(DOCTYPE, pe.name, "BillPayment", saved, "Push", origin="ERPNext", role="Advance Link")
 	message = _("Supplier advance (Journal Entry {0}) applied to bills in QuickBooks by BillPayment {1}").format(
 		row.qbo_id, saved["Id"])
 	pe.add_comment("Comment", message)
 	_log("ERPNext advance allocation -> QuickBooks BillPayment", pe, "BillPayment", saved, {"lines": payload["Line"]})
 	return {"status": "synced", "entity": "BillPayment", "qb_id": saved["Id"], "message": message}
+
+
+def _keep_credit_lines(kind, row, current, money_lines):
+	"""
+	New lines for a payment made in QuickBooks that also applies credits (C4).
+	The credits stay applied: their lines, and the part of the invoice lines
+	they pay, are kept; the Payment Entry's allocations give the money
+	lines. Credits pay the first invoices of the payment, as the pull
+	assumed when it allocated the money (qb_payments.desired_allocations).
+
+	Parameters:
+		kind (str, required): "receive" or "pay".
+		row (dict, required): The Entity Map row of the payment.
+		current (dict, required): The payment as QuickBooks has it.
+		money_lines (list, required): Lines from the Payment Entry's allocations.
+
+	Returns:
+		list: The payment's new lines.
+	"""
+	from quickbooks_connector import qb_journal_links, qb_payments
+
+	spec = KINDS[kind]
+	journal_kinds = {qbo_id: what for _je, qbo_id, _amount, what in
+		qb_journal_links.journal_lines(qb_payments.PAY_SPECS[spec["entity"]], current)}
+	credits, charges = [], []
+	for qb_line in current.get("Line", []):
+		txn_type, txn_id = _txn(qb_line)
+		if txn_type == spec["credit"] or journal_kinds.get(txn_id) == "credit":
+			credits.append(line(qb_line.get("Amount"), txn_id, txn_type))
+		elif txn_type == spec["doc"]:
+			charges.append((txn_id, flt(qb_line.get("Amount"))))
+		elif txn_type == "JournalEntry" and txn_id not in journal_kinds:
+			not_supported(_("re-allocating QuickBooks {0} {1}, which applies JournalEntry {2} that is not in ERPNext").format(
+				row.qbo_entity, row.qbo_id, txn_id))
+	left, share = sum(flt(c["Amount"]) for c in credits), {}
+	for txn_id, amount in charges:
+		used = round(min(left, amount), 2)
+		if used > 0:
+			share[txn_id] = round(share.get(txn_id, 0) + used, 2)
+			left -= used
+	if left > 0.005:
+		not_supported(_("re-allocating QuickBooks {0} {1}: its credits pay more than its {2} lines").format(
+			row.qbo_entity, row.qbo_id, spec["doc"]))
+	out = []
+	for qb_line in money_lines:
+		txn_type, txn_id = _txn(qb_line)
+		if txn_type == spec["doc"] and txn_id in share:
+			qb_line = line(flt(qb_line["Amount"]) + share.pop(txn_id), txn_id, txn_type)
+		out.append(qb_line)
+	out += [line(amount, txn_id, spec["doc"]) for txn_id, amount in share.items()]
+	money = sum(flt(l["Amount"]) for l in out) - sum(flt(c["Amount"]) for c in credits)
+	if row.qbo_entity == "BillPayment" and money < flt(current.get("TotalAmt")) - 0.005:
+		not_supported(_("leaving money unallocated on QuickBooks BillPayment {0}, which also applies vendor credits").format(row.qbo_id))
+	return out + credits
 
 
 def _txn(qb_line):
@@ -683,6 +736,50 @@ def _delete_quietly(api, entity, qb_id):
 		frappe.log_error("QB cleanup failed", f"{entity} {qb_id}: {e}")
 
 
+def _bill_payment_to_advance(pe, api, settings, row, current):
+	"""
+	A supplier payment lost every allocation in ERPNext (C3). QuickBooks
+	refuses a BillPayment without a bill, so the money becomes a supplier
+	advance JournalEntry (as create() pushes an unallocated supplier
+	payment) and the BillPayment is deleted. The journal is posted first;
+	when the delete fails, the journal is removed again.
+
+	Parameters:
+		pe (Document, required): The Payment Entry, now without allocations.
+		api (QuickBooksAPI, required): The API client.
+		settings (Document, required): Quickbooks Setting.
+		row (dict, required): The Entity Map row of the BillPayment.
+		current (dict, required): The BillPayment as QuickBooks has it.
+
+	Returns:
+		dict: The push result.
+	"""
+	from quickbooks_connector import qb_masters
+
+	if deductions(pe):
+		not_supported(_("deductions on a supplier advance"))
+	party_id = qb_masters.ensure_master("Supplier", pe.party, api)
+	currency, rate, amount = party_currency_and_rate(pe, "pay")
+	saved = push_advance_journal(pe, api, settings, party_id, currency, rate, amount)
+	try:
+		qb_push_registry.remember_deleted("BillPayment", row.qbo_id, DOCTYPE, pe.name)
+		api.make_request("billpayment", method="POST", data={"Id": str(row.qbo_id), "SyncToken": str(current["SyncToken"])},
+			params={**PARAMS, "operation": "delete"})
+	except Exception:
+		_delete_quietly(api, "JournalEntry", saved["Id"])
+		raise
+	qb_entity_map.set_status("BillPayment", row.qbo_id, "Cancelled")
+	frappe.db.set_value(DOCTYPE, pe.name, "quickbooks_bill_payment_id", None, update_modified=False)
+	pe.set("quickbooks_bill_payment_id", None)
+	_saved(pe, "JournalEntry", saved, "Main")
+	message = _("No allocations left: QuickBooks BillPayment {0} deleted, the money is now supplier advance Journal Entry {1}").format(
+		row.qbo_id, saved["Id"])
+	pe.add_comment("Comment", message)
+	_log("ERPNext Payment Entry unallocated -> QuickBooks supplier advance", pe, "JournalEntry", saved,
+		{"deleted_bill_payment": row.qbo_id})
+	return {"status": "synced", "entity": "JournalEntry", "qb_id": str(saved["Id"]), "message": message}
+
+
 # ------------------------------------------------------------------ helpers
 
 
@@ -690,8 +787,10 @@ def _get(api, entity, qb_id, missing_ok=False):
 	return api.make_request(f"{entity.lower()}/{qb_id}", params=PARAMS, missing_ok=missing_ok).get(entity) or {}
 
 
-def _post(api, entity, payload):
-	saved = api.make_request(entity.lower(), method="POST", data=payload, params=PARAMS).get(entity)
+def _post(api, entity, payload, pe):
+	"""POST a record pushed from the Payment Entry; the push registry knows it
+	before the push commits (qb_push_registry)."""
+	saved = qb_push_registry.post(api, entity, payload, DOCTYPE, pe.name, PARAMS)
 	if not saved or not saved.get("Id"):
 		frappe.throw(_("QuickBooks returned no {0}").format(entity))
 	return saved

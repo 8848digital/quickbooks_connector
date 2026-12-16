@@ -12,6 +12,8 @@ Payments received and bills paid in QuickBooks arrive in ERPNext as Payment Entr
 | A $0 payment that only applies a **credit memo** or **vendor credit** | No Payment Entry; a Credit Note / Debit Note journal entry links the credit to the invoice or bill |
 | A payment whose invoices change, **same total** | The same Payment Entry is re-linked (reconcile / unreconcile), no cancel and amend. See [Reconciliation](reconciliation.md) |
 | A $0 payment that applies an ERPNext Payment Entry's deduction journal | The unallocated amount of that Payment Entry is allocated to the invoice |
+| A payment (often $0) that applies a **journal entry credit** to an invoice or bill | The Journal Entry's customer (or supplier) row is reconciled against the invoice or bill, as **Payment Reconciliation** does. The money of the payment, if any, pays the rest |
+| A payment that pays a **journal entry charge** (a journal that debits the customer or credits the vendor) | The Payment Entry is allocated to that Journal Entry |
 
 ### Example
 
@@ -59,7 +61,8 @@ A payment that pays an invoice not in ERPNext is allocated only to the invoices 
 |---|---|
 | Only the invoices it pays changed (same amount, company currency) | The Payment Entry is re-linked to the new invoices. No amend. |
 | Any other change: **Deposit to** / bank / card account, amount, exchange rate, date, reference number, customer or vendor, currency | At the next pull the Payment Entry is cancelled and amended with all the QuickBooks values. A comment on the amendment lists what changed. A missing bank or card account is created first (see above). |
-| The payment is voided or deleted | The Payment Entry is cancelled. If the payment applied a credit memo or vendor credit, the credit journal entry is cancelled too, so the invoice and the credit are open again (also for a $0 payment that only applied a credit) |
+| The payment is voided or deleted | The Payment Entry is cancelled. If the payment applied a credit memo or vendor credit, the credit journal entry is cancelled too, so the invoice and the credit are open again (also for a $0 payment that only applied a credit). If the payment was pushed from ERPNext with deductions, its deduction journal is deleted in QuickBooks too |
+| A $0 payment that applied a journal credit is voided or deleted | A "Not supported yet" Sync Issue asks you to remove the link with **Unreconcile Payment** on the Journal Entry. The issue closes at the next pull after that |
 | The invoice it pays is edited or voided | See [Edits, voids and deletes in QuickBooks](edits-voids-and-deletes.md) |
 
 **Example:** in QuickBooks, payment 757 is moved from **Checking** to **Savings**, its date to 10 Dec and its amount from 60 to 80. At the next pull, ACC-PAY-2026-00114 is cancelled and the amendment is paid to **Savings - UTC**, dated 10 Dec, for 80. The invoice outstanding drops by the extra 20.

@@ -58,3 +58,119 @@ class TestPullSkipsPushInProgress(unittest.TestCase):
 			qb_payments.apply_payment(self.ctx, "Payment", record)
 		build.assert_not_called()
 		self.assertEqual(self.ctx.note.call_args[0][0], "skipped")
+
+
+class FakeApi:
+	"""Answers a POST with a saved record, or fails."""
+
+	def __init__(self, saved=None, fail=False):
+		self.saved, self.fail, self.calls = saved, fail, []
+
+	def make_request(self, endpoint, method=None, data=None, params=None):
+		from quickbooks_connector import qb_push_registry
+
+		# the record is known while the POST is on its way back
+		self.calls.append(qb_push_registry.lookup("Payment", {"Id": "0", "DocNumber": data.get("DocNumber")}))
+		if self.fail:
+			raise Exception("QuickBooks is down")
+		return {"Payment": self.saved}
+
+
+class TestPushRegistry(unittest.TestCase):
+	"""Primary echo check: the push registry (Redis), seen by every process
+	before the push commits. The PrivateNote is only the secondary check."""
+
+	def setUp(self):
+		from quickbooks_connector import qb_push_registry
+
+		self.registry = qb_push_registry
+		self.record = {"Id": "990001", "DocNumber": "REG-TEST-1", "SyncToken": "0"}
+
+	def tearDown(self):
+		for kind, value in (("id", "990001"), ("doc", "REG-TEST-1")):
+			self.registry.forget(self.registry._key("Payment", kind, value))
+
+	def test_post_registers_the_record_before_and_after_the_call(self):
+		api = FakeApi(saved={"Id": "990001"})
+		self.registry.post(api, "Payment", {"DocNumber": "REG-TEST-1"}, "Payment Entry", "ACC-PAY-REG")
+		self.assertEqual(api.calls, [("Payment Entry", "ACC-PAY-REG")])
+		self.assertEqual(self.registry.lookup("Payment", {"Id": "990001"}), ("Payment Entry", "ACC-PAY-REG"))
+		self.assertIsNone(frappe.cache.get_value(self.registry._key("Payment", "doc", "REG-TEST-1")))
+
+	def test_failed_post_leaves_nothing(self):
+		with self.assertRaises(Exception):
+			self.registry.post(FakeApi(fail=True), "Payment", {"DocNumber": "REG-TEST-1"}, "Payment Entry", "ACC-PAY-REG")
+		self.assertIsNone(self.registry.lookup("Payment", self.record))
+
+	def test_rollback_removes_the_record(self):
+		self.registry.remember("Payment", "990001", "Payment Entry", "ACC-PAY-REG")
+		frappe.db.after_rollback.run()
+		self.assertIsNone(self.registry.lookup("Payment", self.record))
+
+	def test_edited_memo_is_still_ours(self):
+		self.registry.remember("Payment", "990001", "Payment Entry", "ACC-PAY-REG")
+		record = {**self.record, "PrivateNote": "Paid by phone (memo edited in QuickBooks)"}
+		self.assertEqual(self.registry.pushed_from_erpnext("Payment", record), ("Payment Entry", "ACC-PAY-REG"))
+
+	def test_note_is_the_fallback(self):
+		with mock.patch.object(frappe.db, "exists", side_effect=lambda dt, n: dt == "Payment Entry" and n == "ACC-PAY-1"):
+			self.assertEqual(self.registry.pushed_from_erpnext("Payment", {**self.record, "PrivateNote": "ERPNext ACC-PAY-1"}),
+				("Payment Entry", "ACC-PAY-1"))
+		self.assertIsNone(self.registry.pushed_from_erpnext("Payment", {**self.record, "PrivateNote": "Paid by phone"}))
+
+
+class TestPullSkipsRegisteredPush(unittest.TestCase):
+	"""A record a push registered is skipped even when its memo was edited
+	in QuickBooks; a record nobody registered is built."""
+
+	def setUp(self):
+		from quickbooks_connector import qb_push_registry
+
+		self.registry = qb_push_registry
+		self.ctx = SimpleNamespace(note=mock.Mock(), company="US Test Co", ensure_party=lambda spec, ref: "Cust")
+
+	def tearDown(self):
+		for entity in ("Payment", "JournalEntry"):
+			self.registry.forget(self.registry._key(entity, "id", "990002"))
+
+	def _journal(self):
+		from quickbooks_connector import qb_journal_pull
+
+		record = {"Id": "990002", "SyncToken": "1", "PrivateNote": "edited in QuickBooks", "Line": []}
+		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \
+			mock.patch.object(qb_journal_pull, "linked", return_value=None), \
+			mock.patch.object(qb_journal_pull, "build", side_effect=RuntimeError("built")) as build:
+			try:
+				qb_journal_pull.apply_journal(self.ctx, record)
+			except RuntimeError:
+				pass
+		return build
+
+	def _payment(self):
+		from quickbooks_connector import qb_payments
+
+		record = {"Id": "990002", "SyncToken": "1", "TotalAmt": 95, "CustomerRef": {"value": "1"}, "Line": [],
+			"PrivateNote": "edited in QuickBooks"}
+		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False), \
+			mock.patch.object(qb_payments, "linked_payment", return_value=None), \
+			mock.patch.object(qb_payments, "desired_allocations", return_value={}), \
+			mock.patch.object(qb_payments, "build_payment_entry", side_effect=RuntimeError("built")) as build:
+			try:
+				qb_payments.apply_payment(self.ctx, "Payment", record)
+			except RuntimeError:
+				pass
+		return build
+
+	def test_journal_with_edited_memo_is_skipped(self):
+		self.registry.remember("JournalEntry", "990002", "Payment Entry", "ACC-PAY-REG")
+		self._journal().assert_not_called()
+		self.assertEqual(self.ctx.note.call_args[0][0], "skipped")
+
+	def test_payment_with_edited_memo_is_skipped(self):
+		self.registry.remember("Payment", "990002", "Payment Entry", "ACC-PAY-REG")
+		self._payment().assert_not_called()
+		self.assertEqual(self.ctx.note.call_args[0][0], "skipped")
+
+	def test_unregistered_records_are_built(self):
+		self._journal().assert_called_once()
+		self._payment().assert_called_once()

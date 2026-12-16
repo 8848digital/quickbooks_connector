@@ -26,8 +26,8 @@ E→Q = ERPNext to QuickBooks (push). Q→E = QuickBooks to ERPNext (pull). "–
 | Refund received from a supplier (Receive ← Supplier) | Not sent | Card refund (Purchase credit) ✅ · cheque / deposit refund not pulled | – | – | – | – | **Not supported (Sync Issue)** E→Q · card refund **Done+tested** (Day 1 sprint), other refunds **Missing** | `kind_of`, `qb_expenses` | `test_card_refund_*` |
 | Employee / Shareholder party | Not sent | – | – | – | – | – | **Not supported (Sync Issue)** | `kind_of` | `test_unsupported_kinds_raise_clear_reason` (Employee only) |
 | Against Sales Order / Purchase Order | Sent as unapplied money (QBO has no order link) | – | ✅ | later allocation to the invoice rewrites lines ✅ | ✅ | ✅ | **Done+tested** (by design: unapplied) | `reference_lines` | C5 (no unit test) |
-| Against Journal Entry | JE pushed first, then a JournalEntry line in the Payment | A Payment line on a JournalEntry that is not a PE's own journal is ignored | ✅ E→Q | ✅ E→Q | ✅ E→Q | one currency only | E→Q **Done+tested** · Q→E **Missing** (G4) | `reference_lines`, `qb_journal_push.ensure_pushed` · `qb_payments.desired_allocations` | J5 · `TestPaymentPaysJournal` |
-| With deductions (write-off, discount, charges) | Deduction JournalEntry applied inside the Payment | Own deduction line counts as money ✅ | ✅ | ✅ | E→Q: payment first, then JE ✅ · Q→E: Payment deleted in QBO → PE cancelled, **deduction JE stays in QBO** | ✅ (plan §3, VERIFY row G3) | **Done+tested**, except: deleted in QBO **Broken** (G6) · deductions on a supplier advance and net-positive deductions **Not supported (Sync Issue)** | `push_deduction_journal`, `_deduction_lines` · `qb_payments._deduction_credits` | L3, L10, A3 · `test_deduction_*`, `test_own_deduction_journal_line_counts_as_allocation` |
+| Against Journal Entry | JE pushed first, then a JournalEntry line in the Payment | A Payment line on a pulled Journal Entry reconciles it: a credit against the invoice / bill, a charge against the Payment Entry (G4, `qb_journal_links`) | ✅ E→Q | ✅ E→Q | ✅ E→Q | one currency only | E→Q **Done+tested** · Q→E **Done+tested** (G4, 16 Dec) | `reference_lines`, `qb_journal_push.ensure_pushed` · `qb_payments.desired_allocations` | J5 · `TestPaymentPaysJournal` |
+| With deductions (write-off, discount, charges) | Deduction JournalEntry applied inside the Payment | Own deduction line counts as money ✅ | ✅ | ✅ | E→Q: payment first, then JE ✅ · Q→E: Payment deleted in QBO → PE cancelled and the deduction JE deleted in QBO (G6, 16 Dec) | ✅ (plan §3, VERIFY row G3) | **Done+tested** (deleted in QBO: G6 fixed) · deductions on a supplier advance and net-positive deductions **Not supported (Sync Issue)** | `push_deduction_journal`, `_deduction_lines` · `qb_payments._deduction_credits` | L3, L10, A3 · `test_deduction_*`, `test_own_deduction_journal_line_counts_as_allocation` |
 | With taxes | Not sent | – | – | – | – | – | **Not supported (Sync Issue)** | `kind_of` | none |
 | Advance booked in a separate party account | Not sent | – | – | – | – | – | **Not supported (Sync Issue)** | `kind_of` | none |
 | Multi-currency (EUR party, USD bank) | CurrencyRef + ExchangeRate | PE in the party currency at the QBO rate | ✅ | E→Q ✅ · Q→E: a link change in foreign currency amends (no re-link) | ✅ | – | **Done+tested** | `party_currency_and_rate`, `build_payment_entry`, `qb_payment_relink.__link_only` | L7, X3 · `test_eur_payment_carries_currency_and_rate` |
@@ -66,8 +66,8 @@ E→Q = ERPNext to QuickBooks (push). Q→E = QuickBooks to ERPNext (pull). "–
 
 | Case | Fixed? | Evidence |
 |---|---|---|
-| Re-allocating a QBO-made payment that also applies credits | **No.** Still **Not supported (Sync Issue)**. | C4: Unreconcile on PE 00089 (QBO Payment 647 = Invoice 100 + CreditMemo 20) → "Not supported yet: re-allocating QuickBooks Payment 647, which also applies credits in QuickBooks". `update_allocations` line 465. No unit test. |
-| A supplier payment losing all its allocations | **No.** Still **Not supported (Sync Issue)**. | C3: Unreconcile on PE 00095 (BillPayment 679) → "Not supported yet: removing every allocation from QuickBooks BillPayment 679". The bill is 50 in ERPNext and 20 in QBO until somebody acts. `update_allocations` line 473. No unit test. |
+| Re-allocating a QBO-made payment that also applies credits | **Yes (16 Dec, 0f91a06).** Credit lines and the invoice share they pay are kept; money lines rewritten. Live: Payment 944, PE 00165. Before: | C4: Unreconcile on PE 00089 (QBO Payment 647 = Invoice 100 + CreditMemo 20) → "Not supported yet: re-allocating QuickBooks Payment 647, which also applies credits in QuickBooks". `update_allocations` line 465. No unit test. |
+| A supplier payment losing all its allocations | **Yes (16 Dec, 00895a9).** The BillPayment is deleted, the money is pushed as a supplier advance JournalEntry. Live: PE 00163, 00164. Before: | C3: Unreconcile on PE 00095 (BillPayment 679) → "Not supported yet: removing every allocation from QuickBooks BillPayment 679". The bill is 50 in ERPNext and 20 in QBO until somebody acts. `update_allocations` line 473. No unit test. |
 
 ### 1.5 QuickBooks side (Q→E)
 
@@ -78,14 +78,14 @@ E→Q = ERPNext to QuickBooks (push). Q→E = QuickBooks to ERPNext (pull). "–
 | BillPayment: create, amount edit, link change, delete | **Done+tested** | same, spec `BillPayment` | A1–A3, X4 |
 | Payment pushed from ERPNext, then link changed in QBO | **Done+tested**: same PE re-linked, nothing pushed back | `relink` | A2 (PE 00085) |
 | Payment pushed from ERPNext, then amount changed in QBO | **Done+tested** (amend, nothing pushed back) | `amend_payment` | X5 |
-| Payment pushed from ERPNext, then deleted in QBO | **Done+tested** (PE cancelled). With a deduction: **Broken** (G6) | `cancel_payment` | A3 |
+| Payment pushed from ERPNext, then deleted in QBO | **Done+tested** (PE cancelled). With a deduction: the deduction JE is deleted in QBO too, or a Sync Issue (G6, ac61e75) | `cancel_payment` | A3 |
 | Bank account of a pulled Payment / BillPayment | **Done+tested** (G1 fixed in b5c60c3): the QBO deposit / bank / card account through the account links, fallback "Default Account" | `qb_payment_accounts.payment_account` | §7 · `test_payment_accounts` |
 | RefundReceipt | **Missing** | – | – |
 | Deposit (Undeposited Funds → bank) | **Missing** | – | §3 |
 | Transfer | **Missing** | – | – |
 | CreditCardPayment | **Missing** | – | – |
 | SalesReceipt, Sales Tax Payment (found in the account check) | **Missing** | – | §3 |
-| $0 Payment that links a QBO JournalEntry to an invoice | **Missing** (G4): skipped as "zero amount" | `apply_payment` | A1 (Invoice 640: 45 in QBO, 60 in ERPNext) |
+| $0 Payment that links a QBO JournalEntry to an invoice | **Done+tested** (G4, e121657): the Journal Entry is reconciled against the invoice. Deleted later: Sync Issue until the link is removed by hand | `apply_payment` | A1 (Invoice 640: 45 in QBO, 60 in ERPNext) |
 
 ### 1.6 Journal Entry (E→Q)
 
@@ -117,7 +117,7 @@ E→Q = ERPNext to QuickBooks (push). Q→E = QuickBooks to ERPNext (pull). "–
 | Memo edit → token only | **Done+tested** | same | P4 |
 | Delete → cancel | **Done+tested** (pull and, since f3b5f13, "Import from QuickBooks") | `cancel_deleted` | P5, A3, manual Test 9 |
 | EUR journal | **Done+tested** (create and delete) | `__row`, `__party_account` | A1, A3 |
-| Journal later linked to an invoice inside QBO | **Missing** (G4) | – | A1 |
+| Journal later linked to an invoice inside QBO | **Done+tested** (G4) | – | A1 |
 | Class / Department on the QBO journal | **Missing**: ignored, default cost center | `__row` | – |
 | Our own journals (pushed, deduction, advance) | **Done+tested**: skipped | `__own_journal` | P2 · `test_own_journals_are_skipped` |
 
@@ -192,12 +192,12 @@ Every difference has a cause. Only causes G1 (bank account on pull) and the miss
 | G1 | A pulled Payment / BillPayment always uses the "Default Account" setting, not the QBO deposit / bank / card account | Checking, Cash and Mastercard balances differ (§3) | Fixed (b5c60c3) |
 | G2 | Auto push job and a direct push (button, bulk, script) can run together. No lock per document | Two QBO payments or journals for one PE. A BillPayment fails with error 6140 | Fixed (1ee875a) |
 | G3 | The push job uses `job_id` + `deduplicate=True`. An update queued while the first job still runs is dropped | The advance link (or a new allocation) never reaches QBO. Silent | Fixed (1ee875a) |
-| G4 | A QBO payment line on a JournalEntry that is not a PE's own journal is ignored | A journal applied to an invoice in QBO does not change the invoice in ERPNext | After demo |
+| G4 | A QBO payment line on a JournalEntry that is not a PE's own journal is ignored | A journal applied to an invoice in QBO does not change the invoice in ERPNext | Fixed (e121657, 85ac26c) |
 | G5 | QBO payment that applied a credit is deleted / voided: the credit JE in ERPNext stays | Invoice and credit note differ | Fixed (6590f12) |
-| G6 | A pushed PE with a deduction is deleted in QBO: the deduction JE stays in QBO | Customer balance in QBO is lower by the deduction | After demo |
+| G6 | A pushed PE with a deduction is deleted in QBO: the deduction JE stays in QBO | Customer balance in QBO is lower by the deduction | Fixed (ac61e75) |
 | G7 | Cancelling a pulled credit JE tries to delete "CreditApplication" in QBO | Error 500 and a false Sync Issue | Fixed (f1d36e6) |
 | G8 | An Ignored Sync Issue does not stop a new issue for the same record, and the failure holds the pull cursor | Slow pull (3 min), issue noise | Fixed (4875ffc) |
-| G9 | Day 1 cases still not supported (§1.4) | Sync Issue, the two systems differ until fixed by hand | After demo |
+| G9 | Day 1 cases still not supported (§1.4) | Sync Issue, the two systems differ until fixed by hand | Fixed: C3 (00895a9), C4 (0f91a06) |
 | G10 | Q→E not pulled: Deposit, Transfer, SalesReceipt, RefundReceipt, CreditCardPayment, Sales Tax Payment | Bank, cash and card balances differ | Backlog |
 
 ## 6. Priorities (decided 15 Dec 2026)

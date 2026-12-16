@@ -148,3 +148,22 @@ Run code **R1**: every party, item and account made for this run has "R1" in its
 - **Kept:**
   - `Savings - UTC`, the real account.
   - ACC-PAY-2026-00113 and its open Missing Mapping issue QBI-00962, on hold.
+
+## 9. After Step 3: open gaps closed (16 Dec 2026)
+
+Each fix has unit tests and a live sandbox run. The test records were cancelled after the runs; their parties are inactive in both systems.
+
+| Item | Commit | Live run | Result |
+|---|---|---|---|
+| Echo check: push registry first, PrivateNote second | 5e60003 | PE ACC-PAY-2026-00159 (Payment 921, deduction JE 920). Both memos edited in QBO. Pull with the Entity Map hidden | Skipped, no new document ✅ |
+| Test isolation guard | 594be8b | – | No app test writes Quickbooks Setting. The setting that was switched off came from a scratch live script, not a test |
+| G4: QBO payment line on a journal | e121657, 85ac26c | $0 Payment 927 (Invoice 922 + JE 924); Payment 928 (85 + JE 925 15); Payment 929 pays charge JE 926; Payment 931 deleted | Invoices equal in both systems. PE 00161 is allocated to JV 00091. The delete opens a Sync Issue, which closes after Unreconcile ✅ |
+| G6: deduction JE of a payment deleted in QBO | ac61e75 | PE ACC-PAY-2026-00162, Payment 934 deleted in QBO | PE cancelled, JE 933 deleted in QBO ✅ |
+| C3: supplier payment loses every allocation | 00895a9 | PE 00163 (pushed BillPayment 937), PE 00164 (QBO BillPayment 938) | The BillPayments were deleted and the money became advance JEs 939 and 940. Bills equal in both systems. The PEs stay submitted after the pull ✅ |
+| C4: re-allocate a QBO payment that applies credits | 0f91a06 | Payment 944 (Invoice 941 50 + CreditMemo 943 20) → PE 00165, unreconciled, then reconciled to SINV 00265 | The credit stays applied. Invoices equal in both systems after each step ✅ |
+
+**End checks:**
+- Unit tests: 439 OK.
+- E1–E6: all ok.
+- `reconcile.run`: only Travis Waldron (−81).
+- The settings are unchanged.

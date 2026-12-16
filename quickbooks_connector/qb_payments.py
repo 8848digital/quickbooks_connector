@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
-from quickbooks_connector import qb_refs
+from quickbooks_connector import qb_journal_links, qb_push_registry, qb_refs
 
 
 @dataclass(frozen=True)
@@ -87,6 +87,8 @@ def apply_payment(ctx, entity, record):
 
 		if existing or qb_credits.entries_of_payment(record["Id"]):
 			cancel_payment(ctx, spec, existing, record, "Voided")
+		elif qb_journal_links.linked_journal(entity, record["Id"]):
+			qb_journal_links.deleted(entity, record)
 		else:
 			ctx.note("skipped", entity, record, "voided in QuickBooks, not in ERPNext")
 		return
@@ -97,13 +99,25 @@ def apply_payment(ctx, entity, record):
 
 		qb_credits.link_credit_notes(ctx, spec, record, credit_links)
 
+	links_journals = bool(qb_journal_links.journal_lines(spec, record)) and not qb_journal_links.is_from_erpnext(spec, record)
+	journals, linked_now = [], False
+	if links_journals:  # G4: journal credits first, so the money allocates only what is left
+		journals, linked_now = qb_journal_links.apply_credits(ctx, spec, record, ctx.ensure_party(_party_spec(spec), record[spec.party_ref]))
+
 	total = flt(record.get("TotalAmt"))
 	if total <= 0:
 		from quickbooks_connector import qb_payment_relink
 
 		if qb_payment_relink.apply_journal_credits(ctx, spec, record):
 			return
-		if not credit_links:
+		if journals:
+			if not qb_entity_map.get(entity, record["Id"]):
+				qb_journal_links.record_link(spec, record, journals)
+			if linked_now:
+				ctx.note("updated", entity, record, _("journal credits linked in ERPNext"), ", ".join(journals))
+			else:
+				ctx.note("skipped", entity, record, "already in ERPNext", ", ".join(journals))
+		elif not credit_links:
 			ctx.note("skipped", entity, record, "zero amount")
 		return
 
@@ -111,13 +125,14 @@ def apply_payment(ctx, entity, record):
 	allocations = desired_allocations(spec, record)
 
 	if not existing:
-		origin = qb_refs.pushed_from_erpnext(record)
+		origin = qb_push_registry.pushed_from_erpnext(entity, record)
 		if origin:
 			ctx.note("skipped", entity, record, _("pushed from ERPNext {0} {1} (push still saving its link)").format(*origin))
 			return
 		pe = build_payment_entry(ctx, spec, record, party, allocations)
 		pe.insert(ignore_permissions=True)
 		pe.submit()
+		__journal_charges(spec, record, pe, links_journals)
 		_after(ctx, spec, pe, record, "created")
 		return
 
@@ -127,16 +142,43 @@ def apply_payment(ctx, entity, record):
 	allocations = qb_payment_relink.keep_journal_credit_allocations(pe, spec, allocations, record)
 	header = header_changes(ctx, spec, pe, record, party)
 	if not header and _same(pe, allocations, total, spec):
+		if __journal_charges(spec, record, pe, links_journals):
+			_after(ctx, spec, pe, record, "updated", note=_("changed in QuickBooks: journal links updated"))
+			return
 		ctx.note("skipped", entity, record, "already in ERPNext", existing)
 		return
 	if not header and qb_payment_relink.relink(pe, allocations, total, spec):
 		pe.reload()
+		__journal_charges(spec, record, pe, links_journals)
 		_after(ctx, spec, pe, record, "updated", note=_("changed in QuickBooks: links updated, no amend"))
 		return
 	new = amend_payment(pe, allocations, total=total, record=record, ctx=ctx, spec=spec, header=header)
+	__journal_charges(spec, record, new, links_journals)
 	what = ", ".join(sorted(header)) if header else _("amount or allocations")
 	new.add_comment("Comment", _("Amended from {0}: QuickBooks {1} {2} changed ({3}).").format(pe.name, entity, record["Id"], what))
 	_after(ctx, spec, new, record, "updated", note=_("changed in QuickBooks: {0}").format(what))
+
+
+def __journal_charges(spec, record, pe, links_journals):
+	"""
+	Allocate the Payment Entry to the journal charges the QuickBooks payment
+	pays (G4), when the payment was made in QuickBooks.
+
+	Parameters:
+		spec (PaySpec, required): Payment or BillPayment spec.
+		record (dict, required): The QuickBooks payment.
+		pe (Document, required): The submitted Payment Entry.
+		links_journals (bool, required): The payment has journal lines to handle.
+
+	Returns:
+		bool: True when an allocation was added.
+	"""
+	if not links_journals:
+		return False
+	before = len(pe.references)
+	qb_journal_links.apply_charges(spec, record, pe)
+	pe.reload()
+	return len(pe.references) != before
 
 
 def cancel_payment(ctx, spec, name, record, how):
@@ -187,6 +229,47 @@ def __cancel_payment_entry(ctx, spec, name, record, how):
 	qb_entity_map.record("Payment Entry", name, spec.entity, record, "Pull",
 		status="Deleted in QuickBooks" if how == "Deleted" else "Cancelled")
 	ctx.note("updated", spec.entity, record, f"{how.lower()} in QuickBooks: payment cancelled", name)
+	__delete_deduction_journals(ctx, spec, pe, record, how)
+
+
+def __delete_deduction_journals(ctx, spec, pe, record, how):
+	"""
+	The Payment Entry's deduction JournalEntry stays in QuickBooks when its
+	payment is deleted or voided there (G6): delete it too. When QuickBooks
+	refuses, a Sync Issue on the Payment Entry says to delete it by hand.
+
+	Parameters:
+		ctx (PullContext, required): The running pull (its api).
+		spec (PaySpec, required): The payment spec.
+		pe (Document, required): The cancelled Payment Entry.
+		record (dict, required): The QuickBooks payment.
+		how (str, required): "Deleted" or "Voided".
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_entity_map, qb_issues
+	from quickbooks_connector.qb_constants import MINOR_VERSION
+
+	for row in qb_entity_map.rows_for_document("Payment Entry", pe.name):
+		if row.qbo_entity != "JournalEntry" or row.link_role != "Deduction":
+			continue
+		try:
+			params = {"minorversion": MINOR_VERSION}
+			current = ctx.api.make_request(f"journalentry/{row.qbo_id}", params=params, missing_ok=True).get("JournalEntry")
+			if current:
+				ctx.api.make_request("journalentry", method="POST", params={**params, "operation": "delete"},
+					data={"Id": str(row.qbo_id), "SyncToken": str(current["SyncToken"])})
+		except Exception as e:
+			frappe.clear_messages()
+			qb_issues.record_failure("Push", _("QuickBooks {0} {1} was {2}, but its deduction JournalEntry {3} could not be "
+				"deleted in QuickBooks: {4}. Delete JournalEntry {3} in QuickBooks by hand.").format(
+				spec.entity, record.get("Id"), how.lower(), row.qbo_id, str(e)[:300]),
+				entity="JournalEntry", qbo_id=row.qbo_id, reference_doctype="Payment Entry", reference_name=pe.name,
+				operation="Delete")
+			continue
+		qb_entity_map.set_status("JournalEntry", row.qbo_id, "Cancelled")
+		pe.add_comment("Comment", _("Deduction JournalEntry {0} deleted in QuickBooks too.").format(row.qbo_id))
 
 
 def _after(ctx, spec, pe, record, bucket, note=None):
@@ -232,6 +315,9 @@ def desired_allocations(spec, record):
 					lines.append((name, flt(line.get("Amount"))))
 			elif txn.get("TxnType") == spec.credit_type:
 				credits += flt(line.get("Amount"))
+	journal_credits = qb_journal_links.credit_total(spec, record)
+	if journal_credits and not qb_journal_links.is_from_erpnext(spec, record):
+		credits += journal_credits  # G4: journal credits pay first
 	# A Payment Entry's own deduction JournalEntry is a credit in the QuickBooks
 	# payment, but in ERPNext it is part of the Payment Entry (deductions): the
 	# allocations may use it on top of the money.

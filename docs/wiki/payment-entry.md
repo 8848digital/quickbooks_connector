@@ -199,13 +199,13 @@ Sales Order and Purchase Order references are sent as an **unapplied** amount: Q
 
 A **Journal Entry** reference is supported: the journal is sent first if needed, then applied in the payment. See [Journal Entry](journal-entry.md).
 
-Changing the allocations later (Payment Reconciliation, Unreconcile Payment) updates the QuickBooks payment. See [Reconciliation](reconciliation.md).
+Changing the allocations later (Payment Reconciliation, Unreconcile Payment) updates the QuickBooks payment, also when a supplier payment loses all its bills or a QuickBooks payment applies credits. See [Reconciliation](reconciliation.md).
 
 See [Limitations and roadmap](limitations-and-roadmap.md).
 
 ## 9. No duplicates on pull
 
-A payment pushed from ERPNext comes back in the next pull as "own push from ERPNext (same SyncToken)" and is skipped. No second Payment Entry is created.
+A payment pushed from ERPNext comes back in the next pull as "own push from ERPNext (same SyncToken)" and is skipped. No second Payment Entry is created. A pull that runs while the push is still saving also skips it: every push registers its QuickBooks record at once, so it does not depend on the memo, which someone can edit in QuickBooks.
 
 ## Related topics
 

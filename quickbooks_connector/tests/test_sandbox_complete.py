@@ -921,7 +921,8 @@ class TestPushedCreditApplied(unittest.TestCase):
 			return {"QueryResponse": {"Account": [{"Id": "35"}]}}
 
 		api_.make_request.side_effect = request
-		with mock.patch.object(frappe.db, "get_value", return_value="417"):
+		with mock.patch.object(frappe.db, "get_value", return_value="417"), \
+			mock.patch("quickbooks_connector.qb_entity_map.realm_id", return_value="123"):
 			result = qb_credits.apply_pushed_credit(api_, doc, "418")
 		return result, posted
 
