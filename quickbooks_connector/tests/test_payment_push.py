@@ -274,8 +274,7 @@ class TestPay(Base):
 
 class TestNotSupported(Base):
 	def test_unsupported_kinds_raise_clear_reason(self):
-		for overrides, text in (({"payment_type": "Internal Transfer"}, "Internal Transfer"),
-				({"payment_type": "Pay", "party_type": "Customer"}, "refund paid to a customer"),
+		for overrides, text in (({"payment_type": "Pay", "party_type": "Customer"}, "refund paid to a customer"),
 				({"payment_type": "Receive", "party_type": "Supplier"}, "refund received from a supplier"),
 				({"party_type": "Employee"}, "Employee")):
 			with self.assertRaises(pp.NotSupported) as cm:
@@ -284,7 +283,7 @@ class TestNotSupported(Base):
 			self.assertIn(text, str(cm.exception))
 
 	def test_push_opens_sync_issue(self):
-		pe = make_pe(payment_type="Internal Transfer")
+		pe = make_pe(party_type="Employee")
 		with mock.patch("quickbooks_connector.api.get_settings", return_value=self.settings), \
 			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=FakeAPI()), \
 			mock.patch(f"{M}.main_row", return_value=None), \

@@ -63,9 +63,13 @@ SPECS = {
 }
 # documents first, payments last (they allocate to the documents)
 PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "JournalEntry", "Payment", "BillPayment",
-	"Deposit")
-# QuickBooks bank records pulled as Journal Entries (qb_bank_journals)
-BANK_JOURNAL_ENTITIES = {"Deposit": "apply_deposit"}
+	"Deposit", "Transfer")
+# QuickBooks bank records -> the function that pulls them (qb_bank_journals.apply):
+# deletes cancel through qb_bank_journals.cancel_deleted
+BANK_ENTITIES = {
+	"Deposit": "quickbooks_connector.qb_bank_journals.apply_deposit",
+	"Transfer": "quickbooks_connector.qb_bank_transfers.apply_transfer",
+}
 DOCUMENT_ENTITIES = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
 PAYMENT_ENTITIES = ("Payment", "BillPayment")
 # LinkedTxn.TxnType on an Invoice / Bill / credit -> payment entity
@@ -295,7 +299,7 @@ def pull_deleted_and_voided(ctx, since):
 							ctx.run_in_savepoint(entity, record, lambda r=record: qb_expenses.cancel_deleted(ctx, r),
 								operation="Delete")
 						continue
-					if entity in BANK_JOURNAL_ENTITIES:
+					if entity in BANK_ENTITIES:
 						if deleted:
 							from quickbooks_connector import qb_bank_journals
 
@@ -622,10 +626,8 @@ class PullContext:
 			operation="Update", status="Partial", error_type=error_type)
 
 	def apply(self, entity, record):
-		if entity in BANK_JOURNAL_ENTITIES:
-			from quickbooks_connector import qb_bank_journals
-
-			return getattr(qb_bank_journals, BANK_JOURNAL_ENTITIES[entity])(self, record)
+		if entity in BANK_ENTITIES:
+			return frappe.get_attr(BANK_ENTITIES[entity])(self, record)
 		if entity == "Purchase":
 			from quickbooks_connector import qb_expenses
 

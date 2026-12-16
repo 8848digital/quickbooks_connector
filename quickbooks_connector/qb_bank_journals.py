@@ -28,22 +28,25 @@ from frappe import _
 from frappe.utils import flt, getdate
 
 DOCTYPE = "Journal Entry"
+DOCTYPES = (DOCTYPE, "Payment Entry")
+MEMO_FIELD = {DOCTYPE: "user_remark", "Payment Entry": "remarks"}
 PARTY_TYPES = {"Customer": "Customer", "Vendor": "Supplier"}
 PARTY_ACCOUNT_TYPES = ("Accounts Receivable", "Accounts Payable")
 HOLDING_TXN_TYPES = ("Payment", "SalesReceipt", "RefundReceipt", "Transfer", "JournalEntry")
 
 
-def apply(ctx, entity, record, lines_fn, label):
+def apply(ctx, entity, record, make, label):
 	"""
-	Create, amend, update or skip the Journal Entry of a QuickBooks record.
+	Create, amend, update or skip the ERPNext document of a QuickBooks bank
+	record (a Journal Entry, or a Payment Entry for transfers).
 
 	Parameters:
 		ctx (PullContext, required): The running pull.
 		entity (str, required): QuickBooks entity ("Deposit", "Transfer").
 		record (dict, required): The QuickBooks record.
-		lines_fn (callable, required): (ctx, record, currency) -> list of
-			(account, debit, credit, party_type, party) in the record currency.
-		label (str, required): Words for the remark ("deposit").
+		make (callable, required): make(previous) -> draft Document;
+			previous is (doctype, name) of the document it replaces, or None.
+		label (str, required): Words for the comment ("deposit").
 
 	Returns:
 		None
@@ -55,29 +58,44 @@ def apply(ctx, entity, record, lines_fn, label):
 	found = linked(entity, record["Id"])
 	token = str(record.get("SyncToken"))
 	if not found:
-		new = build(ctx, entity, record, lines_fn, label)
+		new = make(None)
 		submit(new, entity, record)
-		ctx.note("created", entity, record, "created", new.name, doctype=DOCTYPE)
+		ctx.note("created", entity, record, "created", new.name, doctype=new.doctype)
 		return
-	name, docstatus = found
-	if docstatus != 1 or frappe.db.get_value(DOCTYPE, name, "quickbooks_sync_token") == token:
-		ctx.note("skipped", entity, record, "already in ERPNext", name, doctype=DOCTYPE)
+	doctype, name, docstatus = found
+	if docstatus != 1 or frappe.db.get_value(doctype, name, "quickbooks_sync_token") == token:
+		ctx.note("skipped", entity, record, "already in ERPNext", name, doctype=doctype)
 		return
-	doc = frappe.get_doc(DOCTYPE, name)
-	candidate = build(ctx, entity, record, lines_fn, label, amended_from=name)
+	doc = frappe.get_doc(doctype, name)
+	candidate = make((doctype, name))
 	if fingerprint(doc) == fingerprint(candidate):
-		doc.db_set({"quickbooks_sync_token": token, "user_remark": candidate.user_remark})
-		ctx.note("updated", entity, record, "edited in QuickBooks (memo only): updated in place", name, doctype=DOCTYPE)
+		memo = MEMO_FIELD[doctype]
+		doc.db_set({"quickbooks_sync_token": token, memo: candidate.get(memo)})
+		ctx.note("updated", entity, record, "edited in QuickBooks (memo only): updated in place", name, doctype=doctype)
 		return
 	cancel(doc)
 	submit(candidate, entity, record)
 	candidate.add_comment("Comment", _("Replaces {0}: the {1} was edited in QuickBooks.").format(name, label))
-	ctx.note("updated", entity, record, "edited in QuickBooks: amended", candidate.name, doctype=DOCTYPE)
+	ctx.note("updated", entity, record, "edited in QuickBooks: amended", candidate.name, doctype=candidate.doctype)
+
+
+def amends(previous, doctype):
+	"""
+	The name to put in amended_from: only a document of the same doctype.
+
+	Parameters:
+		previous (tuple, optional): (doctype, name) of the replaced document.
+		doctype (str, required): The doctype of the new draft.
+
+	Returns:
+		str | None
+	"""
+	return previous[1] if previous and previous[0] == doctype else None
 
 
 def cancel_deleted(ctx, entity, record):
 	"""
-	The QuickBooks record was deleted (CDC) or voided: cancel its Journal Entry.
+	The QuickBooks record was deleted (CDC) or voided: cancel its document.
 
 	Parameters:
 		ctx (PullContext, required): The running pull.
@@ -85,25 +103,25 @@ def cancel_deleted(ctx, entity, record):
 		record (dict, required): The record (at least Id).
 
 	Returns:
-		bool: True when a Journal Entry was cancelled.
+		bool: True when a document was cancelled.
 	"""
 	from quickbooks_connector import qb_entity_map
 
 	found = linked(entity, record["Id"])
-	if not found or found[1] != 1:
+	if not found or found[2] != 1:
 		return False
-	doc = frappe.get_doc(DOCTYPE, found[0])
+	doc = frappe.get_doc(found[0], found[1])
 	cancel(doc)
-	qb_entity_map.record(DOCTYPE, doc.name, entity, record, "Pull", status="Deleted in QuickBooks")
+	qb_entity_map.record(doc.doctype, doc.name, entity, record, "Pull", status="Deleted in QuickBooks")
 	doc.add_comment("Comment", _("Cancelled because QuickBooks {0} {1} was deleted.").format(entity, record.get("Id")))
-	ctx.note("updated", entity, record, "deleted in QuickBooks: cancelled", doc.name, doctype=DOCTYPE)
+	ctx.note("updated", entity, record, "deleted in QuickBooks: cancelled", doc.name, doctype=doc.doctype)
 	return True
 
 
 def own_record(entity, record):
 	"""
-	Why the record must not be pulled as a Journal Entry (pushed from ERPNext
-	or linked to another document), or None.
+	Why the record must not be pulled (pushed from ERPNext or linked to
+	another kind of document), or None.
 
 	Parameters:
 		entity (str, required): QuickBooks entity.
@@ -115,9 +133,9 @@ def own_record(entity, record):
 	from quickbooks_connector import qb_entity_map, qb_push_registry
 
 	row = qb_entity_map.get(entity, record["Id"])
-	if row and (row.reference_doctype != DOCTYPE or row.origin == "ERPNext"):
+	if row and (row.reference_doctype not in DOCTYPES or row.origin == "ERPNext"):
 		return _("linked to {0} {1}").format(row.reference_doctype, row.reference_name)
-	origin = qb_push_registry.pushed_from_erpnext(entity, record, ("Payment Entry", DOCTYPE))
+	origin = qb_push_registry.pushed_from_erpnext(entity, record, DOCTYPES)
 	if origin and not row:
 		return _("pushed from ERPNext {0} {1} (push still saving its link)").format(*origin)
 	return None
@@ -125,20 +143,21 @@ def own_record(entity, record):
 
 def linked(entity, qbo_id):
 	"""
-	The Journal Entry pulled for this QuickBooks record.
+	The document pulled for this QuickBooks record.
 
 	Parameters:
 		entity (str, required): QuickBooks entity.
 		qbo_id (str, required): QuickBooks id.
 
 	Returns:
-		tuple | None: (name, docstatus), the submitted one first.
+		tuple | None: (doctype, name, docstatus), a submitted one first.
 	"""
 	for docstatus in (1, 0, 2):
-		name = frappe.db.get_value(DOCTYPE, {"quickbooks_entity": entity, "quickbooks_id": str(qbo_id),
-			"docstatus": docstatus}, "name", order_by="creation desc")
-		if name:
-			return name, docstatus
+		for doctype in DOCTYPES:
+			name = frappe.db.get_value(doctype, {"quickbooks_entity": entity, "quickbooks_id": str(qbo_id),
+				"docstatus": docstatus}, "name", order_by="creation desc")
+			if name:
+				return doctype, name, docstatus
 	return None
 
 
@@ -150,7 +169,8 @@ def build(ctx, entity, record, lines_fn, label, amended_from=None):
 		ctx (PullContext, required): The running pull.
 		entity (str, required): QuickBooks entity.
 		record (dict, required): The QuickBooks record.
-		lines_fn (callable, required): See apply().
+		lines_fn (callable, required): (ctx, record, currency) -> list of
+			(account, debit, credit, party_type, party) in the record currency.
 		label (str, required): Words for the remark.
 		amended_from (str, optional): The Journal Entry it amends.
 
@@ -300,27 +320,31 @@ def party_of(ctx, entity_ref):
 	return party_type, ctx.ensure_party(spec, ref)
 
 
-def fingerprint(je):
+def fingerprint(doc):
 	"""
-	Date and each row's account, party and amounts.
+	What a financial edit changes: date and each row's account, party and
+	amounts (Journal Entry), or accounts and amounts (Payment Entry).
 
 	Parameters:
-		je (Document, required): A Journal Entry.
+		doc (Document, required): A Journal Entry or Payment Entry.
 
 	Returns:
 		tuple
 	"""
+	if doc.doctype == "Payment Entry":
+		return (doc.doctype, str(getdate(doc.posting_date)), doc.payment_type, doc.paid_from, doc.paid_to, doc.party_type or "",
+			doc.party or "", round(flt(doc.paid_amount), 2), round(flt(doc.received_amount), 2))
 	rows = sorted((r.account, r.party_type or "", r.party or "", round(flt(r.debit_in_account_currency), 2),
-		round(flt(r.credit_in_account_currency), 2)) for r in je.accounts)
-	return str(getdate(je.posting_date)), tuple(rows)
+		round(flt(r.credit_in_account_currency), 2)) for r in doc.accounts)
+	return doc.doctype, str(getdate(doc.posting_date)), tuple(rows)
 
 
-def submit(je, entity, record):
+def submit(doc, entity, record):
 	"""
-	Insert and submit the Journal Entry and record it in the Entity Map.
+	Insert and submit the pulled document and record it in the Entity Map.
 
 	Parameters:
-		je (Document, required): The draft.
+		doc (Document, required): The draft Journal Entry or Payment Entry.
 		entity (str, required): QuickBooks entity.
 		record (dict, required): The QuickBooks record.
 
@@ -330,19 +354,19 @@ def submit(je, entity, record):
 	from quickbooks_connector import qb_entity_map
 	from quickbooks_connector.api import log_action
 
-	je.insert(ignore_permissions=True)
-	je.submit()
-	qb_entity_map.record(DOCTYPE, je.name, entity, record, "Pull", origin="QuickBooks")
-	log_action(f"QuickBooks {entity} -> ERPNext Journal Entry", {"qb_id": record.get("Id"), "journal_entry": je.name,
-		"rows": len(je.accounts)}, status="Success", entity_type=entity, entity_id=record.get("Id"))
+	doc.insert(ignore_permissions=True)
+	doc.submit()
+	qb_entity_map.record(doc.doctype, doc.name, entity, record, "Pull", origin="QuickBooks")
+	log_action(f"QuickBooks {entity} -> ERPNext {doc.doctype}", {"qb_id": record.get("Id"), "document": doc.name},
+		status="Success", entity_type=entity, entity_id=record.get("Id"))
 
 
 def cancel(doc):
 	"""
-	Cancel a pulled Journal Entry without calling QuickBooks.
+	Cancel a pulled document without calling QuickBooks.
 
 	Parameters:
-		doc (Document, required): The Journal Entry.
+		doc (Document, required): The Journal Entry or Payment Entry.
 
 	Returns:
 		None
@@ -403,4 +427,6 @@ def apply_deposit(ctx, record):
 	Returns:
 		None
 	"""
-	apply(ctx, "Deposit", record, deposit_lines, _("deposit"))
+	label = _("deposit")
+	apply(ctx, "Deposit", record, lambda previous: build(ctx, "Deposit", record, deposit_lines, label,
+		amended_from=amends(previous, DOCTYPE)), label)

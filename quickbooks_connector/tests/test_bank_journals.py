@@ -73,44 +73,56 @@ class TestApply(unittest.TestCase):
 			self.addCleanup(p.stop)
 
 	def _candidate(self, fp):
-		doc = mock.MagicMock(user_remark="QuickBooks deposit 121 · new memo")
+		doc = mock.MagicMock(doctype="Journal Entry")
+		doc.get.return_value = "QuickBooks deposit 121 · new memo"
 		return doc
 
 	def test_new_record_is_created(self):
-		with mock.patch.object(bj, "linked", return_value=None), mock.patch.object(bj, "build") as build:
-			bj.apply(self.ctx, "Deposit", deposit(), None, "deposit")
+		make = mock.Mock(return_value=self._candidate(1))
+		with mock.patch.object(bj, "linked", return_value=None):
+			bj.apply(self.ctx, "Deposit", deposit(), make, "deposit")
+		make.assert_called_once_with(None)
 		self.mocks["submit"].assert_called_once()
 		self.assertEqual(self.ctx.note.call_args[0][0], "created")
 
 	def test_memo_only_change_updates_in_place(self):
 		doc = mock.MagicMock()
-		with mock.patch.object(bj, "linked", return_value=("ACC-JV-1", 1)), mock.patch.object(bj, "build", return_value=self._candidate(1)), \
+		with mock.patch.object(bj, "linked", return_value=("Journal Entry", "ACC-JV-1", 1)), \
 			mock.patch.object(frappe.db, "get_value", return_value="0"), mock.patch.object(frappe, "get_doc", return_value=doc), \
 			mock.patch.object(bj, "fingerprint", return_value=("same",)):
-			bj.apply(self.ctx, "Deposit", deposit(SyncToken="1", PrivateNote="new memo"), None, "deposit")
+			bj.apply(self.ctx, "Deposit", deposit(SyncToken="1", PrivateNote="new memo"), lambda prev: self._candidate(1), "deposit")
 		doc.db_set.assert_called_once_with({"quickbooks_sync_token": "1", "user_remark": "QuickBooks deposit 121 · new memo"})
 		self.mocks["cancel"].assert_not_called()
 
 	def test_financial_change_cancels_and_amends(self):
 		doc = mock.MagicMock()
-		with mock.patch.object(bj, "linked", return_value=("ACC-JV-1", 1)), mock.patch.object(bj, "build", return_value=self._candidate(2)), \
+		with mock.patch.object(bj, "linked", return_value=("Journal Entry", "ACC-JV-1", 1)), \
 			mock.patch.object(frappe.db, "get_value", return_value="0"), mock.patch.object(frappe, "get_doc", return_value=doc), \
 			mock.patch.object(bj, "fingerprint", side_effect=[("old",), ("new",)]):
-			bj.apply(self.ctx, "Deposit", deposit(SyncToken="1", TotalAmt=900), None, "deposit")
+			make = mock.Mock(return_value=self._candidate(2))
+			bj.apply(self.ctx, "Deposit", deposit(SyncToken="1", TotalAmt=900), make, "deposit")
+		make.assert_called_once_with(("Journal Entry", "ACC-JV-1"))
 		self.mocks["cancel"].assert_called_once_with(doc)
 		self.mocks["submit"].assert_called_once()
 
 	def test_same_token_is_skipped(self):
-		with mock.patch.object(bj, "linked", return_value=("ACC-JV-1", 1)), mock.patch.object(frappe.db, "get_value", return_value="0"):
+		with mock.patch.object(bj, "linked", return_value=("Journal Entry", "ACC-JV-1", 1)), mock.patch.object(frappe.db, "get_value", return_value="0"):
 			bj.apply(self.ctx, "Deposit", deposit(), None, "deposit")
 		self.assertEqual(self.ctx.note.call_args[0][3], "already in ERPNext")
 
 	def test_deleted_record_cancels_the_journal(self):
 		doc = mock.MagicMock()
-		with mock.patch.object(bj, "linked", return_value=("ACC-JV-1", 1)), mock.patch.object(frappe, "get_doc", return_value=doc), \
+		with mock.patch.object(bj, "linked", return_value=("Journal Entry", "ACC-JV-1", 1)), mock.patch.object(frappe, "get_doc", return_value=doc), \
 			mock.patch("quickbooks_connector.qb_entity_map.record"):
 			self.assertTrue(bj.cancel_deleted(self.ctx, "Deposit", {"Id": "121"}))
 		self.mocks["cancel"].assert_called_once_with(doc)
+
+
+class TestAmends(unittest.TestCase):
+	def test_amended_from_only_within_the_same_doctype(self):
+		self.assertEqual(bj.amends(("Journal Entry", "ACC-JV-1"), "Journal Entry"), "ACC-JV-1")
+		self.assertIsNone(bj.amends(("Payment Entry", "ACC-PAY-1"), "Journal Entry"))
+		self.assertIsNone(bj.amends(None, "Journal Entry"))
 
 
 class TestOwnRecord(unittest.TestCase):

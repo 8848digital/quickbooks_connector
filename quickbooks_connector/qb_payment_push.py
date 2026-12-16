@@ -9,6 +9,7 @@
 |                                           | Cr bank); a $0 BillPayment links it to the   |
 |                                           | bills once it is allocated in ERPNext        |
 | deductions (write-off, discount, charges) | JournalEntry applied inside the payment      |
+| Internal Transfer                         | Transfer (qb_transfer_push); cancel deletes  |
 
 Sandbox behaviour behind these choices: docs/FULL_TWO_WAY_PLAN.md §3.
 
@@ -140,6 +141,10 @@ def push(payment_entry, api=None):
 			pe.name, pe.company, settings.company)}
 	api = api or QuickBooksAPI()
 	try:
+		if pe.payment_type == "Internal Transfer":
+			from quickbooks_connector import qb_transfer_push
+
+			return qb_transfer_push.push_transfer(pe, api, settings)
 		if main_row(pe.name):
 			result = update_allocations(pe, api, settings)
 		else:
@@ -154,9 +159,7 @@ def push(payment_entry, api=None):
 
 
 def kind_of(pe):
-	"""receive / pay, or NotSupported with the reason."""
-	if pe.payment_type == "Internal Transfer":
-		not_supported(_("Internal Transfer (QuickBooks Transfer)"))
+	"""receive / pay, or NotSupported with the reason (Internal Transfer: qb_transfer_push)."""
 	if pe.party_type not in ("Customer", "Supplier"):
 		not_supported(_("Payment Entries for party type {0}").format(pe.party_type))
 	if pe.payment_type == "Pay" and pe.party_type == "Customer":
@@ -653,6 +656,8 @@ def remove_from_quickbooks(pe, api=None):
 			("quickbooks_journal_id", "JournalEntry")):
 		if pe.get(field) and (entity, str(pe.get(field))) not in known:
 			rows.append(frappe._dict(qbo_entity=entity, qbo_id=str(pe.get(field)), link_role="Main"))
+	if pe.get("quickbooks_id") and pe.get("quickbooks_entity") and (pe.quickbooks_entity, str(pe.quickbooks_id)) not in known:
+		rows.append(frappe._dict(qbo_entity=pe.quickbooks_entity, qbo_id=str(pe.quickbooks_id), link_role="Main"))
 	if not rows:
 		return []
 	api = api or QuickBooksAPI()
@@ -799,7 +804,7 @@ def _post(api, entity, payload, pe):
 def _saved(pe, entity, saved, role):
 	"""Link fields on the Payment Entry + Entity Map row with the SyncToken."""
 	field = {"Payment": "quickbooks_payment_id", "BillPayment": "quickbooks_bill_payment_id",
-		"JournalEntry": "quickbooks_journal_id"}[entity]
+		"JournalEntry": "quickbooks_journal_id"}.get(entity, "quickbooks_id")
 	values = {
 		field: str(saved["Id"]),
 		"quickbooks_entity": entity,
