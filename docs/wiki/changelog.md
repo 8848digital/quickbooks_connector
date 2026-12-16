@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 16 Dec 2026: Accounts of pulled payments
+
+- **Fixed:** a payment pulled from QuickBooks into a bank, card or Undeposited Funds account with no ERPNext account (for example **Savings**) went silently to the fallback account. Now the ERPNext account is created and linked, as for bills and expenses. The fallback account is used only when the account can't be created, and then a **Missing Mapping** Sync Issue names the QuickBooks account.
+- **New:** the account repair (`repoint_pulled_payments`) also lists Payment Entries pulled onto the fallback account; its real run creates the missing accounts.
+
 ## 16 Dec 2026: Customers, suppliers and items both ways
 
 - **New:** renaming a customer, supplier or item in ERPNext (name field or **Rename**) renames it in QuickBooks.

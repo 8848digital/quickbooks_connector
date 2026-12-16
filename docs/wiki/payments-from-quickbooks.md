@@ -33,7 +33,17 @@ The Payment Entry uses the account the money went to in QuickBooks: **Deposit to
 1. The connector looks for that QuickBooks account in the **Account Links** table of Quickbooks Setting.
 2. If it is not there, it uses the Entity Map, then an ERPNext account with the same name in the company.
 3. The account must be a Bank or Cash account (not a group), in the company currency or the payment currency.
-4. If no account fits, the **Fallback account for pulled payments** of Quickbooks Setting is used. A payment kept in **Undeposited Funds** usually lands there.
+4. If no account is found, the connector **creates the ERPNext account**, the same way as for bills and expenses:
+   - name and currency from the QuickBooks account;
+   - parent group from **Parent Group per QuickBooks Account Type** in Quickbooks Setting, else the standard group;
+   - account type: QuickBooks **Bank** → Bank (under Bank Accounts); **Credit Card** → Bank, under Current Liabilities; **Undeposited Funds** → Cash.
+
+   The new account is linked in the Entity Map, so the next payment into the same QuickBooks account finds it.
+5. Only if the account can't be created (for example, no parent group): the **Fallback account for pulled payments** is used **and** a Sync Issue **Missing Mapping** names the QuickBooks account. Link the account in **Account Links**, then amend the Payment Entry.
+
+A payment with no **Deposit to** account is in **Undeposited Funds** in QuickBooks. It goes to the ERPNext account linked to Undeposited Funds, or to a new Cash account named **Undeposited Funds**.
+
+**Example:** a payment deposited to **Savings** in QuickBooks, with no ERPNext account linked, creates **Savings - UTC** (Bank, under Bank Accounts) and the Payment Entry is paid to it.
 
 **Example:** a bill paid from **Checking** in QuickBooks is a Payment Entry paid from **Checking - UTC**, when Checking - UTC is linked to Checking in Account Links.
 

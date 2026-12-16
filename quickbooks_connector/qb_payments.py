@@ -292,7 +292,7 @@ def build_payment_entry(ctx, spec, record, party, allocations):
 		party_account = qb_currency.party_account(spec.party_type, party, company, currency)
 	from quickbooks_connector import qb_payment_accounts
 
-	bank = qb_payment_accounts.payment_account(ctx.settings, company, record, currency)
+	bank = qb_payment_accounts.payment_account(ctx, company, {**record, "_entity": spec.entity}, currency)
 	# a bank in the payment currency (EUR Petty Cash for a EUR payment) takes the payment amount
 	bank_rate = rate if frappe.get_cached_value("Account", bank, "account_currency") == currency else 1
 	total = flt(record.get("TotalAmt"))

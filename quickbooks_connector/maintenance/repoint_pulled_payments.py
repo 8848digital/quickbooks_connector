@@ -1,12 +1,15 @@
 """Move pulled Payment Entries to the bank / cash / card account QuickBooks uses
-(gap audit G1: the pull used to put every payment on "Default Account").
+(gap audit G1: the pull used to put every payment on "Default Account", and
+put a payment into an unlinked QuickBooks account on the fallback account).
 
     bench --site <site> execute quickbooks_connector.maintenance.repoint_pulled_payments.run
     bench --site <site> execute quickbooks_connector.maintenance.repoint_pulled_payments.run --kwargs "{'dry_run': 0}"
 
 Dry run (default): reads each pulled Payment / BillPayment from QuickBooks,
 lists the Payment Entries whose account differs and saves the plan to
-private/files/qb_repoint_plan.json. Nothing is changed.
+private/files/qb_repoint_plan.json. Nothing is changed and no account is
+created: a QuickBooks account with no ERPNext account shows as "<name> (new,
+<type>)", and the real run creates it.
 
 Real run: reads only the saved plan. Each Payment Entry still as planned is
 cancelled and amended on the new account, under the pull flags, so ERPNext
@@ -17,6 +20,7 @@ would change currency is listed as skipped, never changed.
 
 import json
 import os
+from types import SimpleNamespace
 from unittest import mock
 
 import frappe
@@ -49,6 +53,7 @@ def __plan():
 	from quickbooks_connector.api import QuickBooksAPI, get_settings
 
 	settings, api = get_settings(), QuickBooksAPI()
+	ctx = SimpleNamespace(api=api, settings=settings, company=settings.company)
 	plan = {"change": [], "skip": []}
 	for row in __pulled_payments(settings.company):
 		record = api.make_request(f"{row.qbo_entity.lower()}/{row.qbo_id}", params={"minorversion": 75}, missing_ok=True).get(row.qbo_entity)
@@ -56,13 +61,19 @@ def __plan():
 			plan["skip"].append({**row, "reason": "not in QuickBooks"})
 			continue
 		currency = (record.get("CurrencyRef") or {}).get("value") or frappe.get_cached_value("Company", settings.company, "default_currency")
-		target = qb_payment_accounts.payment_account(settings, settings.company, record, currency)
-		ref = qb_payment_accounts.money_account_ref(record) or {}
-		item = {**row, "qbo_account": ref.get("name") or (f"id {ref['value']}" if ref.get("value") else "none (Undeposited Funds)"),
-			"to": target}
-		if target == row.current:
+		found = qb_payment_accounts.resolve(ctx, settings.company, record, currency, create=False)
+		item = {**row, "qbo_account": found.label, "to": found.account}
+		if found.source == "fallback":
+			plan["skip"].append({**item, "reason": f"no ERPNext account can be found or created: {found.error}"})
 			continue
-		if __currency(target) != __currency(row.current):
+		if found.source == "create":
+			item["create"] = {"ref": found.ref, "qbo": found.qbo}
+			target_currency = (found.qbo.get("CurrencyRef") or {}).get("value") or __currency(row.current)
+		elif found.account == row.current:
+			continue
+		else:
+			target_currency = __currency(found.account)
+		if target_currency != __currency(row.current):
 			plan["skip"].append({**item, "reason": "the account currency would change"})
 			continue
 		plan["change"].append(item)
@@ -118,19 +129,43 @@ def __apply_one(item, result):
 		pe.flags.from_quickbooks = True
 		pe.flags.ignore_permissions = True
 		pe.cancel()
+		target = __target(item, pe.company)
 		new = qb_payments._draft_copy(pe)
-		new.set(field, item["to"])
+		new.set(field, target)
 		new.insert(ignore_permissions=True)
 		new.submit()
 		qb_entity_map.record("Payment Entry", new.name, item["qbo_entity"], item["qbo_id"], "Pull")
-		message = f"Account {item['current']} -> {item['to']} (QuickBooks {item['qbo_entity']} {item['qbo_id']} uses {item['qbo_account']})."
+		message = f"Account {item['current']} -> {target} (QuickBooks {item['qbo_entity']} {item['qbo_id']} uses {item['qbo_account']})."
 		pe.add_comment("Comment", f"Amended by the account repair: {message}")
 		new.add_comment("Comment", f"Amends {pe.name}: {message}")
 		frappe.db.commit()
-		result["done"].append({"from": pe.name, "to": new.name, "account": item["to"], "amount": flt(new.paid_amount)})
+		result["done"].append({"from": pe.name, "to": new.name, "account": target, "amount": flt(new.paid_amount)})
 	except Exception as e:
 		frappe.db.rollback()
 		result["failed"].append({"payment_entry": pe.name, "error": str(e)[:300]})
+
+
+def __target(item, company):
+	"""
+	The new account of a plan row; creates (or reuses by name) the account the
+	dry run planned, from the QuickBooks data saved in the plan.
+
+	Parameters:
+		item (dict, required): Plan row.
+		company (str, required): The ERPNext company.
+
+	Returns:
+		str: The ERPNext account.
+	"""
+	from quickbooks_connector import qb_payment_accounts
+	from quickbooks_connector.api import get_settings
+
+	if not item.get("create"):
+		return item["to"]
+	ref, qbo = item["create"]["ref"], item["create"]["qbo"]
+	ctx = SimpleNamespace(api=None, settings=get_settings(), company=company, _qbo_accounts={ref["value"]: qbo})
+	currency = (qbo.get("CurrencyRef") or {}).get("value") or frappe.get_cached_value("Company", company, "default_currency")
+	return qb_payment_accounts.create_account(ctx, company, ref, currency)
 
 
 def __pulled_payments(company):

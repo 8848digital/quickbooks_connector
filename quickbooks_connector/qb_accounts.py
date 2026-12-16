@@ -38,6 +38,10 @@ def qbo_account(ctx, account_id):
 	return cache[account_id]
 
 
+# QuickBooks AccountSubType -> ERPNext account_type, where it differs from DEFAULTS
+SUBTYPE_ACCOUNT_TYPE = {"UndepositedFunds": "Cash"}  # a Payment Entry can receive into it
+
+
 def ensure_account(ctx, ref):
 	"""ERPNext account name for a QuickBooks AccountRef."""
 	qbo = qbo_account(ctx, ref["value"])
@@ -53,7 +57,7 @@ def ensure_account(ctx, ref):
 		"account_name": name,
 		"parent_account": parent,
 		"company": ctx.company,
-		"account_type": DEFAULTS.get(account_type, ("", ""))[1],
+		"account_type": SUBTYPE_ACCOUNT_TYPE.get(qbo.get("AccountSubType")) or DEFAULTS.get(account_type, ("", ""))[1],
 		**({"account_currency": currency} if currency else {}),
 	})
 	account.flags.ignore_permissions = True
