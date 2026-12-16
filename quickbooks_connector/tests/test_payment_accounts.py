@@ -95,6 +95,25 @@ class TestPaymentAccount(unittest.TestCase):
 		self.assertEqual((found.source, found.account, found.ref["value"]), ("create", "QB Test Brokerage (new, Bank)", "9036"))
 
 
+	def test_non_money_quickbooks_type_fails_without_creating(self):
+		record = {"_entity": "Payment", "Id": "755", "DepositToAccountRef": {"value": "9037", "name": "QB Test Prepaid"}}
+		ctx = context(accounts={"9037": {"Id": "9037", "Name": "QB Test Prepaid", "AccountType": "Other Current Asset"}})
+		with mock.patch("quickbooks_connector.qb_accounts.ensure_account") as ensure:
+			found = pa.resolve(ctx, COMPANY, record, "USD", create=False)
+			self.assertEqual(found.source, "failed")
+			self.assertIn("Other Current Asset", found.error)
+			with self.assertRaises(frappe.ValidationError):
+				pa.payment_account(ctx, COMPANY, record, "USD")
+		ensure.assert_not_called()
+
+	def test_same_name_non_money_account_fails_in_dry_run(self):
+		record = {"DepositToAccountRef": {"value": "84", "name": "Debtors"}}
+		ctx = context(accounts={"84": {"Id": "84", "Name": "Debtors", "AccountType": "Bank"}})
+		found = pa.resolve(ctx, COMPANY, record, "USD", create=False)
+		self.assertEqual(found.source, "failed")
+		self.assertIn("Debtors - UTC", found.error)
+
+
 class TestAccountTypeFromQuickBooks(unittest.TestCase):
 	"""Undeposited Funds becomes a Cash account, a card a Bank ledger under liabilities."""
 

@@ -102,6 +102,7 @@ def resolve(ctx, company, record, currency, create=True):
 
 		qbo = qb_accounts.qbo_account(ctx, str(ref["value"]))
 		label = qbo.get("Name") or label
+		__check_can_pay(company, ref, qbo, currency)
 		if not create:
 			return frappe._dict(source="create", label=label, qbo=qbo, ref={"value": str(ref["value"]), "name": label},
 				account=f"{qbo.get('Name')} (new, {qbo.get('AccountType')})")
@@ -110,6 +111,38 @@ def resolve(ctx, company, record, currency, create=True):
 	except Exception as e:
 		frappe.clear_messages()
 		return frappe._dict(source="failed", label=label, error=str(e)[:200])
+
+
+def __check_can_pay(company, ref, qbo, currency):
+	"""
+	Raise before anything is created when the QuickBooks account can't be
+	the bank / cash side of a Payment Entry: the ERPNext account of the same
+	name is not a Bank or Cash ledger, or the QuickBooks type (for example
+	Other Current Asset) would make a non-money account.
+
+	Parameters:
+		company (str, required): The ERPNext company.
+		ref (dict, required): QuickBooks AccountRef.
+		qbo (dict, required): The QuickBooks account.
+		currency (str, required): The payment currency.
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_accounts
+
+	name = (qbo.get("Name") or (ref.get("name") or "").split(":")[-1]).strip()
+	existing = frappe.db.get_value("Account", {"company": company, "account_name": name, "is_group": 0})
+	if existing:
+		if not __usable(existing, company, currency):
+			raise frappe.ValidationError(_("ERPNext account {0} is not a Bank or Cash ledger in {1} or the payment "
+				"currency, so a Payment Entry can't use it").format(existing, company))
+		return
+	account_type = qb_accounts.SUBTYPE_ACCOUNT_TYPE.get(qbo.get("AccountSubType")) or qb_accounts.DEFAULTS.get(
+		qbo.get("AccountType"), ("", ""))[1]
+	if account_type not in MONEY_TYPES:
+		raise frappe.ValidationError(_("QuickBooks account type {0} is not a bank, card or cash account, so a "
+			"Payment Entry can't use it").format(qbo.get("AccountType") or "?"))
 
 
 def create_account(ctx, company, ref, currency):
