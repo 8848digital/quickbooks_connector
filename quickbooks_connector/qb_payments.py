@@ -229,6 +229,47 @@ def __cancel_payment_entry(ctx, spec, name, record, how):
 	qb_entity_map.record("Payment Entry", name, spec.entity, record, "Pull",
 		status="Deleted in QuickBooks" if how == "Deleted" else "Cancelled")
 	ctx.note("updated", spec.entity, record, f"{how.lower()} in QuickBooks: payment cancelled", name)
+	__delete_deduction_journals(ctx, spec, pe, record, how)
+
+
+def __delete_deduction_journals(ctx, spec, pe, record, how):
+	"""
+	The Payment Entry's deduction JournalEntry stays in QuickBooks when its
+	payment is deleted or voided there (G6): delete it too. When QuickBooks
+	refuses, a Sync Issue on the Payment Entry says to delete it by hand.
+
+	Parameters:
+		ctx (PullContext, required): The running pull (its api).
+		spec (PaySpec, required): The payment spec.
+		pe (Document, required): The cancelled Payment Entry.
+		record (dict, required): The QuickBooks payment.
+		how (str, required): "Deleted" or "Voided".
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_entity_map, qb_issues
+	from quickbooks_connector.qb_constants import MINOR_VERSION
+
+	for row in qb_entity_map.rows_for_document("Payment Entry", pe.name):
+		if row.qbo_entity != "JournalEntry" or row.link_role != "Deduction":
+			continue
+		try:
+			params = {"minorversion": MINOR_VERSION}
+			current = ctx.api.make_request(f"journalentry/{row.qbo_id}", params=params, missing_ok=True).get("JournalEntry")
+			if current:
+				ctx.api.make_request("journalentry", method="POST", params={**params, "operation": "delete"},
+					data={"Id": str(row.qbo_id), "SyncToken": str(current["SyncToken"])})
+		except Exception as e:
+			frappe.clear_messages()
+			qb_issues.record_failure("Push", _("QuickBooks {0} {1} was {2}, but its deduction JournalEntry {3} could not be "
+				"deleted in QuickBooks: {4}. Delete JournalEntry {3} in QuickBooks by hand.").format(
+				spec.entity, record.get("Id"), how.lower(), row.qbo_id, str(e)[:300]),
+				entity="JournalEntry", qbo_id=row.qbo_id, reference_doctype="Payment Entry", reference_name=pe.name,
+				operation="Delete")
+			continue
+		qb_entity_map.set_status("JournalEntry", row.qbo_id, "Cancelled")
+		pe.add_comment("Comment", _("Deduction JournalEntry {0} deleted in QuickBooks too.").format(row.qbo_id))
 
 
 def _after(ctx, spec, pe, record, bucket, note=None):
