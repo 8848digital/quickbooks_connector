@@ -70,6 +70,16 @@ def _key_filters(direction, entity=None, qbo_id=None, reference_doctype=None, re
 	return filters
 
 
+def ignored_issue(direction, entity=None, qbo_id=None, reference_doctype=None, reference_name=None):
+	"""Name of the Ignored issue of this record, or None. A person ignored
+	it, so a new failure of the same record is not reported again."""
+	filters = _key_filters(direction, entity, qbo_id, reference_doctype, reference_name)
+	if not filters:
+		return None
+	filters["resolution"] = "Ignored"
+	return frappe.db.get_value(DOCTYPE, filters, "name")
+
+
 def record_failure(direction, message, *, entity=None, qbo_id=None, doc_number=None, reference_doctype=None,
 		reference_name=None, operation=None, details=None, status=None, error_type=None):
 	"""Open (or update) the issue for this record. Never raises."""
@@ -337,6 +347,13 @@ def _retry_pull(issue):
 
 			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
 			ctx.run_in_savepoint(spec.entity, record, lambda: qb_journal_pull.cancel_deleted(ctx, record), operation="Delete")
+			return
+		if issue.operation in ("Delete", "Void") and spec.entity in qb_pull.PAYMENT_ENTITIES:
+			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
+			qb_pull._cancel_deleted_payment(ctx, spec.entity, record)  # Payment Entry and credit entries
+			if not frappe.db.get_value(DOCTYPE, {"name": issue.name, "resolution": "Open"}) or ctx.failed:
+				return
+			resolve("Pull", entity=spec.entity, qbo_id=issue.qbo_id, note=_("Nothing left to cancel."))
 			return
 		if issue.operation in ("Delete", "Void"):
 			linked = qb_pull.linked_doc(spec, issue.qbo_id)

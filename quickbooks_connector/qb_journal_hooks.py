@@ -108,10 +108,14 @@ def push_in_background(journal_entry):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_journal_push
+	from quickbooks_connector import qb_journal_push, qb_push_lock
 
 	try:
 		qb_journal_push.push(journal_entry)
+	except qb_push_lock.PushBusy:
+		frappe.db.rollback()
+		qb_push_lock.enqueue_now(DOCTYPE, journal_entry, JOB, {"journal_entry": journal_entry})
+		return
 	except Exception as e:
 		frappe.db.rollback()
 		frappe.clear_messages()
@@ -192,6 +196,7 @@ def __queue(name):
 	Returns:
 		None
 	"""
+	from quickbooks_connector import qb_push_lock
+
 	frappe.db.set_value(DOCTYPE, name, "quickbooks_sync_status", "Pending", update_modified=False)
-	frappe.enqueue(JOB, queue="short", enqueue_after_commit=True, job_id=f"quickbooks_je_{name}",
-		deduplicate=True, journal_entry=name)
+	qb_push_lock.queue(DOCTYPE, name, JOB, journal_entry=name)

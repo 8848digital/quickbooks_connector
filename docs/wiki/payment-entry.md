@@ -41,6 +41,7 @@ The **QuickBooks** section is at the bottom of the Payment Entry. The form heade
 :::note
 - The automatic push runs **after** the Payment Entry is saved, so a slow QuickBooks never slows down your submit. Reload the form after a few seconds to see **Synced**.
 - The automatic push skips Payment Entries dated before the **Sync Start Date**. The button still sends them.
+- The automatic push and the button can run at the same time: the second one waits for the first and then only updates the same QuickBooks record. A change made while a push runs is sent by a new push afterwards; it is never dropped. The same holds for Journal Entries.
 - An **amendment** of a Payment Entry that is in QuickBooks is always sent, even with auto push off.
 :::
 

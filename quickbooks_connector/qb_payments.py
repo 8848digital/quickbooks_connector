@@ -81,7 +81,9 @@ def apply_payment(ctx, entity, record):
 	existing = linked_payment(spec, record["Id"], ctx.company)
 
 	if is_voided_payment(record):
-		if existing:
+		from quickbooks_connector import qb_credits
+
+		if existing or qb_credits.entries_of_payment(record["Id"]):
 			cancel_payment(ctx, spec, existing, record, "Voided")
 		else:
 			ctx.note("skipped", entity, record, "voided in QuickBooks, not in ERPNext")
@@ -129,6 +131,42 @@ def apply_payment(ctx, entity, record):
 
 
 def cancel_payment(ctx, spec, name, record, how):
+	"""
+	The QuickBooks payment was deleted or voided: cancel its Payment Entry
+	(when there is one) and the credit Journal Entries it applied, in ERPNext
+	only.
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		spec (PaySpec, required): The payment spec.
+		name (str, optional): The Payment Entry; None for a credit-only payment.
+		record (dict, required): The QuickBooks payment (at least Id).
+		how (str, required): "Deleted" or "Voided".
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_credits
+
+	qb_credits.cancel_for_payment(ctx, spec, record, how)
+	if name:
+		__cancel_payment_entry(ctx, spec, name, record, how)
+
+
+def __cancel_payment_entry(ctx, spec, name, record, how):
+	"""
+	Cancel the Payment Entry of a deleted or voided QuickBooks payment.
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		spec (PaySpec, required): The payment spec.
+		name (str, required): The Payment Entry.
+		record (dict, required): The QuickBooks payment.
+		how (str, required): "Deleted" or "Voided".
+
+	Returns:
+		None
+	"""
 	from quickbooks_connector import qb_entity_map
 
 	pe = frappe.get_doc("Payment Entry", name)
@@ -252,9 +290,11 @@ def build_payment_entry(ctx, spec, record, party, allocations):
 		from quickbooks_connector import qb_currency
 
 		party_account = qb_currency.party_account(spec.party_type, party, company, currency)
-	bank = ctx.settings.get("default_account")
-	if not bank:
-		frappe.throw(_("Set 'Default Account' (the bank or cash account for payments) in Quickbooks Setting"))
+	from quickbooks_connector import qb_payment_accounts
+
+	bank = qb_payment_accounts.payment_account(ctx.settings, company, record, currency)
+	# a bank in the payment currency (EUR Petty Cash for a EUR payment) takes the payment amount
+	bank_rate = rate if frappe.get_cached_value("Account", bank, "account_currency") == currency else 1
 	total = flt(record.get("TotalAmt"))
 	posting_date = getdate(record.get("TxnDate"))
 	ref_no = record.get("PaymentRefNum") or record.get("DocNumber") or f"QB-{record['Id']}"
@@ -277,10 +317,10 @@ def build_payment_entry(ctx, spec, record, party, allocations):
 	})
 	if spec.payment_type == "Receive":
 		pe.update({"paid_from": party_account, "paid_to": bank, "paid_amount": total,
-			"source_exchange_rate": rate, "target_exchange_rate": 1, "received_amount": flt(total * rate, 2)})
+			"source_exchange_rate": rate, "target_exchange_rate": bank_rate, "received_amount": flt(total * rate / bank_rate, 2)})
 	else:
 		pe.update({"paid_from": bank, "paid_to": party_account, "received_amount": total,
-			"target_exchange_rate": rate, "source_exchange_rate": 1, "paid_amount": flt(total * rate, 2)})
+			"target_exchange_rate": rate, "source_exchange_rate": bank_rate, "paid_amount": flt(total * rate / bank_rate, 2)})
 	_set_references(pe, spec, allocations)
 	return pe
 

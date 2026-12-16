@@ -70,7 +70,8 @@ class TestHelpers(unittest.TestCase):
 				frappe.throw("Closed accounting period")
 
 		with mock.patch.object(ctx, "apply", side_effect=lambda entity, inv: apply(inv)), \
-			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch("quickbooks_connector.api.log_action") as log:
+			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch("quickbooks_connector.api.log_action") as log, \
+			mock.patch("quickbooks_connector.qb_issues.ignored_issue", return_value=None):
 			for i in ("1", "2", "3"):
 				ctx.process("Invoice", {"Id": i, "DocNumber": f"D{i}"})
 			rollback = frappe.db.rollback.call_args_list

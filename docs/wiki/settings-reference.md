@@ -25,7 +25,7 @@ Read-only fields are filled by the connector. Don't type in them.
 | Last Sync | When **Sync All** last ran. Read-only. | – |
 | Connection Status Log | Messages from connecting and testing. Read-only. | – |
 | Company | The ERPNext company that is synced with QuickBooks. | – |
-| Default Account | Income account set on items imported by **Sync Items**. | – |
+| Default Account | The bank or cash account of a payment pulled from QuickBooks when its QuickBooks account has no match (see [Payments from QuickBooks](payments-from-quickbooks.md)). Also the income account set on items imported by **Sync Items**. | – |
 | Default Country | Country used for an address that has none. | – |
 | Default Warehouse | Not used by the current version. | – |
 | Default QB Tax Code ID | UK only: the QuickBooks tax code used when no VAT rate is mapped (12 = No VAT). | 12 |

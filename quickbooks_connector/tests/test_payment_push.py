@@ -432,12 +432,12 @@ class TestEchoAndLoopGuard(unittest.TestCase):
 		doc = make_pe(flags=frappe._dict())
 		for auto, queued in ((0, False), (1, True)):
 			settings = SimpleNamespace(is_connected=1, company="US Test Co", get=lambda k, a=auto: {"auto_push_payment_entry": a}.get(k))
-			with mock.patch.object(hooks, "get_settings", return_value=settings), mock.patch.object(frappe, "enqueue") as enqueue, \
-				mock.patch.object(frappe.db, "set_value"):
+			with mock.patch.object(hooks, "get_settings", return_value=settings), \
+				mock.patch("quickbooks_connector.qb_push_lock.queue") as queue, mock.patch.object(frappe.db, "set_value"):
 				hooks.on_payment_entry_submit(doc)
-			self.assertEqual(enqueue.called, queued)
-			if queued:
-				self.assertTrue(enqueue.call_args.kwargs["enqueue_after_commit"])
+			self.assertEqual(queue.called, queued)
+			if queued:  # after commit: qb_push_lock.queue registers on frappe.db.after_commit
+				self.assertEqual(queue.call_args.args[:2], ("Payment Entry", doc.name))
 
 
 class TestReferenceNumbers(unittest.TestCase):

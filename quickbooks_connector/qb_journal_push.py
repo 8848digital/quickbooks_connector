@@ -50,8 +50,11 @@ def push(journal_entry, api=None):
 	Returns:
 		dict: status ("synced" / "skipped"), entity, qb_id and message.
 	"""
+	from quickbooks_connector import qb_push_lock
 	from quickbooks_connector.api import QuickBooksAPI, get_settings
 
+	# one push per document: a second one waits, then sees the first one's map rows
+	qb_push_lock.hold(DOCTYPE, journal_entry if isinstance(journal_entry, str) else journal_entry.name)
 	je = frappe.get_doc(DOCTYPE, journal_entry) if isinstance(journal_entry, str) else journal_entry
 	settings = get_settings()
 	if not settings.is_connected:
@@ -128,10 +131,19 @@ def remove_from_quickbooks(je, api=None):
 	Returns:
 		list: What was removed, as (entity, id).
 	"""
+	from quickbooks_connector import qb_push_lock
 	from quickbooks_connector.api import QuickBooksAPI
 
-	rows = qb_entity_map.rows_for_document(DOCTYPE, je.name)
+	# wait for a running push, then read its rows too (no commit inside on_cancel)
+	qb_push_lock.hold(DOCTYPE, je.name, fresh=False)
+	rows = qb_entity_map.rows_for_document(DOCTYPE, je.name, latest=True)
 	if not rows:
+		return []
+	source = __pulled_from(je, rows)
+	if source:
+		# Gap audit G7: QuickBooks owns this record; cancel in ERPNext only.
+		je.add_comment("Comment", _("Cancelled in ERPNext only. It came from QuickBooks {0}, which was not deleted. "
+			"Delete or void it in QuickBooks if it is wrong there too.").format(source))
 		return []
 	api = api or QuickBooksAPI()
 	done = []
@@ -430,6 +442,25 @@ def __skip_reason(je, settings):
 		return _("{0} is not sent: QuickBooks books its own exchange gain / loss").format(je.voucher_type)
 	if je.voucher_type not in PUSHED_TYPES:
 		return _("voucher type {0} is not sent to QuickBooks").format(je.voucher_type)
+	return None
+
+
+def __pulled_from(je, rows):
+	"""
+	The QuickBooks record a pulled Journal Entry came from, else None.
+
+	Parameters:
+		je (Document, required): The cancelled Journal Entry.
+		rows (list, required): Its Entity Map rows.
+
+	Returns:
+		str | None: For example "JournalEntry 713".
+	"""
+	if je.get("quickbooks_entity") in PULLED_ENTITIES:
+		return f"{je.quickbooks_entity} {je.quickbooks_id}"
+	for row in rows:
+		if (row.link_role or "Main") == "Main" and row.origin == "QuickBooks":
+			return f"{row.qbo_entity} {row.qbo_id}"
 	return None
 
 

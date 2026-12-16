@@ -41,6 +41,30 @@ def get(entity, qbo_id, realm=None):
 	return frappe.get_doc(DOCTYPE, name) if name else None
 
 
+def linked_document(entity, qbo_id, doctypes):
+	"""
+	(doctype, name, docstatus) of the document the Entity Map links to this
+	QuickBooks record, when it is one of doctypes and not a draft. The pull
+	checks it after the id field, so a document whose id field is empty is
+	not created a second time.
+
+	Parameters:
+		entity (str, required): The QuickBooks entity.
+		qbo_id (str, required): The QuickBooks id.
+		doctypes (tuple, required): Accepted ERPNext doctypes.
+
+	Returns:
+		tuple | None
+	"""
+	row = get(entity, qbo_id)
+	if not row or row.status != "Linked" or row.reference_doctype not in doctypes:
+		return None
+	docstatus = frappe.db.get_value(row.reference_doctype, row.reference_name, "docstatus")
+	if docstatus not in (1, 2):
+		return None
+	return row.reference_doctype, row.reference_name, docstatus
+
+
 def for_document(doctype, name, role="Main"):
 	"""The document's own QuickBooks record (role Main), or the record the
 	connector made for it in another role."""
@@ -54,14 +78,50 @@ def for_document(doctype, name, role="Main"):
 		order_by="modified desc")
 
 
-def rows_for_document(doctype, name, status="Linked"):
-	"""Every QuickBooks record linked to the document (all roles)."""
+ROW_FIELDS = ["name", "qbo_entity", "qbo_id", "sync_token", "status", "origin", "link_role", "last_direction"]
+
+
+def rows_for_document(doctype, name, status="Linked", latest=False):
+	"""
+	Every QuickBooks record linked to the document (all roles).
+
+	Parameters:
+		doctype (str, required): The ERPNext doctype.
+		name (str, required): The document name.
+		status (str, optional): Only rows with this status ("Linked"); None for all.
+		latest (bool, optional): Locking read: also rows committed after this
+			transaction started (a push that finished during a cancel).
+
+	Returns:
+		list: Entity Map rows.
+	"""
+	if latest:
+		return __rows_locked(doctype, name, status)
 	filters = {"reference_doctype": doctype, "reference_name": name}
 	if status:
 		filters["status"] = status
-	return frappe.get_all(DOCTYPE, filters=filters,
-		fields=["name", "qbo_entity", "qbo_id", "sync_token", "status", "origin", "link_role", "last_direction"],
-		order_by="creation asc")
+	return frappe.get_all(DOCTYPE, filters=filters, fields=ROW_FIELDS, order_by="creation asc")
+
+
+def __rows_locked(doctype, name, status):
+	"""
+	rows_for_document as a locking read (FOR UPDATE), which sees rows other
+	transactions committed after this one started.
+
+	Parameters:
+		doctype (str, required): The ERPNext doctype.
+		name (str, required): The document name.
+		status (str, required): Only rows with this status, or None for all.
+
+	Returns:
+		list: Entity Map rows (frappe._dict).
+	"""
+	table = frappe.qb.DocType(DOCTYPE)
+	query = (frappe.qb.from_(table).select(*[table[f] for f in ROW_FIELDS])
+		.where((table.reference_doctype == doctype) & (table.reference_name == name)).orderby(table.creation).for_update())
+	if status:
+		query = query.where(table.status == status)
+	return query.run(as_dict=True)
 
 
 def is_own_push(entity, record, realm=None):

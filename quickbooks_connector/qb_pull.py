@@ -214,6 +214,9 @@ def pull_master(entity, record, fn_name):
 	except Exception as e:
 		frappe.db.rollback(save_point="qb_pull_master")
 		frappe.clear_messages()
+		if qb_issues.ignored_issue("Pull", entity=entity, qbo_id=record.get("Id")):
+			frappe.db.commit()
+			return "skipped"
 		qb_issues.record_failure("Pull", str(e)[:500], entity=entity, qbo_id=record.get("Id"),
 			doc_number=record.get("DisplayName") or record.get("Name"), operation="Create / Update",
 			details={"error": str(e), "traceback": frappe.get_traceback()})
@@ -284,9 +287,11 @@ def pull_deleted_and_voided(ctx, since):
 def _cancel_deleted_payment(ctx, entity, record):
 	from quickbooks_connector import qb_payments
 
+	from quickbooks_connector import qb_credits
+
 	pay_spec = qb_payments.PAY_SPECS[entity]
 	name = qb_payments.linked_payment(pay_spec, record.get("Id"), ctx.company)
-	if name:
+	if name or qb_credits.entries_of_payment(record.get("Id")):  # a credit-only payment has no Payment Entry
 		ctx.run_in_savepoint(entity, record, lambda: qb_payments.cancel_payment(ctx, pay_spec, name, record, "Deleted"),
 			operation="Delete")
 
@@ -451,9 +456,16 @@ class PullContext:
 		from quickbooks_connector import qb_issues
 		from quickbooks_connector.api import log_action
 
+		from quickbooks_connector import qb_push_lock
+
+		qb_id = str(record.get("Id"))
+		try:
+			qb_push_lock.hold_pull(entity, qb_id)
+		except qb_push_lock.PushBusy as e:
+			self.note("failed", entity, record, str(e))  # the cursor stays: the next pull reads it again
+			return
 		savepoint = "qb_pull_record"
 		frappe.db.savepoint(savepoint)
-		qb_id = str(record.get("Id"))
 		self._partial.discard((entity, qb_id))
 		skipped_before = len(self.skipped)
 		try:
@@ -462,6 +474,12 @@ class PullContext:
 			frappe.db.rollback(save_point=savepoint)
 			frappe.clear_messages()
 			reason = str(e)[:500]
+			ignored = qb_issues.ignored_issue("Pull", entity=entity, qbo_id=qb_id)
+			if ignored:
+				# Ignored by a person: no new issue, and the cursor moves on.
+				self.note("skipped", entity, record, f"skipped (ignored, {ignored}): {reason}")
+				frappe.db.commit()
+				return
 			self.note("failed", entity, record, reason)
 			traceback = frappe.get_traceback()
 			log_action(
