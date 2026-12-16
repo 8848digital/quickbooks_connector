@@ -63,7 +63,7 @@ def __plan():
 		currency = (record.get("CurrencyRef") or {}).get("value") or frappe.get_cached_value("Company", settings.company, "default_currency")
 		found = qb_payment_accounts.resolve(ctx, settings.company, record, currency, create=False)
 		item = {**row, "qbo_account": found.label, "to": found.account}
-		if found.source == "fallback":
+		if found.source == "failed":
 			plan["skip"].append({**item, "reason": f"no ERPNext account can be found or created: {found.error}"})
 			continue
 		if found.source == "create":

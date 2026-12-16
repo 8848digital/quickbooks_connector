@@ -119,7 +119,8 @@ def _record(qb_id, total, lines, journal=None):
 	rows = [{"Amount": a, "LinkedTxn": [{"TxnId": i, "TxnType": "Invoice"}]} for i, a in lines]
 	if journal:
 		rows.append({"Amount": journal[1], "LinkedTxn": [{"TxnId": journal[0], "TxnType": "JournalEntry"}]})
-	return {"Id": qb_id, "SyncToken": "9", "TotalAmt": total, "TxnDate": today(), "CustomerRef": {"value": "1"}, "Line": rows}
+	return {"Id": qb_id, "SyncToken": "9", "TotalAmt": total, "TxnDate": today(), "CustomerRef": {"value": "1"}, "Line": rows,
+		"PaymentRefNum": "RELINK", "DepositToAccountRef": {"value": "35", "name": "Checking"}}
 
 
 class TestPaymentRelink(unittest.TestCase):
@@ -139,7 +140,10 @@ class TestPaymentRelink(unittest.TestCase):
 		self.ids = (f"r1{tag}", f"r2{tag}", f"p{tag}")
 		self.si1 = _invoice(self.customer, self.item, 50, self.ids[0])
 		self.si2 = _invoice(self.customer, self.item, 50, self.ids[1])
-		self.ctx = SimpleNamespace(company=CO, note=mock.Mock(), ensure_party=lambda spec, ref: self.customer)
+		links = [frappe._dict(erpnext_account="Checking - UTC", qbo_account_id="35"),
+			frappe._dict(erpnext_account="Cash - UTC", qbo_account_id="4")]
+		self.ctx = SimpleNamespace(company=CO, note=mock.Mock(), ensure_party=lambda spec, ref: self.customer,
+			settings=frappe._dict(account_links=links, company=CO), api=mock.Mock())
 
 	def tearDown(self):
 		self.qbo.stop()
@@ -148,9 +152,44 @@ class TestPaymentRelink(unittest.TestCase):
 		frappe.flags.in_quickbooks_pull = False
 		frappe.db.rollback()
 
-	def _apply(self, total, lines, journal=None):
+	def _apply(self, total, lines, journal=None, **changes):
+		record = {**_record(self.ids[2], total, lines, journal), **changes}
 		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False):
-			qb_payments.apply_payment(self.ctx, "Payment", _record(self.ids[2], total, lines, journal))
+			qb_payments.apply_payment(self.ctx, "Payment", record)
+
+	def _amendment(self, pe):
+		name = frappe.db.get_value("Payment Entry", {"amended_from": pe.name, "docstatus": 1})
+		self.assertTrue(name, "no amendment")
+		self.assertEqual(frappe.db.get_value("Payment Entry", pe.name, "docstatus"), 2)
+		return frappe.get_doc("Payment Entry", name)
+
+	def test_unchanged_payment_is_skipped(self):
+		pe = _payment(self.customer, 50, [(self.si1.name, 50)], self.ids[2])
+		self._apply(50, [(self.ids[0], 50)])
+		self.assertEqual(frappe.db.get_value("Payment Entry", pe.name, "docstatus"), 1)
+		self.assertEqual(self.ctx.note.call_args[0][0], "skipped")
+
+	def test_deposit_account_change_amends(self):
+		pe = _payment(self.customer, 50, [(self.si1.name, 50)], self.ids[2])
+		self._apply(50, [(self.ids[0], 50)], DepositToAccountRef={"value": "4", "name": "Undeposited Funds"})
+		new = self._amendment(pe)
+		self.assertEqual((new.paid_to, new.paid_amount, self._refs(new.name)), ("Cash - UTC", 50, {self.si1.name: 50}))
+		self.assertIn("paid_to", self.ctx.note.call_args[0][3])
+
+	def test_date_and_reference_change_amends(self):
+		from frappe.utils import add_days
+
+		pe = _payment(self.customer, 50, [(self.si1.name, 50)], self.ids[2])
+		day = add_days(today(), -1)
+		self._apply(50, [(self.ids[0], 50)], TxnDate=day, PaymentRefNum="CHQ-77")
+		new = self._amendment(pe)
+		self.assertEqual((str(new.posting_date), new.reference_no, new.paid_to), (str(day), "CHQ-77", "Checking - UTC"))
+
+	def test_amount_and_account_change_together(self):
+		pe = _payment(self.customer, 50, [(self.si1.name, 50)], self.ids[2])
+		self._apply(40, [(self.ids[0], 40)], DepositToAccountRef={"value": "4"})
+		new = self._amendment(pe)
+		self.assertEqual((new.paid_to, new.paid_amount, new.received_amount), ("Cash - UTC", 40, 40))
 
 	def _refs(self, name):
 		return {r.reference_name: flt(r.allocated_amount) for r in frappe.get_doc("Payment Entry", name).references}

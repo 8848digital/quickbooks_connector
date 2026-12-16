@@ -18,9 +18,8 @@ qb_accounts.qbo_account_for):
    QuickBooks name and currency, parent group from the Account Type Map; Bank ->
    Bank, Credit Card -> Bank ledger under Current Liabilities, Undeposited Funds ->
    Cash), linked in the Entity Map;
-5. only when that fails: the "Fallback account for pulled payments" setting, and a
-   "Missing Mapping" Sync Issue (Partial) that names the QuickBooks account. Never a
-   silent fallback.
+5. when that fails, the payment is not pulled: a "Missing Mapping" Sync Issue names
+   the QuickBooks account and the next pull tries again. There is no default account.
 
 The account must be a ledger of the company, of type Bank or Cash, in the
 company currency or the payment currency. Example: Payment 645 deposited to
@@ -53,33 +52,26 @@ def payment_account(ctx, company, record, currency):
 	"""
 	ERPNext account for the money side of a pulled payment: the linked
 	account, else one created for the QuickBooks account (and linked in the
-	Entity Map). Only when that fails: the "Fallback account for pulled
-	payments" setting, with a "Missing Mapping" Sync Issue naming the
-	QuickBooks account. Never a silent fallback.
+	Entity Map). There is no default account: when the account can't be
+	created, the payment is not pulled and a Missing Mapping Sync Issue names
+	the QuickBooks account; the next pull tries again.
 
 	Parameters:
-		ctx (PullContext, required): The running pull (api, settings, partial()).
+		ctx (PullContext, required): The running pull (api, settings, company).
 		company (str, required): The ERPNext company.
 		record (dict, required): QuickBooks Payment or BillPayment.
 		currency (str, required): The payment currency.
 
 	Returns:
-		str: The ERPNext account. Throws when the fallback is needed and not set.
+		str: The ERPNext account. Throws when there is none.
 	"""
 	found = resolve(ctx, company, record, currency)
-	if found.source != "fallback":
+	if found.source != "failed":
 		return found.account
-	fallback = ctx.settings.get("pulled_payment_fallback_account")
-	message = _("QuickBooks account {0} of {1} {2} has no usable ERPNext account and none could be created ({3}). "
-		"The fallback account {4} was used. Link the account in Quickbooks Setting > Account Links, then amend "
-		"the Payment Entry.").format(found.label, record.get("_entity") or "payment", record.get("Id"), found.error,
-		fallback or "-")
-	if not fallback:
-		frappe.throw(message)
-	from quickbooks_connector.qb_pull import SPECS
-
-	ctx.partial(SPECS[record.get("_entity") or "Payment"], record, None, message, "Missing Mapping")
-	return fallback
+	frappe.throw(_("Missing account: QuickBooks account {0} of {1} {2} has no ERPNext account and none could be made "
+		"({3}). Fix the cause (for example the parent group in Quickbooks Setting > Parent Group per QuickBooks "
+		"Account Type), or link the account in Account Links. The next pull tries again.").format(
+		found.label, record.get("_entity") or "payment", record.get("Id"), found.error))
 
 
 def resolve(ctx, company, record, currency, create=True):
@@ -94,13 +86,13 @@ def resolve(ctx, company, record, currency, create=True):
 		create (bool, optional): False for a dry run: report what would be created.
 
 	Returns:
-		frappe._dict: source ("linked", "created", "create", "fallback"),
-		account, label (the QuickBooks account), qbo (its QuickBooks data,
-		for "create"), error (for "fallback").
+		frappe._dict: source ("linked", "created", "create", "failed"),
+		account, label (the QuickBooks account), qbo and ref (for "create"),
+		error (for "failed").
 	"""
 	ref = money_account_ref(record) or undeposited_ref(ctx)
 	if not ref:
-		return frappe._dict(source="fallback", label=_("Undeposited Funds"), error=_("not found in QuickBooks"))
+		return frappe._dict(source="failed", label=_("Undeposited Funds"), error=_("not found in QuickBooks"))
 	label = ref.get("name") or f"id {ref.get('value')}"
 	linked = linked_account(ctx.settings, company, ref, currency)
 	if linked:
@@ -117,7 +109,7 @@ def resolve(ctx, company, record, currency, create=True):
 		return frappe._dict(source="created", account=account, label=label)
 	except Exception as e:
 		frappe.clear_messages()
-		return frappe._dict(source="fallback", label=label, error=str(e)[:200])
+		return frappe._dict(source="failed", label=label, error=str(e)[:200])
 
 
 def create_account(ctx, company, ref, currency):

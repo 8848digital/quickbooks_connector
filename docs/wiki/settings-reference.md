@@ -25,7 +25,6 @@ Read-only fields are filled by the connector. Don't type in them.
 | Last Sync | When **Sync All** last ran. Read-only. | – |
 | Connection Status Log | Messages from connecting and testing. Read-only. | – |
 | Company | The ERPNext company that is synced with QuickBooks. | – |
-| Fallback account for pulled payments | The bank or cash account of a payment pulled from QuickBooks only when its QuickBooks deposit, bank or card account has no match and no ERPNext account can be created for it; a Missing Mapping Sync Issue is then opened (see [Payments from QuickBooks](payments-from-quickbooks.md)). | – |
 | Default income account for imported items | Income account set on items imported by **Sync Items**. | – |
 | Default Country | Country used for an address that has none. | – |
 | Default Warehouse | Not used by the current version. | – |

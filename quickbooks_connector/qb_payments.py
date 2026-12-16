@@ -13,6 +13,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
+from quickbooks_connector import qb_refs
+
 
 @dataclass(frozen=True)
 class PaySpec:
@@ -119,15 +121,18 @@ def apply_payment(ctx, entity, record):
 	from quickbooks_connector import qb_payment_relink
 
 	allocations = qb_payment_relink.keep_journal_credit_allocations(pe, spec, allocations, record)
-	if _same(pe, allocations, total, spec):
+	header = header_changes(ctx, spec, pe, record, party)
+	if not header and _same(pe, allocations, total, spec):
 		ctx.note("skipped", entity, record, "already in ERPNext", existing)
 		return
-	if qb_payment_relink.relink(pe, allocations, total, spec):
+	if not header and qb_payment_relink.relink(pe, allocations, total, spec):
 		pe.reload()
 		_after(ctx, spec, pe, record, "updated", note=_("changed in QuickBooks: links updated, no amend"))
 		return
-	new = amend_payment(pe, allocations, total=total, record=record, ctx=ctx, spec=spec)
-	_after(ctx, spec, new, record, "updated", note=_("changed in QuickBooks: payment re-allocated"))
+	new = amend_payment(pe, allocations, total=total, record=record, ctx=ctx, spec=spec, header=header)
+	what = ", ".join(sorted(header)) if header else _("amount or allocations")
+	new.add_comment("Comment", _("Amended from {0}: QuickBooks {1} {2} changed ({3}).").format(pe.name, entity, record["Id"], what))
+	_after(ctx, spec, new, record, "updated", note=_("changed in QuickBooks: {0}").format(what))
 
 
 def cancel_payment(ctx, spec, name, record, how):
@@ -264,6 +269,88 @@ def _deduction_credits(record):
 	return total
 
 
+def header_changes(ctx, spec, pe, record, party):
+	"""
+	Fields of a pulled Payment Entry that differ from its QuickBooks payment
+	now: date, reference, party, currency (party account), bank / card
+	account and exchange rates. Amounts and allocations are compared by _same.
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		spec (PaySpec, required): Payment or BillPayment spec.
+		pe (Document, required): The submitted Payment Entry.
+		record (dict, required): The QuickBooks payment.
+		party (str, required): The ERPNext party of the QuickBooks payment.
+
+	Returns:
+		dict: {Payment Entry field: new value}; empty when nothing changed.
+	"""
+	from erpnext.accounts.party import get_party_account
+
+	receive = spec.payment_type == "Receive"
+	company_currency = frappe.get_cached_value("Company", pe.company, "default_currency")
+	currency = (record.get("CurrencyRef") or {}).get("value") or company_currency
+	bank_field, party_field = ("paid_to", "paid_from") if receive else ("paid_from", "paid_to")
+	out = {}
+	posting_date = getdate(record.get("TxnDate")) if record.get("TxnDate") else None
+	if posting_date and getdate(pe.posting_date) != posting_date:
+		out.update({"posting_date": posting_date, "reference_date": posting_date})
+	ref_no = record.get("PaymentRefNum") or record.get("DocNumber")
+	if ref_no and ref_no not in (pe.reference_no, qb_refs.doc_number(pe.reference_no)):
+		out["reference_no"] = ref_no
+	if party != pe.party or currency != frappe.get_cached_value("Account", pe.get(party_field), "account_currency"):
+		party_account = get_party_account(spec.party_type, party, pe.company)
+		if currency != company_currency:
+			from quickbooks_connector import qb_currency
+
+			party_account = qb_currency.party_account(spec.party_type, party, pe.company, currency)
+		out.update({"party": party, party_field: party_account})
+	bank = __bank_account(ctx, spec, pe, record, currency, bank_field)
+	if bank != pe.get(bank_field):
+		out[bank_field] = bank
+	rate = flt(record.get("ExchangeRate")) or 1
+	bank_rate = rate if frappe.get_cached_value("Account", bank, "account_currency") == currency else 1
+	rate_field, bank_rate_field = ("source_exchange_rate", "target_exchange_rate") if receive else (
+		"target_exchange_rate", "source_exchange_rate")
+	for field, value in ((rate_field, rate), (bank_rate_field, bank_rate)):
+		if abs(flt(pe.get(field)) - value) > 0.000001:
+			out[field] = value
+	return out
+
+
+def __bank_account(ctx, spec, pe, record, currency, bank_field):
+	"""
+	The bank / cash / card account the QuickBooks payment uses now. The
+	Payment Entry's account is kept when it is the same QuickBooks account
+	(through Account Links, the Entity Map or the push's account match), so
+	an ERPNext payment pushed from another cash account is not moved.
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		spec (PaySpec, required): Payment or BillPayment spec.
+		pe (Document, required): The Payment Entry.
+		record (dict, required): The QuickBooks payment.
+		currency (str, required): The payment currency.
+		bank_field (str, required): paid_to (Receive) or paid_from (Pay).
+
+	Returns:
+		str: The ERPNext account (found or created).
+	"""
+	from quickbooks_connector import qb_accounts, qb_payment_accounts
+
+	current = pe.get(bank_field)
+	ref = qb_payment_accounts.money_account_ref(record) or qb_payment_accounts.undeposited_ref(ctx)
+	if ref:
+		if qb_payment_accounts.linked_account(ctx.settings, pe.company, ref, currency) == current:
+			return current
+		try:
+			if str((qb_accounts.qbo_account_for(ctx.api, ctx.settings, current) or {}).get("Id")) == str(ref["value"]):
+				return current
+		except Exception:
+			frappe.clear_messages()
+	return qb_payment_accounts.payment_account(ctx, pe.company, {**record, "_entity": spec.entity}, currency)
+
+
 def _same(pe, allocations, total, spec):
 	current = {}
 	for r in pe.references:
@@ -335,12 +422,13 @@ def _set_references(pe, spec, allocations):
 				"allocated_amount": amount})
 
 
-def amend_payment(pe, allocations=None, total=None, record=None, ctx=None, spec=None, repoint=None):
+def amend_payment(pe, allocations=None, total=None, record=None, ctx=None, spec=None, repoint=None, header=None):
 	"""Cancel a Payment Entry and submit its amendment.
 
 	allocations: the new {document: amount}; or repoint: {old doc: new doc}
 	to move the same allocations to an amended invoice / bill (capped at its
-	outstanding; any rest stays unallocated as an advance)."""
+	outstanding; any rest stays unallocated as an advance). header: fields
+	changed in QuickBooks (header_changes), set on the amendment."""
 	pe.flags.from_quickbooks = True
 	pe.flags.ignore_permissions = True
 	pe.cancel()
@@ -360,16 +448,42 @@ def amend_payment(pe, allocations=None, total=None, record=None, ctx=None, spec=
 			if amount > 0:
 				new.append("references", {"reference_doctype": doctype, "reference_name": name, "allocated_amount": amount})
 	else:
+		__apply_header(new, header or {})
 		if total is not None:
 			rate_from, rate_to = flt(new.source_exchange_rate) or 1, flt(new.target_exchange_rate) or 1
 			if new.payment_type == "Receive":
-				new.paid_amount, new.received_amount = total, flt(total * rate_from, 2)
+				new.paid_amount, new.received_amount = total, flt(total * rate_from / rate_to, 2)
 			else:
-				new.received_amount, new.paid_amount = total, flt(total * rate_to, 2)
+				new.received_amount, new.paid_amount = total, flt(total * rate_to / rate_from, 2)
 		_set_references(new, spec, allocations or {})
 	new.insert(ignore_permissions=True)
 	new.submit()
 	return new
+
+
+def __apply_header(new, header):
+	"""
+	Set the fields changed in QuickBooks on a draft amendment, with the values
+	that follow from them (party name, account currencies).
+
+	Parameters:
+		new (Document, required): The draft Payment Entry.
+		header (dict, required): {field: value} from header_changes.
+
+	Returns:
+		None
+	"""
+	if not header:
+		return
+	new.update(header)
+	if "party" in header:
+		new.contact_person = new.contact_email = None
+		new.party_balance = None
+	for side in ("paid_from", "paid_to"):
+		if side in header:  # validate fetches currency, balance and type again
+			for suffix in ("account_currency", "account_balance", "account_type"):
+				new.set(f"{side}_{suffix}", None)
+	new.setup_party_account_field()
 
 
 # ------------------------------------------------------------- paid documents

@@ -39,7 +39,7 @@ The Payment Entry uses the account the money went to in QuickBooks: **Deposit to
    - account type: QuickBooks **Bank** → Bank (under Bank Accounts); **Credit Card** → Bank, under Current Liabilities; **Undeposited Funds** → Cash.
 
    The new account is linked in the Entity Map, so the next payment into the same QuickBooks account finds it.
-5. Only if the account can't be created (for example, no parent group): the **Fallback account for pulled payments** is used **and** a Sync Issue **Missing Mapping** names the QuickBooks account. Link the account in **Account Links**, then amend the Payment Entry.
+5. There is no default account. If the account can't be created (for example, no parent group), the payment is **not** pulled: a Sync Issue **Missing Mapping** names the QuickBooks account. Fix the cause (set the parent group, or link the account in **Account Links**); the next pull tries again.
 
 A payment with no **Deposit to** account is in **Undeposited Funds** in QuickBooks. It goes to the ERPNext account linked to Undeposited Funds, or to a new Cash account named **Undeposited Funds**.
 
@@ -57,9 +57,12 @@ A payment that pays an invoice not in ERPNext is allocated only to the invoices 
 
 | In QuickBooks | In ERPNext |
 |---|---|
-| The payment is changed (amount or invoices) | The Payment Entry is cancelled and amended with the new allocation |
+| Only the invoices it pays changed (same amount, company currency) | The Payment Entry is re-linked to the new invoices. No amend. |
+| Any other change: **Deposit to** / bank / card account, amount, exchange rate, date, reference number, customer or vendor, currency | At the next pull the Payment Entry is cancelled and amended with all the QuickBooks values. A comment on the amendment lists what changed. A missing bank or card account is created first (see above). |
 | The payment is voided or deleted | The Payment Entry is cancelled. If the payment applied a credit memo or vendor credit, the credit journal entry is cancelled too, so the invoice and the credit are open again (also for a $0 payment that only applied a credit) |
 | The invoice it pays is edited or voided | See [Edits, voids and deletes in QuickBooks](edits-voids-and-deletes.md) |
+
+**Example:** in QuickBooks, payment 757 is moved from **Checking** to **Savings**, its date to 10 Dec and its amount from 60 to 80. At the next pull, ACC-PAY-2026-00114 is cancelled and the amendment is paid to **Savings - UTC**, dated 10 Dec, for 80. The invoice outstanding drops by the extra 20.
 
 ## 4. Cancelling a pulled payment in ERPNext
 
