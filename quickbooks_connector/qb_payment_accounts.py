@@ -14,7 +14,7 @@ qb_accounts.qbo_account_for):
 1. a "QuickBooks Account Link" row in Quickbooks Setting with that QuickBooks id;
 2. the Entity Map (Account row with that QuickBooks id);
 3. a Bank / Cash account of the company with the QuickBooks account's name;
-4. else the "Default Account" setting (gap audit G1: before, always this).
+4. else the "Fallback account for pulled payments" setting (gap audit G1: before, always the old "Default Account").
 
 The account must be a ledger of the company, of type Bank or Cash, in the
 company currency or the payment currency. Example: Payment 645 deposited to
@@ -53,15 +53,15 @@ def payment_account(settings, company, record, currency):
 
 	Returns:
 		str: The ERPNext account. Throws when nothing is linked and no
-		"Default Account" is set.
+		"Fallback account for pulled payments" is set.
 	"""
 	ref = money_account_ref(record)
 	linked = linked_account(settings, company, ref, currency) if ref else None
 	if linked:
 		return linked
-	default = settings.get("default_account")
+	default = settings.get("pulled_payment_fallback_account")
 	if not default:
-		frappe.throw(_("Set 'Default Account' (the bank or cash account for payments) in Quickbooks Setting"))
+		frappe.throw(_("Set 'Fallback account for pulled payments' (a bank or cash account) in Quickbooks Setting"))
 	return default
 
 

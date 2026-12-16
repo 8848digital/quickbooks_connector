@@ -9,3 +9,4 @@ quickbooks_connector.patches.backfill_entity_map
 quickbooks_connector.patches.clear_token_cache
 quickbooks_connector.patches.open_issues_for_failed_syncs
 quickbooks_connector.patches.open_issues_for_copied_links
+quickbooks_connector.patches.split_default_account

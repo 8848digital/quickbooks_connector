@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 16 Dec 2026: Default Account split
+
+- **Changed:** the **Default Account** setting is now two settings: **Fallback account for pulled payments** and **Default income account for imported items**. The update copies the old value into both; check them in Quickbooks Setting.
+
 ## 15 Dec 2026: Payment and journal fixes after the gap audit
 
 - **Fixed:** a payment or bill payment pulled from QuickBooks uses the QuickBooks deposit, bank or card account (through **Account Links**), not always the **Default Account**. Existing pulled Payment Entries were moved to the right account (cancel and amend in ERPNext only).
