@@ -8,6 +8,9 @@
 | VendorCredit | Purchase Invoice (return)   |
 | Purchase     | Purchase Invoice / Journal Entry (qb_expenses) |
 | JournalEntry | Journal Entry (qb_journal_pull) |
+| SalesReceipt | Sales Invoice, paid (is_pos, qb_sales_receipts) |
+| Deposit      | Journal Entry (qb_bank_journals) |
+| Transfer     | Payment Entry Internal Transfer / Journal Entry (qb_bank_transfers) |
 
 run_pull() reads records changed since `last_pull_at` and, per record:
 - not in ERPNext yet: creates the submitted document, with the party,
@@ -29,6 +32,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
+from quickbooks_connector import qb_sales_receipts
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 PAGE_SIZE = 100
@@ -60,10 +64,13 @@ SPECS = {
 	"JournalEntry": Spec("JournalEntry", "Journal Entry", 0, "", "", "journal entry"),
 	"Payment": Spec("Payment", "Payment Entry", 0, "Customer", "CustomerRef", "payment"),
 	"BillPayment": Spec("BillPayment", "Payment Entry", 0, "Supplier", "VendorRef", "bill payment"),
+	"SalesReceipt": Spec("SalesReceipt", "Sales Invoice", 0, "Customer", "CustomerRef", "sales receipt"),
 }
 # documents first, payments last (they allocate to the documents)
-PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "JournalEntry", "Payment", "BillPayment",
-	"Deposit", "Transfer")
+PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "SalesReceipt", "JournalEntry", "Payment",
+	"BillPayment", "Deposit", "Transfer")
+# entities QuickBooks can void (TotalAmt 0, note "Voided"): a void cancels like a delete
+VOIDABLE_ENTITIES = ("Invoice", "SalesReceipt")
 # QuickBooks bank records -> the function that pulls them (qb_bank_journals.apply):
 # deletes cancel through qb_bank_journals.cancel_deleted
 BANK_ENTITIES = {
@@ -313,7 +320,7 @@ def pull_deleted_and_voided(ctx, since):
 							ctx.run_in_savepoint(entity, record, lambda r=record: qb_journal_pull.cancel_deleted(ctx, r),
 								operation="Delete")
 						continue
-					if not (deleted or (entity == "Invoice" and is_voided(record))):
+					if not (deleted or (entity in VOIDABLE_ENTITIES and is_voided(record))):
 						continue
 					spec = SPECS[entity]
 					linked = linked_doc(spec, str(record.get("Id")))
@@ -644,7 +651,7 @@ class PullContext:
 		linked = linked_doc(spec, str(record["Id"]))
 		if linked:
 			return self.on_linked(spec, record, linked)
-		if entity == "Invoice" and is_voided(record):
+		if entity in VOIDABLE_ENTITIES and is_voided(record):
 			self.note("skipped", entity, record, "voided in QuickBooks, not in ERPNext")
 			return
 		doc_number = record.get("DocNumber")
@@ -659,7 +666,7 @@ class PullContext:
 
 	def on_linked(self, spec, record, linked):
 		"""Record already in ERPNext (pulled earlier or pushed by us)."""
-		if spec.entity == "Invoice" and linked.docstatus == 1 and is_voided(record):
+		if spec.entity in VOIDABLE_ENTITIES and linked.docstatus == 1 and is_voided(record):
 			return self.cancel_linked(spec, linked.name, record, "Voided")
 		token = str(record.get("SyncToken"))
 		stored = frappe.db.get_value(spec.doctype, linked.name, "quickbooks_sync_token")
@@ -694,6 +701,8 @@ class PullContext:
 			qb_entity_map.record(spec.doctype, name, spec.entity, record, "Pull")
 			self.note("updated", spec.entity, record, "edited in QuickBooks (not financial): remarks/token updated", name)
 			return
+		if spec.entity in qb_sales_receipts.POS_ENTITIES:  # paid in the invoice itself: no Payment Entry to move
+			return self.amend_from_qbo(spec, doc, record, changes)
 		if has_payments(doc) and self._only_paid_by_payment_entries(doc):
 			return self.amend_with_payments(spec, doc, record, changes)
 		if has_payments(doc):
@@ -935,6 +944,8 @@ class PullContext:
 			if not spec.selling:
 				row.update({"category": "Total", "add_deduct_tax": "Add"})
 			doc.append("taxes", row)
+		if spec.entity in qb_sales_receipts.POS_ENTITIES:
+			qb_sales_receipts.add_payment(self, doc, record, currency, sign)
 		return doc
 
 	# kept for callers/tests of the invoice-only version
@@ -1120,6 +1131,8 @@ def financial_changes(doc, record, spec=None):
 	party_qb_id = frappe.db.get_value(spec.party_type, getattr(doc, party_field), "quickbooks_id")
 	if str((record.get(spec.party_ref) or {}).get("value")) != str(party_qb_id):
 		changes.append("customer" if spec.selling else "vendor")
+	if spec.entity in qb_sales_receipts.POS_ENTITIES and qb_sales_receipts.deposit_changed(doc, record):
+		changes.append("deposit account")
 	return changes
 
 

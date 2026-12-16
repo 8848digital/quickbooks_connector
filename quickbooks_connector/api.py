@@ -1560,6 +1560,12 @@ def create_qb_invoice_from_sales_invoice(si):
 
     if getattr(si, "quickbooks_id", None):
         return {"qb_invoice_id": si.quickbooks_id, "skipped": True}
+    if cint(getattr(si, "is_pos", 0)):
+        # an Invoice would show it unpaid in QuickBooks; SalesReceipt push is on the backlog
+        msg = _("Not supported yet: paid (POS) Sales Invoice to QuickBooks SalesReceipt. Record the sale in "
+            "QuickBooks as a sales receipt, or use an unpaid invoice and a Payment Entry.")
+        _mark_sales_invoice_sync_error(si, msg)
+        frappe.throw(msg)
 
     settings = get_settings()
     api = QuickBooksAPI()
