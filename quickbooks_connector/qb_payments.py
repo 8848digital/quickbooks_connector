@@ -111,6 +111,10 @@ def apply_payment(ctx, entity, record):
 	allocations = desired_allocations(spec, record)
 
 	if not existing:
+		origin = qb_refs.pushed_from_erpnext(record)
+		if origin:
+			ctx.note("skipped", entity, record, _("pushed from ERPNext {0} {1} (push still saving its link)").format(*origin))
+			return
 		pe = build_payment_entry(ctx, spec, record, party, allocations)
 		pe.insert(ignore_permissions=True)
 		pe.submit()
