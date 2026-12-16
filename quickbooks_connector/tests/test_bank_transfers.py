@@ -1,7 +1,7 @@
 # Copyright (c) 2026, 8848 Digital LLP and contributors
 # For license information, please see license.txt
 
-"""Transfers both ways: Internal Transfer push, Transfer pull (step 4.2)."""
+"""Transfers both ways: Internal Transfer push, Transfer / CreditCardPayment pull (step 4.2, 4.5)."""
 
 import unittest
 from types import SimpleNamespace
@@ -169,7 +169,57 @@ class TestTransferPull(unittest.TestCase):
 		self.assertEqual(lines, [("Sales Tax Payable - UTC", 38.4, 0, None, None), ("Checking - UTC", 0, 38.4, None, None)])
 		self.assertIsNone(build.call_args.kwargs["amended_from"])  # it replaces a Payment Entry, not a journal
 
+	def test_credit_card_payment_goes_bank_to_card(self):
+		record = {"Id": "7", "BankAccountRef": {"value": "35"}, "CreditCardAccountRef": {"value": "42"}, "Amount": 50}
+		with mock.patch.object(bt.bj, "apply") as apply, mock.patch.object(bt, "draft") as draft:
+			bt.apply_card_payment(self.ctx, record)
+			apply.call_args.args[3](None)
+		self.assertEqual(apply.call_args.args[1], "CreditCardPayment")
+		self.assertEqual(draft.call_args.args[3:5], ({"value": "35"}, {"value": "42"}))
+
 	def test_missing_account_reference_fails_clearly(self):
 		with self.assertRaises(frappe.ValidationError) as cm:
 			bt.apply_transfer(self.ctx, {"Id": "9", "FromAccountRef": {"value": "35"}})
 		self.assertIn("Missing account", str(cm.exception))
+
+
+class TestCardPaymentResponseKey(unittest.TestCase):
+	def test_records_come_back_as_credit_card_payment_txn(self):
+		from quickbooks_connector import qb_pull
+
+		block = {"CreditCardPaymentTxn": [{"Id": "982"}], "maxResults": 1}
+		self.assertEqual(qb_pull.records_of(block, "CreditCardPayment"), [{"Id": "982"}])
+		self.assertEqual(qb_pull.records_of({"Transfer": [{"Id": "1"}]}, "Transfer"), [{"Id": "1"}])
+		self.assertEqual(qb_pull.records_of({}, "Deposit"), [])
+
+	def test_fetch_one_reads_the_txn_key(self):
+		from quickbooks_connector import qb_pull
+
+		api = mock.Mock()
+		api.make_request.return_value = {"CreditCardPaymentTxn": {"Id": "982"}, "time": "x"}
+		self.assertEqual(qb_pull.fetch_one(api, "CreditCardPayment", "982"), {"Id": "982"})
+		self.assertEqual(api.make_request.call_args.args[0], "creditcardpayment/982")
+
+
+class TestBankRetry(unittest.TestCase):
+	def _retry(self, record, operation="Create / Update"):
+		from quickbooks_connector import qb_issues
+
+		ctx = mock.MagicMock(failed=[])
+		ctx.run_in_savepoint.side_effect = lambda e, r, fn, operation=None: fn()
+		issue = frappe._dict(qbo_entity="Deposit", qbo_id="5", qbo_doc_number=None, operation=operation, name="QBI-1")
+		with mock.patch("quickbooks_connector.qb_pull.fetch_one", return_value=record), \
+			mock.patch("quickbooks_connector.qb_bank_journals.cancel_deleted", return_value=True) as cancel, \
+			mock.patch.object(qb_issues, "resolve"):
+			qb_issues._retry_bank_pull(ctx, issue)
+		return ctx, cancel
+
+	def test_retry_pulls_the_record_again(self):
+		ctx, cancel = self._retry({"Id": "5"})
+		ctx.process.assert_called_once_with("Deposit", {"Id": "5"})
+		cancel.assert_not_called()
+
+	def test_retry_of_a_deleted_record_cancels_its_document(self):
+		ctx, cancel = self._retry(None)
+		cancel.assert_called_once()
+		ctx.process.assert_not_called()

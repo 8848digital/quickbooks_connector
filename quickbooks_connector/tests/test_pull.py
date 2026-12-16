@@ -162,7 +162,7 @@ class TestVoidAndDelete(unittest.TestCase):
 		calls = [(c.args[1], c.args[3]) for c in ctx.cancel_linked.call_args_list]
 		self.assertEqual(calls, [("SI-1", "Deleted"), ("SI-2", "Voided")])
 		params = ctx.api.make_request.call_args.kwargs["params"]
-		self.assertEqual(params["entities"], "Invoice,CreditMemo,Bill,VendorCredit,Purchase,SalesReceipt,RefundReceipt,JournalEntry,Payment,BillPayment,Deposit,Transfer")
+		self.assertEqual(params["entities"], "Invoice,CreditMemo,Bill,VendorCredit,Purchase,SalesReceipt,RefundReceipt,JournalEntry,Payment,BillPayment,Deposit,Transfer,CreditCardPayment")
 
 	def test_query_void_on_linked_cancels(self):
 		ctx = self._ctx()
@@ -311,7 +311,7 @@ class TestPurchaseAndReliability(unittest.TestCase):
 
 	def test_specs(self):
 		self.assertEqual(qb_pull.PULL_ORDER, ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "SalesReceipt", "RefundReceipt", "JournalEntry", "Payment", "BillPayment", "Deposit",
-			"Transfer"))
+			"Transfer", "CreditCardPayment"))
 		self.assertEqual((qb_pull.SPECS["VendorCredit"].doctype, qb_pull.SPECS["VendorCredit"].is_return), ("Purchase Invoice", 1))
 		self.assertEqual(qb_pull.SPECS["Bill"].party_ref, "VendorRef")
 

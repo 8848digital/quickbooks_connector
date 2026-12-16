@@ -187,7 +187,7 @@ def build(ctx, entity, record, lines_fn, label, amended_from=None):
 		"company": ctx.company, "voucher_type": "Bank Entry", "posting_date": getdate(record.get("TxnDate")),
 		"cheque_no": record.get("DocNumber") or f"QB-{entity}-{record['Id']}", "cheque_date": getdate(record.get("TxnDate")),
 		"user_remark": " · ".join(x for x in (f"QuickBooks {label} {record.get('DocNumber') or record['Id']}",
-			record.get("PrivateNote")) if x),
+			record.get("PrivateNote") or record.get("Memo")) if x),
 		"quickbooks_id": str(record["Id"]), "quickbooks_entity": entity, "quickbooks_sync_token": str(record.get("SyncToken")),
 		"quickbooks_doc_number": record.get("DocNumber"), "quickbooks_sync_status": "Synced",
 	})

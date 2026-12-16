@@ -7,6 +7,7 @@
 |----------------------------------------------|------------------------------------------------|
 | Transfer between two bank / cash / card      | Payment Entry, Internal Transfer               |
 | accounts in one currency                     | (paid from = from-account, paid to = to-account)|
+| CreditCardPayment                            | Payment Entry, Internal Transfer, bank → card  |
 | Transfer to a non-money account (a sales tax | Journal Entry: Dr to-account, Cr from-account  |
 | payment to the tax liability) or between     |                                                |
 | accounts in two currencies                   |                                                |
@@ -25,7 +26,7 @@ from quickbooks_connector import qb_bank_journals as bj
 
 DOCTYPE = "Payment Entry"
 MONEY_TYPES = ("Bank", "Cash")
-LABELS = {"Transfer": "transfer"}
+LABELS = {"Transfer": "transfer", "CreditCardPayment": "credit card payment"}
 
 
 def apply_transfer(ctx, record):
@@ -40,6 +41,21 @@ def apply_transfer(ctx, record):
 		None
 	"""
 	_apply(ctx, "Transfer", record, record.get("FromAccountRef"), record.get("ToAccountRef"))
+
+
+def apply_card_payment(ctx, record):
+	"""
+	Pull a QuickBooks CreditCardPayment (PullContext.apply): the bank pays
+	the card.
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		record (dict, required): The QuickBooks CreditCardPayment.
+
+	Returns:
+		None
+	"""
+	_apply(ctx, "CreditCardPayment", record, record.get("BankAccountRef"), record.get("CreditCardAccountRef"))
 
 
 def _apply(ctx, entity, record, from_ref, to_ref):
@@ -153,7 +169,7 @@ def internal_transfer(ctx, entity, record, paid_from, paid_to, label, amended_fr
 		"source_exchange_rate": rate, "target_exchange_rate": rate,
 		"reference_no": number, "reference_date": posting, "custom_remarks": 1,
 		"remarks": " · ".join(x for x in (f"QuickBooks {label} {record.get('DocNumber') or record['Id']}",
-			record.get("PrivateNote")) if x),
+			record.get("PrivateNote") or record.get("Memo")) if x),
 		"quickbooks_id": str(record["Id"]), "quickbooks_entity": entity, "quickbooks_sync_token": str(record.get("SyncToken")),
 		"quickbooks_doc_number": record.get("DocNumber"), "quickbooks_sync_status": "Synced",
 	})

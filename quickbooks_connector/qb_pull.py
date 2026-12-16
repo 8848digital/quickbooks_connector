@@ -12,6 +12,7 @@
 | RefundReceipt | Sales Invoice return + refund Payment Entry (qb_refund_receipts) |
 | Deposit      | Journal Entry (qb_bank_journals) |
 | Transfer     | Payment Entry Internal Transfer / Journal Entry (qb_bank_transfers) |
+| CreditCardPayment | Payment Entry Internal Transfer, bank → card (qb_bank_transfers) |
 
 run_pull() reads records changed since `last_pull_at` and, per record:
 - not in ERPNext yet: creates the submitted document, with the party,
@@ -70,7 +71,7 @@ SPECS = {
 }
 # documents first, payments last (they allocate to the documents)
 PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "SalesReceipt", "RefundReceipt", "JournalEntry",
-	"Payment", "BillPayment", "Deposit", "Transfer")
+	"Payment", "BillPayment", "Deposit", "Transfer", "CreditCardPayment")
 # entities QuickBooks can void (TotalAmt 0, note "Voided"): a void cancels like a delete
 VOIDABLE_ENTITIES = ("Invoice", "SalesReceipt", "RefundReceipt")
 # QuickBooks bank records -> the function that pulls them (qb_bank_journals.apply):
@@ -78,7 +79,11 @@ VOIDABLE_ENTITIES = ("Invoice", "SalesReceipt", "RefundReceipt")
 BANK_ENTITIES = {
 	"Deposit": "quickbooks_connector.qb_bank_journals.apply_deposit",
 	"Transfer": "quickbooks_connector.qb_bank_transfers.apply_transfer",
+	"CreditCardPayment": "quickbooks_connector.qb_bank_transfers.apply_card_payment",
 }
+# entity name in the endpoint / query / CDC -> key QuickBooks puts its records under
+# (sandbox, 16 Dec: CreditCardPayment records come back as "CreditCardPaymentTxn")
+RESPONSE_KEYS = {"CreditCardPayment": "CreditCardPaymentTxn"}
 DOCUMENT_ENTITIES = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
 PAYMENT_ENTITIES = ("Payment", "BillPayment")
 # LinkedTxn.TxnType on an Invoice / Bill / credit -> payment entity
@@ -295,7 +300,7 @@ def pull_deleted_and_voided(ctx, since):
 	for cdc in response.get("CDCResponse", []):
 		for block in cdc.get("QueryResponse", []):
 			for entity in PULL_ORDER:
-				for record in block.get(entity, []):
+				for record in records_of(block, entity):
 					deleted = record.get("status") == "Deleted"
 					if entity in PAYMENT_ENTITIES:
 						if deleted:
@@ -465,11 +470,42 @@ def query_changed(api, entity, since):
 		)
 		rows = api.make_request("query", params={"query": sql, "minorversion": MINOR_VERSION}).get(
 			"QueryResponse", {}
-		).get(entity, [])
+		)
+		rows = records_of(rows, entity)
 		yield from rows
 		if len(rows) < PAGE_SIZE:
 			return
 		start += PAGE_SIZE
+
+
+def records_of(response, entity):
+	"""
+	The records of an entity in a query or CDC response block.
+
+	Parameters:
+		response (dict, required): QueryResponse block.
+		entity (str, required): Entity name as sent (e.g. "CreditCardPayment").
+
+	Returns:
+		list
+	"""
+	return response.get(entity) or response.get(RESPONSE_KEYS.get(entity, entity)) or []
+
+
+def fetch_one(api, entity, qbo_id):
+	"""
+	One QuickBooks record by id, or None when it is gone (error 610).
+
+	Parameters:
+		api (QuickBooksAPI, required): The QuickBooks client.
+		entity (str, required): Entity name (e.g. "CreditCardPayment").
+		qbo_id (str, required): QuickBooks id.
+
+	Returns:
+		dict | None
+	"""
+	response = api.make_request(f"{entity.lower()}/{qbo_id}", params={"minorversion": MINOR_VERSION}, missing_ok=True)
+	return response.get(entity) or response.get(RESPONSE_KEYS.get(entity, entity))
 
 
 def query_changed_invoices(api, since):
