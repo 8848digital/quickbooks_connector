@@ -102,9 +102,12 @@ class TestPaymentAccount(unittest.TestCase):
 			found = pa.resolve(ctx, COMPANY, record, "USD", create=False)
 			self.assertEqual(found.source, "failed")
 			self.assertIn("Other Current Asset", found.error)
-			with self.assertRaises(frappe.ValidationError):
+			with self.assertRaises(frappe.ValidationError) as raised:
 				pa.payment_account(ctx, COMPANY, record, "USD")
 		ensure.assert_not_called()
+		message = str(raised.exception)
+		self.assertIn("change the payment's Deposit to", message)
+		self.assertEqual(qb_issues.classify(message)[1], "Missing Mapping")
 
 	def test_same_name_non_money_account_fails_in_dry_run(self):
 		record = {"DepositToAccountRef": {"value": "84", "name": "Debtors"}}

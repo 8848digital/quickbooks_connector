@@ -34,6 +34,10 @@ from quickbooks_connector.qb_constants import MINOR_VERSION
 MONEY_TYPES = ("Bank", "Cash")
 
 
+class NotMoneyAccount(frappe.ValidationError):
+	"""The QuickBooks account can't be the bank / cash side of a Payment Entry."""
+
+
 def money_account_ref(record):
 	"""
 	The QuickBooks AccountRef the payment moves money in or out of.
@@ -68,6 +72,12 @@ def payment_account(ctx, company, record, currency):
 	found = resolve(ctx, company, record, currency)
 	if found.source != "failed":
 		return found.account
+	if found.not_money:
+		frappe.throw(_("Missing account: QuickBooks {0} {1} is deposited to {2}, which is not a bank, card or cash "
+			"account ({3}). An ERPNext Payment Entry needs a Bank or Cash account, so this payment is not updated. "
+			"To fix: in QuickBooks, change the payment's Deposit to / bank account to a bank account; the next pull "
+			"updates ERPNext. Payments into other accounts (as a Journal Entry) are not supported yet.").format(
+			record.get("_entity") or "payment", record.get("Id"), found.label, found.error))
 	frappe.throw(_("Missing account: QuickBooks account {0} of {1} {2} has no ERPNext account and none could be made "
 		"({3}). Fix the cause (for example the parent group in Quickbooks Setting > Parent Group per QuickBooks "
 		"Account Type), or link the account in Account Links. The next pull tries again.").format(
@@ -108,6 +118,9 @@ def resolve(ctx, company, record, currency, create=True):
 				account=f"{qbo.get('Name')} (new, {qbo.get('AccountType')})")
 		account = create_account(ctx, company, ref, currency)
 		return frappe._dict(source="created", account=account, label=label)
+	except NotMoneyAccount as e:
+		frappe.clear_messages()
+		return frappe._dict(source="failed", label=label, error=str(e)[:200], not_money=True)
 	except Exception as e:
 		frappe.clear_messages()
 		return frappe._dict(source="failed", label=label, error=str(e)[:200])
@@ -135,13 +148,13 @@ def __check_can_pay(company, ref, qbo, currency):
 	existing = frappe.db.get_value("Account", {"company": company, "account_name": name, "is_group": 0})
 	if existing:
 		if not __usable(existing, company, currency):
-			raise frappe.ValidationError(_("ERPNext account {0} is not a Bank or Cash ledger in {1} or the payment "
+			raise NotMoneyAccount(_("ERPNext account {0} is not a Bank or Cash ledger in {1} or the payment "
 				"currency, so a Payment Entry can't use it").format(existing, company))
 		return
 	account_type = qb_accounts.SUBTYPE_ACCOUNT_TYPE.get(qbo.get("AccountSubType")) or qb_accounts.DEFAULTS.get(
 		qbo.get("AccountType"), ("", ""))[1]
 	if account_type not in MONEY_TYPES:
-		raise frappe.ValidationError(_("QuickBooks account type {0} is not a bank, card or cash account, so a "
+		raise NotMoneyAccount(_("QuickBooks account type {0} is not a bank, card or cash account, so a "
 			"Payment Entry can't use it").format(qbo.get("AccountType") or "?"))
 
 
