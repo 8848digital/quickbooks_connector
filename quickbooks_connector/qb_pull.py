@@ -319,6 +319,11 @@ def _cancel_deleted_payment(ctx, entity, record):
 	if name or qb_credits.entries_of_payment(record.get("Id")):  # a credit-only payment has no Payment Entry
 		ctx.run_in_savepoint(entity, record, lambda: qb_payments.cancel_payment(ctx, pay_spec, name, record, "Deleted"),
 			operation="Delete")
+	else:
+		from quickbooks_connector import qb_journal_links
+
+		if qb_journal_links.linked_journal(entity, record.get("Id")):  # a $0 payment that linked journals (G4)
+			ctx.run_in_savepoint(entity, record, lambda: qb_journal_links.deleted(entity, record), operation="Delete")
 
 
 def pull_one(entity, record):
