@@ -341,8 +341,8 @@ into Savings.
    ```
 
    **Expected:** the TTL is at most **86400** seconds (24 h) and goes down.
-2. Restart the cache: `sudo supervisorctl restart frappe-bench-redis:redis-cache`
-   (the name may differ: see `sudo supervisorctl status`).
+2. Restart the cache: `sudo supervisorctl restart frappe-bench-redis:frappe-bench-redis-cache`
+   (check the name with `sudo supervisorctl status`).
 3. Push another Internal Transfer ($5, Checking → Savings), then pull.
    **Expected:** **Synced**, and the pull does **not** create a duplicate
    Payment Entry (the Entity Map still finds it).
