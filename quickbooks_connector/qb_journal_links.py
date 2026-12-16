@@ -187,15 +187,37 @@ def deleted(entity, record):
 		record (dict, required): The QuickBooks payment (at least Id).
 
 	Returns:
-		bool: False when the payment was not such a link (nothing to do).
+		bool: False when the payment was not such a link (nothing to do),
+		True when its links are already gone in ERPNext.
 	"""
 	from quickbooks_connector.qb_payment_push import not_supported
+
+	from quickbooks_connector import qb_entity_map
 
 	je = linked_journal(entity, record.get("Id"))
 	if not je:
 		return False
+	if not __still_linked(je):  # a person removed the links (or cancelled the journal): done
+		qb_entity_map.set_status(entity, record.get("Id"), "Cancelled")
+		return True
 	not_supported(_("QuickBooks {0} {1} was deleted or voided, but it linked Journal Entry {2} to invoices or bills; "
 		"remove that link in ERPNext with Unreconcile Payment on {2}").format(entity, record.get("Id"), je))
+
+
+def __still_linked(je):
+	"""
+	True while the submitted Journal Entry still references an invoice or bill.
+
+	Parameters:
+		je (str, required): The Journal Entry.
+
+	Returns:
+		bool
+	"""
+	if frappe.db.get_value("Journal Entry", je, "docstatus") != 1:
+		return False
+	return bool(frappe.db.exists("Journal Entry Account", {"parent": je,
+		"reference_type": ["in", ["Sales Invoice", "Purchase Invoice"]]}))
 
 
 def __plan(spec, record, credits):

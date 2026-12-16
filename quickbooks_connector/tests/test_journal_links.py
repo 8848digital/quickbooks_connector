@@ -119,9 +119,18 @@ class TestCharges(Base):
 class TestDeleted(unittest.TestCase):
 	def test_deleted_link_payment_opens_not_supported(self):
 		row = SimpleNamespace(link_role=jl.ROLE, status="Linked", reference_doctype="Journal Entry", reference_name="JE-41")
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), self.assertRaises(NotSupported) as e:
+		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
+			mock.patch.object(jl, "__still_linked", return_value=True), self.assertRaises(NotSupported) as e:
 			jl.deleted("Payment", {"Id": "842"})
 		self.assertIn("Unreconcile Payment on JE-41", str(e.exception))
+
+	def test_links_removed_by_hand_close_the_case(self):
+		row = SimpleNamespace(link_role=jl.ROLE, status="Linked", reference_doctype="Journal Entry", reference_name="JE-41")
+		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
+			mock.patch.object(jl, "__still_linked", return_value=False), \
+			mock.patch("quickbooks_connector.qb_entity_map.set_status") as status:
+			self.assertTrue(jl.deleted("Payment", {"Id": "842"}))
+		status.assert_called_once_with("Payment", "842", "Cancelled")
 
 	def test_other_payment_is_not_a_link(self):
 		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None):
