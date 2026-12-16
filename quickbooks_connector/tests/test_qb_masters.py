@@ -431,6 +431,13 @@ class TestFaultMessage(unittest.TestCase):
 			"QuickBooks error 6240: Duplicate Name Exists Error - The name supplied already exists. : Id=4",
 		)
 
+	def test_parses_lower_case_fault(self):
+		# GET of a deleted Transfer (sandbox, 16 Dec)
+		body = ('{"fault":{"error":[{"message":"Object Not Found","detail":"Object Not Found : Something you\'re trying '
+			'to use has been made inactive.","code":"610","element":""}],"type":"ValidationFault"}}')
+		self.assertEqual(api._fault_codes(body), {"610"})
+		self.assertTrue(api.qb_fault_message(body).startswith("QuickBooks error 610: Object Not Found - Object Not Found"))
+
 	def test_not_a_fault(self):
 		self.assertIsNone(api.qb_fault_message("<html>502</html>"))
 		self.assertIsNone(api.qb_fault_message(""))
