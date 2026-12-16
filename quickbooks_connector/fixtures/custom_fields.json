@@ -332,7 +332,7 @@
     "label": "QuickBooks Entity",
     "read_only": 1,
     "no_copy": 1,
-    "options": "\nPayment\nBillPayment\nJournalEntry\nTransfer\nCreditCardPayment\nRefundReceipt\nDeposit",
+    "options": "\nPayment\nBillPayment\nJournalEntry\nTransfer\nCreditCardPayment\nRefundReceipt\nDeposit\nPurchase",
     "insert_after": "quickbooks_section"
   },
   {

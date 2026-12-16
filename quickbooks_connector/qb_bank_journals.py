@@ -30,7 +30,7 @@ from frappe.utils import flt, getdate
 DOCTYPE = "Journal Entry"
 DOCTYPES = (DOCTYPE, "Payment Entry")
 MEMO_FIELD = {DOCTYPE: "user_remark", "Payment Entry": "remarks"}
-PARTY_TYPES = {"Customer": "Customer", "Vendor": "Supplier"}
+PARTY_TYPES = {"Customer": "Customer", "Vendor": "Supplier"}  # keys title-cased: deposits say "VENDOR"
 PARTY_ACCOUNT_TYPES = ("Accounts Receivable", "Accounts Payable")
 HOLDING_TXN_TYPES = ("Payment", "SalesReceipt", "RefundReceipt", "Transfer", "JournalEntry")
 
@@ -312,7 +312,7 @@ def party_of(ctx, entity_ref):
 
 	if not entity_ref:
 		return None, None
-	party_type = PARTY_TYPES.get(entity_ref.get("type") or entity_ref.get("Type"))
+	party_type = PARTY_TYPES.get((entity_ref.get("type") or entity_ref.get("Type") or "").title())
 	if not party_type:
 		return None, None
 	ref = entity_ref.get("EntityRef") or entity_ref

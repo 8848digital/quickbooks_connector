@@ -9,6 +9,7 @@
 | Purchase     | Purchase Invoice / Journal Entry (qb_expenses) |
 | JournalEntry | Journal Entry (qb_journal_pull) |
 | SalesReceipt | Sales Invoice, paid (is_pos, qb_sales_receipts) |
+| RefundReceipt | Sales Invoice return + refund Payment Entry (qb_refund_receipts) |
 | Deposit      | Journal Entry (qb_bank_journals) |
 | Transfer     | Payment Entry Internal Transfer / Journal Entry (qb_bank_transfers) |
 
@@ -32,7 +33,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
-from quickbooks_connector import qb_sales_receipts
+from quickbooks_connector import qb_refund_receipts, qb_sales_receipts
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 PAGE_SIZE = 100
@@ -65,12 +66,13 @@ SPECS = {
 	"Payment": Spec("Payment", "Payment Entry", 0, "Customer", "CustomerRef", "payment"),
 	"BillPayment": Spec("BillPayment", "Payment Entry", 0, "Supplier", "VendorRef", "bill payment"),
 	"SalesReceipt": Spec("SalesReceipt", "Sales Invoice", 0, "Customer", "CustomerRef", "sales receipt"),
+	"RefundReceipt": Spec("RefundReceipt", "Sales Invoice", 1, "Customer", "CustomerRef", "refund receipt"),
 }
 # documents first, payments last (they allocate to the documents)
-PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "SalesReceipt", "JournalEntry", "Payment",
-	"BillPayment", "Deposit", "Transfer")
+PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "SalesReceipt", "RefundReceipt", "JournalEntry",
+	"Payment", "BillPayment", "Deposit", "Transfer")
 # entities QuickBooks can void (TotalAmt 0, note "Voided"): a void cancels like a delete
-VOIDABLE_ENTITIES = ("Invoice", "SalesReceipt")
+VOIDABLE_ENTITIES = ("Invoice", "SalesReceipt", "RefundReceipt")
 # QuickBooks bank records -> the function that pulls them (qb_bank_journals.apply):
 # deletes cancel through qb_bank_journals.cancel_deleted
 BANK_ENTITIES = {
@@ -703,6 +705,8 @@ class PullContext:
 			return
 		if spec.entity in qb_sales_receipts.POS_ENTITIES:  # paid in the invoice itself: no Payment Entry to move
 			return self.amend_from_qbo(spec, doc, record, changes)
+		if spec.entity in qb_refund_receipts.REFUND_ENTITIES:  # its refund payment is made again, not moved
+			return qb_refund_receipts.amend(self, spec, doc, record, changes)
 		if has_payments(doc) and self._only_paid_by_payment_entries(doc):
 			return self.amend_with_payments(spec, doc, record, changes)
 		if has_payments(doc):
@@ -791,7 +795,9 @@ class PullContext:
 
 		from quickbooks_connector import qb_payments
 
-		doc = frappe.get_doc(spec.doctype, name)
+		if spec.entity in qb_refund_receipts.REFUND_ENTITIES:
+			qb_refund_receipts.cancel_refunds(name)  # cancelled with it, not kept as an advance
+		doc = frappe.get_doc(spec.doctype, name)  # after the refunds: they change its outstanding amount
 		cancelled = qb_payments.cancel_payments(qb_payments.payments_of(spec.doctype, name))
 		if cancelled:
 			doc.reload()  # cancelling the payments updated its outstanding amount
@@ -819,6 +825,8 @@ class PullContext:
 		from quickbooks_connector.api import log_action
 
 		qb_entity_map.record(spec.doctype, doc.name, spec.entity, record, "Pull", origin="QuickBooks")
+		if spec.entity in qb_refund_receipts.REFUND_ENTITIES:
+			qb_refund_receipts.make_refund_payment(self, doc, record)
 		mismatch = check_totals(doc, record)
 		if mismatch:
 			self.partial(spec, record, doc.name, mismatch, "Total Mismatch")
@@ -1133,6 +1141,8 @@ def financial_changes(doc, record, spec=None):
 		changes.append("customer" if spec.selling else "vendor")
 	if spec.entity in qb_sales_receipts.POS_ENTITIES and qb_sales_receipts.deposit_changed(doc, record):
 		changes.append("deposit account")
+	if spec.entity in qb_refund_receipts.REFUND_ENTITIES and qb_refund_receipts.refund_account_changed(doc, record):
+		changes.append("refund account")
 	return changes
 
 

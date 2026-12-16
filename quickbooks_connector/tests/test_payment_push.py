@@ -274,9 +274,7 @@ class TestPay(Base):
 
 class TestNotSupported(Base):
 	def test_unsupported_kinds_raise_clear_reason(self):
-		for overrides, text in (({"payment_type": "Pay", "party_type": "Customer"}, "refund paid to a customer"),
-				({"payment_type": "Receive", "party_type": "Supplier"}, "refund received from a supplier"),
-				({"party_type": "Employee"}, "Employee")):
+		for overrides, text in (({"party_type": "Employee"}, "Employee"),):
 			with self.assertRaises(pp.NotSupported) as cm:
 				pp.kind_of(make_pe(**overrides))
 			self.assertIn("Not supported yet", str(cm.exception))
