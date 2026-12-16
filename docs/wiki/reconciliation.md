@@ -9,6 +9,8 @@ When you change which invoice a payment or a credit pays, the change is made in 
 | **Payment Reconciliation**: allocate a payment or an advance to an invoice or bill | The QuickBooks Payment or Bill Payment is updated with the new lines. |
 | **Payment Reconciliation**: allocate a **credit note** to an invoice (or a **debit note** to a bill) | ERPNext makes a Credit Note / Debit Note journal. The connector sends it as a **$0 Payment** (invoice + Credit Memo) or **$0 Bill Payment** (bill + Vendor Credit). Both balances drop. |
 | **Unreconcile Payment** on a Payment Entry | The QuickBooks payment loses those lines: the money becomes **unapplied** again. |
+| **Unreconcile Payment** on a supplier payment that leaves **no bill** | QuickBooks has no bill payment without a bill: the Bill Payment is deleted and the money is sent as a supplier advance journal entry. Allocating it to a bill later links that journal with a $0 bill payment. |
+| Re-allocating a payment made in QuickBooks that also applies a credit memo, vendor credit or journal credit | The credits stay applied (their lines and the part of the invoice they pay); only the money lines change. |
 | **Unreconcile Payment** on a credit note allocation | The $0 link is deleted: the invoice and the credit are open again. |
 | An invoice or bill uses an **advance** (Advances table) | The advance's QuickBooks payment is applied to the invoice or bill. |
 

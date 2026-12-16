@@ -2,6 +2,14 @@
 
 What changed in the connector, newest first.
 
+## 16 Dec 2026: Payment and journal gaps closed
+
+- **New:** a QuickBooks payment that applies a journal entry to an invoice or bill (often a $0 payment) reconciles that Journal Entry in ERPNext. A payment that pays a journal entry charge is allocated to it.
+- **New:** a supplier payment that loses all its bills in ERPNext (Unreconcile Payment) becomes a supplier advance journal entry in QuickBooks; the Bill Payment is deleted.
+- **New:** a payment made in QuickBooks that also applies credits can be re-allocated in ERPNext; the credits stay applied.
+- **Fixed:** when a payment pushed with deductions is deleted or voided in QuickBooks, its deduction journal is deleted there too (before, the customer kept a credit in QuickBooks).
+- **Fixed:** a payment or journal whose memo was edited in QuickBooks while its push was still saving could come back as a second document. Each push now registers its record at once.
+
 ## 16 Dec 2026: Accounts of pulled payments
 
 - **Fixed:** a payment pulled from QuickBooks into a bank, card or Undeposited Funds account with no ERPNext account (for example **Savings**) went silently to the fallback account. Now the ERPNext account is created and linked, as for bills and expenses.

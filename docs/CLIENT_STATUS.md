@@ -9,9 +9,11 @@
 - **Payments:**
   - customer payments and bill payments, including partial payments, advances, write-offs, credit notes and euro payments;
   - a payment made in QuickBooks lands on the same bank or card account in ERPNext; a missing account is created;
-  - later changes in QuickBooks (amount, account, date, exchange rate) update ERPNext at the next pull.
-- **Journal entries** of all common types, and the links that apply credits to invoices.
-- **Safety:** each record is sent once, even when two pushes start together. Anything the connector can't do yet opens a clear Sync Issue instead of being skipped silently.
+  - later changes in QuickBooks (amount, account, date, exchange rate) update ERPNext at the next pull;
+  - a supplier payment that loses all its bills in ERPNext becomes a supplier advance in QuickBooks;
+  - a QuickBooks payment that also uses credit notes can be re-allocated in ERPNext; the credits stay applied.
+- **Journal entries** of all common types, and the links that apply them to invoices and bills (also when the link is made in QuickBooks).
+- **Safety:** each record is sent once, even when two pushes start together or someone edits its memo in QuickBooks. When a payment is deleted in QuickBooks, its write-off journal is deleted there too. Anything the connector can't do yet opens a clear Sync Issue instead of being skipped silently.
 
 ## Next phase (not synced yet)
 
@@ -23,9 +25,4 @@ Bank deposits, transfers between accounts, refunds, sales receipts, credit card 
 - **Payment 755 ($115):** it was deposited to "Prepaid Expenses" in QuickBooks, which is not a bank account. **Your decision:**
   - change its deposit account to a bank account in QuickBooks, and ERPNext updates itself;
   - or ask us to support such payments as journal entries.
-- **Rare cases not supported yet:** each of these shows a Sync Issue:
-  - a QuickBooks journal applied to an invoice;
-  - removing every allocation from a bill payment;
-  - re-allocating a QuickBooks payment that also uses credits;
-  - journals in two currencies;
-  - the write-off journal of a payment stays in QuickBooks when that payment is deleted there.
+- **Rare case not supported yet:** journals in two currencies. Such a journal shows a Sync Issue.
