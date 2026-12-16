@@ -62,7 +62,10 @@ SPECS = {
 	"BillPayment": Spec("BillPayment", "Payment Entry", 0, "Supplier", "VendorRef", "bill payment"),
 }
 # documents first, payments last (they allocate to the documents)
-PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "JournalEntry", "Payment", "BillPayment")
+PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "JournalEntry", "Payment", "BillPayment",
+	"Deposit")
+# QuickBooks bank records pulled as Journal Entries (qb_bank_journals)
+BANK_JOURNAL_ENTITIES = {"Deposit": "apply_deposit"}
 DOCUMENT_ENTITIES = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
 PAYMENT_ENTITIES = ("Payment", "BillPayment")
 # LinkedTxn.TxnType on an Invoice / Bill / credit -> payment entity
@@ -292,6 +295,13 @@ def pull_deleted_and_voided(ctx, since):
 							ctx.run_in_savepoint(entity, record, lambda r=record: qb_expenses.cancel_deleted(ctx, r),
 								operation="Delete")
 						continue
+					if entity in BANK_JOURNAL_ENTITIES:
+						if deleted:
+							from quickbooks_connector import qb_bank_journals
+
+							ctx.run_in_savepoint(entity, record, lambda e=entity, r=record: qb_bank_journals.cancel_deleted(ctx, e, r),
+								operation="Delete")
+						continue
 					if entity == "JournalEntry":
 						if deleted:
 							from quickbooks_connector import qb_journal_pull
@@ -330,6 +340,71 @@ def _cancel_deleted_payment(ctx, entity, record):
 
 		if qb_journal_links.linked_journal(entity, record.get("Id")):  # a $0 payment that linked journals (G4)
 			ctx.run_in_savepoint(entity, record, lambda: qb_journal_links.deleted(entity, record), operation="Delete")
+
+
+def import_entities(entities, since, dry_run=1):
+	"""
+	Pull the given QuickBooks entity types changed since a date, through the
+	normal pull: for records older than the pull cursor, for example after
+	an update adds a new entity type (Deposit, Transfer, ...).
+
+	    bench --site <site> execute quickbooks_connector.qb_pull.import_entities \
+	        --kwargs "{'entities': ['Deposit'], 'since': '2026-01-01'}"
+
+	Parameters:
+		entities (list, required): QuickBooks entity names.
+		since (str, required): Date or datetime.
+		dry_run (int, optional): 1 (default) lists the records not in ERPNext yet and changes nothing.
+
+	Returns:
+		dict: The plan (dry run) or the pull summary.
+	"""
+	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.api import QuickBooksAPI, get_settings, log_action
+
+	if isinstance(entities, str):
+		entities = frappe.parse_json(entities) if entities.startswith("[") else [entities]
+	ctx = PullContext(QuickBooksAPI(), get_settings())
+	since = get_datetime(since)
+	if int(dry_run):
+		plan = []
+		for entity in entities:
+			for record in fetch_changed(ctx, entity, since):
+				row = qb_entity_map.get(entity, record["Id"])
+				plan.append({"entity": entity, "qb_id": record["Id"], "date": record.get("TxnDate"),
+					"amount": record.get("TotalAmt", record.get("Amount")),
+					"in_erpnext": f"{row.reference_doctype} {row.reference_name}" if row else None})
+		print(frappe.as_json({"dry_run": 1, "records": plan}))
+		return {"dry_run": 1, "records": plan}
+	frappe.flags.in_quickbooks_pull = True
+	try:
+		for entity in entities:
+			for record in fetch_changed(ctx, entity, since):
+				ctx.process(entity, record)
+	finally:
+		frappe.flags.in_quickbooks_pull = False
+	frappe.db.commit()
+	summary = ctx.summary()
+	log_action("QuickBooks Import (entities)", {"entities": entities, "since": str(since), **summary},
+		status="Failed" if summary["failed"] else "Success", entity_type="Transactions")
+	frappe.db.commit()
+	return summary
+
+
+def fetch_changed(ctx, entity, since):
+	"""
+	Records of an entity changed since a datetime (query_changed, or the
+	entity's own finder for records the query can't list).
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		entity (str, required): QuickBooks entity.
+		since (datetime, required): Changed after.
+
+	Returns:
+		list: QuickBooks records.
+	"""
+	return list(query_changed(ctx.api, entity, since))
 
 
 def pull_one(entity, record):
@@ -434,7 +509,9 @@ class PullContext:
 		}
 
 	def note(self, bucket, entity, record, reason, name=None, doctype=None):
-		spec = SPECS[entity]
+		from quickbooks_connector.qb_entity_map import ENTITY_DOCTYPE
+
+		spec = SPECS.get(entity) or frappe._dict(doctype=doctype or ENTITY_DOCTYPE.get(entity))
 		getattr(self, bucket).append({
 			"entity": entity,
 			"doctype": doctype or spec.doctype,
@@ -545,6 +622,10 @@ class PullContext:
 			operation="Update", status="Partial", error_type=error_type)
 
 	def apply(self, entity, record):
+		if entity in BANK_JOURNAL_ENTITIES:
+			from quickbooks_connector import qb_bank_journals
+
+			return getattr(qb_bank_journals, BANK_JOURNAL_ENTITIES[entity])(self, record)
 		if entity == "Purchase":
 			from quickbooks_connector import qb_expenses
 

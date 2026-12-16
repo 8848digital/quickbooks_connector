@@ -24,6 +24,11 @@ ENTITY_DOCTYPE = {
 	"Payment": "Payment Entry",
 	"BillPayment": "Payment Entry",
 	"JournalEntry": "Journal Entry",
+	"Deposit": "Journal Entry",
+	"Transfer": "Payment Entry",
+	"CreditCardPayment": "Payment Entry",
+	"SalesReceipt": "Sales Invoice",
+	"RefundReceipt": "Sales Invoice",
 }
 
 
