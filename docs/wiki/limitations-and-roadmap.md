@@ -39,6 +39,7 @@ These items are **not built yet**. They are planned for the next days of the cur
 | **Net balance per party** in the balance check (15 Dec) | [Balance check](balance-check.md) |
 | **Customers, suppliers and items both ways**: renames, addresses, contacts, payment terms, item prices, conflicts (16 Dec) | [Customers, suppliers and items](customers-suppliers-and-items.md) |
 | **Bank, cash and card movements**: deposits, transfers both ways, credit card payments, sales receipts, refunds both ways, sales tax payments (16 Dec) | [Bank, cash and card movements](bank-cash-and-card-movements.md) |
+| **Documents deleted in QuickBooks**: a document made in ERPNext is kept and flagged (or cancelled, by setting) and can be sent again (17 Dec) | [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks) |
 | **Bank / card account of pulled payments** from the QuickBooks account; one push per document at a time; no duplicate documents when two pulls meet; ignored Sync Issues stay ignored; credit entries cancelled with their QuickBooks payment; pulled journals never deleted in QuickBooks (15 Dec) | [Payments from QuickBooks](payments-from-quickbooks.md), [Payment Entry](payment-entry.md), [Sync Dashboard and Sync Issues](sync-dashboard-and-sync-issues.md), [Journal Entry](journal-entry.md) |
 
 Still not synced for Journal Entries: rows in two or more currencies, and parties other than Customer and Supplier (a Sync Issue says so).

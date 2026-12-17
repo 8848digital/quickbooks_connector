@@ -66,8 +66,13 @@ def push_refund(pe, api, settings):
 	from quickbooks_connector import qb_masters
 	from quickbooks_connector import qb_payment_push as push
 
+	from quickbooks_connector import qb_deleted
+
 	row = push.main_row(pe.name)
-	if row:
+	if row and row.status != qb_deleted.GONE:  # a record deleted in QuickBooks is made again
+		relinked = resend_link(pe, api, settings, row)
+		if relinked:
+			return relinked
 		return {"status": "skipped", "entity": row.qbo_entity, "qb_id": row.qbo_id,
 			"message": _("Already in QuickBooks as {0} {1}").format(row.qbo_entity, row.qbo_id)}
 	if pe.get("taxes") or push.deductions(pe):
@@ -95,6 +100,42 @@ def push_refund(pe, api, settings):
 	push._log(f"ERPNext refund Payment Entry -> QuickBooks {spec['entity']} created", pe, spec["entity"], saved,
 		{"credits": credits})
 	return {"status": "synced", "entity": spec["entity"], "qb_id": saved["Id"], "message": message}
+
+
+def resend_link(pe, api, settings, row):
+	"""
+	The $0 link of a refund was deleted in QuickBooks while the Check /
+	Deposit stays: make the link again.
+
+	Parameters:
+		pe (Document, required): The Payment Entry.
+		api (QuickBooksAPI, required): The QuickBooks client.
+		settings (Document, required): Quickbooks Setting.
+		row (frappe._dict, required): The Entity Map row of the Check / Deposit.
+
+	Returns:
+		dict: The push result, or None when the link is still there.
+	"""
+	from quickbooks_connector import qb_deleted, qb_entity_map, qb_masters
+	from quickbooks_connector import qb_payment_push as push
+
+	old = qb_entity_map.for_document(DOCTYPE, pe.name, role="Credit Link")
+	if not old or old.status != qb_deleted.GONE:
+		return None
+	spec = REFUNDS[(pe.payment_type, pe.party_type)]
+	credits = credit_lines(pe, spec, api)
+	if not credits:
+		return None
+	party_id = qb_masters.ensure_master(pe.party_type, pe.party, api)
+	saved = push._get(api, spec["entity"], row.qbo_id)
+	link = push_link(pe, spec, api, refund_payload(pe, spec, api, settings, party_id), party_id, saved, credits)
+	qb_entity_map.record(DOCTYPE, pe.name, spec["link"], link, "Push", origin="ERPNext", role="Credit Link")
+	message = _("QuickBooks {0} {1} (link to the credit notes) was deleted in QuickBooks; sent again as {0} {2}.").format(
+		spec["link"], old.qbo_id, link["Id"])
+	pe.add_comment("Comment", message)
+	qb_deleted.close_issue(DOCTYPE, pe.name, message)
+	push._mark_synced(pe)
+	return {"status": "synced", "entity": spec["link"], "qb_id": link["Id"], "message": message}
 
 
 def refund_payload(pe, spec, api, settings, party_id):

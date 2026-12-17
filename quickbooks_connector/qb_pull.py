@@ -293,7 +293,10 @@ def scheduled_pull():
 
 def pull_deleted_and_voided(ctx, since):
 	"""CDC returns deleted records (status "Deleted"), which the query can't.
-	Voided invoices are handled here too in case the query missed them."""
+	Voided invoices are handled here too in case the query missed them.
+	A record owned by a document made in ERPNext goes to qb_deleted."""
+	from quickbooks_connector import qb_deleted
+
 	response = ctx.api.make_request(
 		"cdc", params={"entities": ",".join(PULL_ORDER), "changedSince": qbo_datetime(since), "minorversion": MINOR_VERSION}
 	)
@@ -302,6 +305,8 @@ def pull_deleted_and_voided(ctx, since):
 			for entity in PULL_ORDER:
 				for record in records_of(block, entity):
 					deleted = record.get("status") == "Deleted"
+					if deleted and qb_deleted.handle(ctx, entity, record):  # a document made in ERPNext owns it
+						continue
 					if entity in PAYMENT_ENTITIES:
 						if deleted:
 							_cancel_deleted_payment(ctx, entity, record)

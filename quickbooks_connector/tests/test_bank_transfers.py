@@ -97,7 +97,7 @@ class TestTransferPush(PushBase):
 		self.assertIn("use a Journal Entry", str(cm.exception))
 
 	def test_already_pushed_is_skipped(self):
-		self.mocks["main_row"].return_value = SimpleNamespace(qbo_entity="Transfer", qbo_id="958")
+		self.mocks["main_row"].return_value = SimpleNamespace(qbo_entity="Transfer", qbo_id="958", status="Linked")
 		api = TransferAPI()
 		self.assertEqual(tp.push_transfer(transfer_pe(), api, self.settings)["status"], "skipped")
 		self.assertEqual(api.posts, [])

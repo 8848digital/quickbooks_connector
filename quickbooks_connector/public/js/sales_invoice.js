@@ -4,7 +4,7 @@ frappe.ui.form.on("Sales Invoice", {
 
             if (frm.doc.is_return) {
                 // Return Invoice — Credit Memo button
-                if (!frm.doc.quickbooks_id) {
+                if (!frm.doc.quickbooks_id || frm.doc.quickbooks_sync_status === "Deleted") {
                     frm.add_custom_button(__("Create Credit Memo in QB"), function() {
                         frappe.call({
                             method: "quickbooks_connector.api.manual_create_credit_memo",
@@ -43,7 +43,7 @@ frappe.ui.form.on("Sales Invoice", {
 
             } else {
                 // Normal Invoice — Push to QB button
-                if (!frm.doc.quickbooks_id) {
+                if (!frm.doc.quickbooks_id || frm.doc.quickbooks_sync_status === "Deleted") {
                     frm.add_custom_button(__("Push to QuickBooks"), async () => {
                         const r = await frappe.call({
                             method: "quickbooks_connector.api.push_sales_invoice_to_quickbooks",

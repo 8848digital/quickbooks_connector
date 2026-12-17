@@ -142,6 +142,10 @@ def push(payment_entry, api=None):
 			pe.name, pe.company, settings.company)}
 	api = api or QuickBooksAPI()
 	try:
+		from quickbooks_connector import qb_deleted
+
+		if qb_deleted.resend_check(DOCTYPE, pe.name, api):  # deleted in QuickBooks: send it again
+			qb_deleted.clear_ids(pe)
 		if pe.payment_type == "Internal Transfer":
 			from quickbooks_connector import qb_transfer_push
 
@@ -150,7 +154,9 @@ def push(payment_entry, api=None):
 
 		if qb_refund_push.is_refund(pe):
 			return qb_refund_push.push_refund(pe, api, settings)
-		if main_row(pe.name):
+		row = main_row(pe.name)
+		if row and row.status != qb_deleted.GONE:
+			_resend_deduction(pe, api, settings)
 			result = update_allocations(pe, api, settings)
 		else:
 			result = create(pe, api, settings)
@@ -822,6 +828,41 @@ def _saved(pe, entity, saved, role):
 	for key, value in values.items():
 		pe.set(key, value)
 	qb_entity_map.record(DOCTYPE, pe.name, entity, saved, "Push", origin="ERPNext", role=role)
+	if role == "Main":
+		from quickbooks_connector import qb_deleted
+
+		qb_deleted.after_push(DOCTYPE, pe.name, entity, saved)
+
+
+def _resend_deduction(pe, api, settings):
+	"""
+	The deduction JournalEntry was deleted in QuickBooks while the payment
+	stays: make it again (update_allocations then applies it to the payment).
+
+	Parameters:
+		pe (Document, required): The Payment Entry.
+		api (QuickBooksAPI, required): The QuickBooks client.
+		settings (Document, required): Quickbooks Setting.
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_deleted, qb_masters
+
+	row = qb_entity_map.for_document(DOCTYPE, pe.name, role="Deduction")
+	if not row or row.status != qb_deleted.GONE or not deductions(pe):
+		return
+	kind = kind_of(pe)
+	party_id = qb_masters.ensure_master(KINDS[kind]["party_doctype"], pe.party, api)
+	currency, rate, _amount = party_currency_and_rate(pe, kind)
+	deduction = push_deduction_journal(pe, kind, api, settings, party_id, currency, rate)
+	qb_entity_map.record(DOCTYPE, pe.name, "JournalEntry", deduction["record"], "Push", origin="ERPNext", role="Deduction")
+	frappe.db.set_value(DOCTYPE, pe.name, "quickbooks_journal_id", str(deduction["Id"]), update_modified=False)
+	pe.set("quickbooks_journal_id", str(deduction["Id"]))
+	message = _("QuickBooks JournalEntry {0} (deductions) was deleted in QuickBooks; sent again as JournalEntry {1}.").format(
+		row.qbo_id, deduction["Id"])
+	pe.add_comment("Comment", message)
+	qb_deleted.close_issue(DOCTYPE, pe.name, message)
 
 
 def _mark_synced(pe):

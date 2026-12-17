@@ -1353,6 +1353,9 @@ def _store_sync_token(doctype, name, qbo_entity, entity=None):
     record the link in the QuickBooks Entity Map."""
     if entity and isinstance(qbo_entity, dict):
         qb_entity_map.record(doctype, name, entity, qbo_entity, "Push")
+        from quickbooks_connector import qb_deleted
+
+        qb_deleted.after_push(doctype, name, entity, qbo_entity)  # comment + close the issue after a resend
     token = qbo_entity.get("SyncToken") if isinstance(qbo_entity, dict) else None
     if token is None:
         return
@@ -1453,6 +1456,10 @@ def on_cancel_remove_from_qb(doc):
     a failure is stored on the document and in the Error Log."""
     settings = get_settings()
     if not settings.is_connected or not doc.get("quickbooks_id"):
+        return
+    from quickbooks_connector import qb_deleted
+
+    if qb_deleted.own_record_gone(doc):  # deleted in QuickBooks already: nothing to remove
         return
     entity = qb_entity_of(doc)
     try:
@@ -1558,6 +1565,9 @@ def create_qb_invoice_from_sales_invoice(si):
     - Save QB Invoice ID back on ERPNext Sales Invoice
     """
 
+    from quickbooks_connector import qb_deleted
+
+    qb_deleted.prepare_resend(si)  # deleted in QuickBooks: the id is cleared and the invoice sent again
     if getattr(si, "quickbooks_id", None):
         return {"qb_invoice_id": si.quickbooks_id, "skipped": True}
     if cint(getattr(si, "is_pos", 0)):
@@ -1815,6 +1825,9 @@ def create_qb_bill_from_purchase_invoice(pi):
     With UK VAT tax handling
     """
 
+    from quickbooks_connector import qb_deleted
+
+    qb_deleted.prepare_resend(pi)  # deleted in QuickBooks: the id is cleared and the bill sent again
     if getattr(pi, "quickbooks_id", None):
         return {"qb_bill_id": pi.quickbooks_id, "skipped": True}
 
@@ -3576,6 +3589,9 @@ def manual_create_credit_memo(sales_invoice_name):
 
         if not si.is_return:
             return {"success": False, "error": "This is not a return invoice"}
+        from quickbooks_connector import qb_deleted
+
+        qb_deleted.prepare_resend(si)  # deleted in QuickBooks: sent again
 
         settings = get_settings()
 
@@ -3667,6 +3683,9 @@ def manual_create_vendor_credit(purchase_invoice_name):
         
         if not pi.is_return:
             return {"success": False, "error": "This is not a return invoice"}
+        from quickbooks_connector import qb_deleted
+
+        qb_deleted.prepare_resend(pi)  # deleted in QuickBooks: sent again
 
         settings = get_settings()
 
