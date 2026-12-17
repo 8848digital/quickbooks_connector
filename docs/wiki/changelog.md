@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Tests only on a test site (0.4.4)
+
+- **Changed (developers):** the connector's tests run only on a test site (`quickbooks_test_site: 1` in its site config). On any other site they stop before the first test. During a test run no background job is queued and no call reaches QuickBooks. See [Developer reference](developer-reference.md).
+
 ## 17 Dec 2026: Automatic retry fixed (0.4.3)
 
 - **Fixed:** an open Sync Issue whose automatic retry failed with an error was retried every 5 minutes without end, and its **Tries** and **Next retry** didn't change. A failed retry now counts as a try and waits 1 min, 5 min, 30 min, 2 h and 6 h, then waits for you.
