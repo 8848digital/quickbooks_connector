@@ -9,7 +9,7 @@ How to make a paid Sales Invoice: on a new **Sales Invoice**, tick **Include Pay
 
 ## 1. Main example: submit, pull, cancel, amend
 
-1. New Sales Invoice: customer `Test cus 1`, item `Consulting`, qty 1, rate **75**, no taxes. Tick **Include Payment (POS)**. Payments: `Cash`, amount **75**. **Save**, **Submit**.
+1. New Sales Invoice: customer `Test cus 1`, item `Design`, qty 1, rate **75**, no taxes. Tick **Include Payment (POS)**. Payments: `Cash`, amount **75**. **Save**, **Submit**.
 2. Wait 1 minute, reload.
 
 | Where | Expected |
@@ -37,7 +37,7 @@ How to make a paid Sales Invoice: on a new **Sales Invoice**, tick **Include Pay
 
 ## 4. Foreign currency
 
-1. Customer in EUR (for example `AUD EURC 151809`), item `Consulting` €50, Payments: a mode whose account is `EUR Petty Cash - UTC`, amount 50.
+1. Customer in EUR (for example `AUD EURC 151809`), item `Design` €50, Payments: a mode whose account is `EUR Petty Cash - UTC`, amount 50.
    **Expected:** Sales Receipt in **EUR**, with the exchange rate of the Sales Invoice, deposited to *EUR Petty Cash*.
 
 ## 5. Refused: sends nothing
