@@ -72,6 +72,7 @@ doc_events = {
     },
     "Payment Entry": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
+        "before_submit": "quickbooks_connector.qb_payment_checks.before_submit",
         "on_submit": "quickbooks_connector.qb_payment_hooks.on_payment_entry_submit",
         "on_update_after_submit": "quickbooks_connector.qb_payment_hooks.on_payment_entry_update_after_submit",
         "on_cancel": ["quickbooks_connector.qb_payment_hooks.on_payment_entry_cancel", "quickbooks_connector.qb_deleted.on_cancel"]

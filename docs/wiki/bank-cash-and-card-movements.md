@@ -47,7 +47,7 @@ A deposit to a **EUR** account is booked in EUR at the QuickBooks exchange rate.
 
 A submitted **Payment Entry, Internal Transfer** becomes a QuickBooks **Transfer** (from-account → to-account). **Cancel** deletes the Transfer (QuickBooks can't void one); **Amend** sends a new Transfer.
 
-A transfer between a USD and a EUR account is sent in **EUR**, with the EUR amount and exchange rate; QuickBooks accepts it. A transfer between two *different* foreign currencies is refused by QuickBooks: the push stops with the Sync Issue "QuickBooks doesn't allow transfers between currencies — use a Journal Entry".
+A transfer between a USD and a EUR account is sent in **EUR**, with the EUR amount and exchange rate; QuickBooks accepts it. A transfer between two *different* foreign currencies is refused by QuickBooks, so **Submit** stops it (see [Payment Entry](payment-entry.md#checked-before-submit)); book the move as a Journal Entry.
 
 ### QuickBooks → ERPNext
 

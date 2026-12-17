@@ -50,6 +50,22 @@ The **QuickBooks** section is at the bottom of the Payment Entry. The form heade
 
 Invoices, bills and notes the payment refers to are pushed first if they are not in QuickBooks yet, and so is the customer or supplier.
 
+### Checked before submit
+
+QuickBooks refuses some payments that ERPNext accepts. When QuickBooks is connected, **Submit** stops these Payment Entries with a message, so they never become a Sync Issue:
+
+| Payment Entry | Refused because | Message starts with |
+|---|---|---|
+| Customer or Supplier payment with a bank account that is not in the company currency or the party currency (for example a USD customer paid into `EUR Petty Cash - UTC`) | QuickBooks allows only one foreign currency per transaction (error 6000). | "Customer … uses USD, but EUR Petty Cash - UTC is in EUR" |
+| **Receive** from a Customer into a QuickBooks **Credit Card** account (for example `Mastercard - UTC`, `Visa - UTC`) | QuickBooks can't deposit a customer payment into a credit card account (error 6430). | "Mastercard - UTC is a Credit Card account in QuickBooks" |
+| **Internal Transfer** between two different foreign currencies (for example EUR → GBP) | Only one foreign currency per transfer. | "… is in EUR and … is in GBP" |
+
+The check runs only for the QuickBooks company, on or after the **Sync Start Date**. It reads the account type from **Account Links**, else from the account's parent group (a Bank account under **Current Liabilities** is a credit card). Payment Entries that the pull writes are not checked.
+
+**Example:** customer `Test cus 1` (USD) pays $10. Set **Account Paid To** to `EUR Petty Cash - UTC`, **Save**, then **Submit**.
+
+**Expected result:** Submit stops with "Customer Test cus 1 uses USD, but EUR Petty Cash - UTC is in EUR. QuickBooks accepts only one foreign currency per payment: use an account in USD." Change **Account Paid To** to `Checking - UTC` and submit again: it works.
+
 ## 4. Payment from a customer
 
 ### Example: part payment of one invoice
@@ -152,7 +168,7 @@ Greenleaf Nursery's bill is **$50**.
 Paid from a credit card account (for example `Visa - UTC`, Mode of Payment `Credit Card`), the Bill Payment has type **Credit Card**.
 
 :::caution
-A Bill Payment must come from a QuickBooks **Bank** or **Credit Card** account. Paying a supplier from a cash account fails with a clear Sync Issue; link the ERPNext account to a QuickBooks bank account in **Account Links**.
+A Bill Payment must come from a QuickBooks **Bank** or **Credit Card** account. A supplier payment from `Cash - UTC` (QuickBooks Undeposited Funds) is sent as a journal and a $0 Bill Payment: see [Paying bills from Cash](#paying-bills-from-cash).
 :::
 
 ### Example: supplier advance used later
