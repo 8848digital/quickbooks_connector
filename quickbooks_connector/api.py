@@ -1820,7 +1820,9 @@ def create_qb_invoice_from_sales_invoice(si):
         entity_id=qb_invoice_id
     )
 
-    result = {"qb_invoice_id": qb_invoice_id, "entity": entity}
+    result = {"qb_invoice_id": qb_invoice_id}
+    if entity != "Invoice":
+        result["entity"] = entity
     if tax_warning:
         result["warning"] = tax_warning
     return result
@@ -3665,7 +3667,7 @@ def manual_create_credit_memo(sales_invoice_name):
 
         if not si.is_return:
             return {"success": False, "error": "This is not a return invoice"}
-        if cint(si.get("is_pos")):  # a paid return refunds money: a CreditMemo would leave a customer credit
+        if cint(getattr(si, "is_pos", 0)):  # a paid return refunds money: a CreditMemo would leave a customer credit
             try:
                 qb_sales_receipt_push.check(si)
             except qb_sales_receipt_push.NotSupported as e:
