@@ -60,7 +60,7 @@
    "fieldname": "error_type",
    "fieldtype": "Select",
    "label": "Error Type",
-   "options": "\nClosed Period\nMissing Mapping\nValidation\nTotal Mismatch\nAPI Error\nStale Object\nHas Payments\nConflict\nError",
+   "options": "\nClosed Period\nMissing Mapping\nValidation\nTotal Mismatch\nAPI Error\nStale Object\nHas Payments\nConflict\nDeleted in QuickBooks\nError",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "read_only": 1
