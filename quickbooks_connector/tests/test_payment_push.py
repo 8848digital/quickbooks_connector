@@ -539,3 +539,25 @@ def tearDownModule():
 	from quickbooks_connector.tests.utils import reset_controllers
 
 	reset_controllers()
+
+
+class TestReissueKeepsQuickBooksRecords(unittest.TestCase):
+	def test_remade_supplier_advance_takes_over_its_journal_and_link(self):
+		# #22: the pull amended a bill and re-made the advance that paid it; the "-1" payment must own
+		# the same JournalEntry and $0 BillPayment, or its next push makes a second payment
+		from quickbooks_connector import qb_payments
+
+		old = frappe._dict(name="ACC-PAY-2026-00185", references=[ref("Purchase Invoice", "PINV-1", 106.25)])
+		new = mock.MagicMock()
+		new.name = "ACC-PAY-2026-00185-1"
+		new.get.side_effect = lambda f: {"quickbooks_journal_id": "1010"}.get(f)
+		with mock.patch.object(qb_payments, "_draft_copy", return_value=new), \
+			mock.patch.object(frappe.db, "get_value", return_value=106.25), \
+			mock.patch("quickbooks_connector.qb_entity_map.move_rows", return_value=2) as move, \
+			mock.patch("quickbooks_connector.qb_entity_map.record") as record:
+			out = qb_payments.reissue_payments([old], {"PINV-1": "PINV-1-1"})
+		self.assertEqual(out, [new])
+		move.assert_called_once_with("Payment Entry", "ACC-PAY-2026-00185", "ACC-PAY-2026-00185-1")
+		record.assert_not_called()
+		new.append.assert_called_once_with("references", {"reference_doctype": "Purchase Invoice",
+			"reference_name": "PINV-1-1", "allocated_amount": 106.25})
