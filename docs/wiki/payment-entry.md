@@ -50,21 +50,26 @@ The **QuickBooks** section is at the bottom of the Payment Entry. The form heade
 
 Invoices, bills and notes the payment refers to are pushed first if they are not in QuickBooks yet, and so is the customer or supplier.
 
-### Checked before submit
+### Payments QuickBooks refuses
 
-QuickBooks refuses some payments that ERPNext accepts. When QuickBooks is connected, **Submit** stops these Payment Entries with a message, so they never become a Sync Issue:
+QuickBooks refuses some payments that ERPNext accepts. ERPNext does not stop them: you can save and submit them. When QuickBooks is connected:
+
+- **Save** of a draft shows an orange message: the QuickBooks rule, what to change, and that the push will fail.
+- After **Submit**, the push does not send the payment to QuickBooks. **QuickBooks Sync Status** becomes *Error*, and a Sync Issue opens with the rule and how to fix it. This issue is **not retried automatically**: a retry can't help until the payment changes.
 
 | Payment Entry | Refused because | Message starts with |
 |---|---|---|
-| Customer or Supplier payment with a bank account that is not in the company currency or the party currency (for example a USD customer paid into `EUR Petty Cash - UTC`) | QuickBooks allows only one foreign currency per transaction (error 6000). | "Customer … uses USD, but EUR Petty Cash - UTC is in EUR" |
-| **Receive** from a Customer into a QuickBooks **Credit Card** account (for example `Mastercard - UTC`, `Visa - UTC`) | QuickBooks can't deposit a customer payment into a credit card account (error 6430). | "Mastercard - UTC is a Credit Card account in QuickBooks" |
-| **Internal Transfer** between two different foreign currencies (for example EUR → GBP) | Only one foreign currency per transfer. | "… is in EUR and … is in GBP" |
+| Customer or Supplier payment with a bank account that is not in the company currency or the party currency (for example a USD customer paid into `EUR Petty Cash - UTC`) | QuickBooks allows only one foreign currency per transaction (error 6000). | "QuickBooks accepts only one foreign currency per payment" |
+| **Receive** from a Customer into a QuickBooks **Credit Card** account (for example `Mastercard - UTC`, `Visa - UTC`) | QuickBooks can't deposit a customer payment into a credit card account (error 6430). | "QuickBooks can't deposit a customer payment into a credit card account" |
+| **Internal Transfer** between two different foreign currencies (for example EUR → GBP) | Only one foreign currency per transfer. | "QuickBooks accepts only one foreign currency per transfer" |
+
+To fix such a payment: cancel it, amend it with an account the rule allows, and submit the amendment. The cancel closes the Sync Issue by itself, and the amendment goes to QuickBooks.
 
 The check runs only for the QuickBooks company, on or after the **Sync Start Date**. It reads the account type from **Account Links**, else from the account's parent group (a Bank account under **Current Liabilities** is a credit card). Payment Entries that the pull writes are not checked.
 
-**Example:** customer `Test cus 1` (USD) pays $10. Set **Account Paid To** to `EUR Petty Cash - UTC`, **Save**, then **Submit**.
+**Example:** customer `Test cus 1` (USD) pays $10. Set **Account Paid To** to `EUR Petty Cash - UTC` and click **Save**.
 
-**Expected result:** Submit stops with "Customer Test cus 1 uses USD, but EUR Petty Cash - UTC is in EUR. QuickBooks accepts only one foreign currency per payment: use an account in USD." Change **Account Paid To** to `Checking - UTC` and submit again: it works.
+**Expected result:** an orange message: "QuickBooks accepts only one foreign currency per payment. Customer Test cus 1 uses USD, but EUR Petty Cash - UTC is in EUR. To fix it: use an account in USD." Click **Submit**: the payment is submitted. After the push, **QuickBooks Sync Status** is *Error* and the Sync Issue says "QuickBooks rule: … How to fix: cancel ACC-PAY-…, amend it, use an account in USD, and submit it again." Nothing is sent to QuickBooks.
 
 ## 4. Payment from a customer
 

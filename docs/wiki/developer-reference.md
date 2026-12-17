@@ -11,7 +11,7 @@ All in `quickbooks_connector/` (Python package of the app).
 | `api.py` | OAuth, `QuickBooksAPI.make_request`, invoice / bill / credit memo / vendor credit push, Sync All, token refresh, Sync Log | `get_authorization_url`, `oauth_callback`, `test_connection`, `refresh_tokens`, `create_qb_invoice_from_sales_invoice`, `create_qb_bill_from_purchase_invoice`, `manual_create_credit_memo`, `manual_create_vendor_credit`, `manual_amend_invoice`, `manual_amend_bill`, `on_cancel_remove_from_qb`, `log_action` |
 | `qb_payment_push.py` | Payment Entry → Payment / BillPayment / JournalEntry | `push`, `push_payment_entry`, `bulk_push_payment_entries`, `push_in_background`, `create`, `update_allocations`, `remove_from_quickbooks`, `kind_of` |
 | `qb_payment_hooks.py` | Payment Entry doc events → background push | `on_payment_entry_submit`, `on_payment_entry_update_after_submit`, `on_payment_entry_cancel` |
-| `qb_payment_checks.py` | Payment Entry before_submit: stops payments QuickBooks refuses (third currency, customer receipt into a credit card account, transfer between two foreign currencies); local data only | `before_submit`, `problems`, `qbo_account_type` |
+| `qb_payment_checks.py` | Payment Entry rules of QuickBooks (third currency, customer receipt into a credit card account, transfer between two foreign currencies): orange message on save, push fails with the rule and the fix; never blocks submit; local data only | `validate`, `check_before_push`, `problems`, `qbo_account_type` |
 | `qb_pull.py` | QuickBooks → ERPNext pull of transactions | `pull_invoices`, `run_pull`, `scheduled_pull`, `start_import`, `run_import`, `import_entities`, `pull_one`, `PullContext`, `number_reused`, `allow_fractions` |
 | `qb_payments.py` | Pull side of Payment / BillPayment | `apply_payment`, `desired_allocations`, `amend_payment`, `cancel_payment` |
 | `qb_credits.py` | Credit / debit notes applied to invoices / bills, both ways | `link_credit_notes`, `already_applied`, `apply_pushed_credit` |
@@ -50,7 +50,7 @@ All in `quickbooks_connector/` (Python package of the app).
 |---|---|
 | Sales Invoice | `before_insert` (clear QuickBooks fields on amend), `on_submit`, `on_cancel` |
 | Purchase Invoice | `before_insert`, `on_submit`, `on_cancel` |
-| Payment Entry | `before_insert`, `on_submit`, `on_update_after_submit`, `on_cancel` |
+| Payment Entry | `before_insert`, `validate`, `on_submit`, `on_update_after_submit`, `on_cancel` |
 | Journal Entry | `before_insert` |
 | Customer / Supplier / Item | `on_update` |
 

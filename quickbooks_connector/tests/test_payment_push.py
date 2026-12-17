@@ -346,6 +346,24 @@ class TestNotSupported(Base):
 		self.assertIn("Not supported yet", record_failure.call_args.args[1])
 		self.assertEqual(record_failure.call_args.kwargs["reference_name"], pe.name)
 
+	def test_payment_breaking_a_quickbooks_rule_fails_before_any_call(self):
+		"""#34: submit is allowed; the push stops with the rule and the fix."""
+		from quickbooks_connector import qb_payment_checks
+
+		pe = make_pe(paid_to="EUR Petty Cash - UTC", paid_to_account_currency="EUR")
+		api = FakeAPI()
+		with mock.patch("quickbooks_connector.api.get_settings", return_value=self.settings), \
+			mock.patch("quickbooks_connector.qb_payment_checks.qbo_account_type", return_value="Bank"), \
+			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure:
+			with self.assertRaises(qb_payment_checks.QuickBooksRule):
+				pp.push(pe, api=api)
+		self.assertEqual(api.calls, [])
+		message = record_failure.call_args.args[1]
+		self.assertIn("QuickBooks rule: QuickBooks accepts only one foreign currency per payment.", message)
+		self.assertIn("How to fix: cancel ACC-PAY-2026-00101, amend it, use an account in USD", message)
+		frappe.db.set_value.assert_called_with("Payment Entry", pe.name, {"quickbooks_sync_status": "Error",
+			"quickbooks_sync_error": message}, update_modified=False)
+
 
 class TestUpdateAllocations(Base):
 	def test_rewrites_lines_with_sparse_update(self):

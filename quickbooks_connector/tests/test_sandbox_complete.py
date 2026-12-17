@@ -752,7 +752,8 @@ class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
 		from quickbooks_connector import hooks
 
 		self.assertEqual(hooks.doc_events["Payment Entry"]["on_cancel"],
-			["quickbooks_connector.qb_payment_hooks.on_payment_entry_cancel", "quickbooks_connector.qb_deleted.on_cancel"])
+			["quickbooks_connector.qb_payment_hooks.on_payment_entry_cancel", "quickbooks_connector.qb_deleted.on_cancel",
+				"quickbooks_connector.qb_payment_checks.on_cancel"])  # the last one only closes Sync Issues (#34)
 
 	def test_cancel_voids_and_clears_the_link(self):
 		from quickbooks_connector import qb_payment_hooks

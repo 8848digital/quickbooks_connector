@@ -1,7 +1,7 @@
 # Copyright (c) 2026, 8848 Digital LLP and contributors
 # For license information, please see license.txt
 
-"""Payment Entry checks before submit: stop the payments QuickBooks refuses.
+"""Payment Entry rules of QuickBooks: warn on save, fail the push.
 
 | Payment                       | Rule (QuickBooks error otherwise)                          |
 |-------------------------------|------------------------------------------------------------|
@@ -11,9 +11,16 @@
 |                               | (6430 payment cannot go into a credit card account)        |
 | Internal Transfer             | not two different foreign currencies (6000)                |
 
+ERPNext never blocks these documents (client decision, #34):
+- Save of a draft shows an orange message (validate).
+- The push stops before it calls QuickBooks and fails with the rule and
+  how to fix it (check_before_push); the Sync Issue keeps that message.
+  It is not retried automatically (qb_issues.NO_RETRY_PREFIX) and closes
+  when the Payment Entry is cancelled (on_cancel), before it is amended.
+
 Checked only when QuickBooks is connected, for the QuickBooks company, on or
 after the sync start date. Documents written by the pull are not checked.
-The checks read local data only (no QuickBooks call at submit).
+The checks read local data only (no QuickBooks call).
 """
 
 import frappe
@@ -25,10 +32,15 @@ from quickbooks_connector.qb_doc_hooks import pull_in_progress
 CREDIT_CARD = "Credit Card"
 
 
-def before_submit(doc, method=None):
+class QuickBooksRule(frappe.ValidationError):
+	"""The Payment Entry breaks a QuickBooks rule; the push can't succeed."""
+
+
+def validate(doc, method=None):
 	"""
-	doc_events before_submit for Payment Entry: throw when QuickBooks would
-	refuse the payment.
+	doc_events validate for Payment Entry: on save of a draft, show an
+	orange message for every QuickBooks rule the payment breaks. It never
+	stops the save or the submit.
 
 	Parameters:
 		doc (Document, required): The Payment Entry.
@@ -37,10 +49,51 @@ def before_submit(doc, method=None):
 	Returns:
 		None
 	"""
-	if not applies(doc):
+	if doc.docstatus != 0 or not applies(doc):
 		return
-	for message in problems(doc):
-		frappe.throw(message, title=_("QuickBooks will refuse this payment"))
+	found = problems(doc)
+	if not found:
+		return
+	lines = [_("{0} To fix it: {1}.").format(p.rule, p.fix) for p in found]
+	lines.append(_("You can submit it, but the push to QuickBooks will fail with a Sync Issue."))
+	frappe.msgprint("<br><br>".join(lines), title=_("QuickBooks will refuse this payment"), indicator="orange")
+
+
+def on_cancel(doc, method=None):
+	"""
+	doc_events on_cancel for Payment Entry: close the Sync Issue of a
+	QuickBooks rule the payment broke; the cancel is the fix (an amendment
+	is a new document).
+
+	Parameters:
+		doc (Document, required): The Payment Entry.
+		method (str, optional): The hook event name passed by Frappe.
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_issues
+
+	qb_issues.close_rule_issues(doc.doctype, doc.name, _("The Payment Entry was cancelled; nothing is sent to QuickBooks."))
+
+
+def check_before_push(doc):
+	"""
+	Raise QuickBooksRule when QuickBooks would refuse the payment, with the
+	rule and how to fix it. Called by the push before any QuickBooks call.
+
+	Parameters:
+		doc (Document, required): The submitted Payment Entry.
+
+	Returns:
+		None
+	"""
+	found = problems(doc)
+	if found:
+		from quickbooks_connector.qb_issues import NO_RETRY_PREFIX
+
+		raise QuickBooksRule(" ".join(_("{0} {1} How to fix: cancel {2}, amend it, {3}, and submit it again.").format(
+			NO_RETRY_PREFIX, p.rule, doc.name, p.fix) for p in found))
 
 
 def applies(doc):
@@ -76,7 +129,8 @@ def problems(doc):
 		doc (Document, required): The Payment Entry.
 
 	Returns:
-		list: Translated messages; empty when QuickBooks accepts the payment.
+		list: frappe._dict(rule, fix) per broken rule, translated; empty when
+			QuickBooks accepts the payment.
 	"""
 	home = frappe.get_cached_value("Company", doc.company, "default_currency")
 	if doc.payment_type == "Internal Transfer":
@@ -106,12 +160,12 @@ def _party_problems(doc, home):
 	found = []
 	if bank_currency not in (home, party_currency):
 		allowed = home if party_currency == home else _("{0} or {1}").format(home, party_currency)
-		found.append(_("{0} {1} uses {2}, but {3} is in {4}. QuickBooks accepts only one foreign currency per "
-			"payment: use an account in {5}.").format(
-				_(doc.party_type), frappe.bold(doc.party), party_currency, frappe.bold(bank), bank_currency, allowed))
+		found.append(_problem(_("QuickBooks accepts only one foreign currency per payment. {0} {1} uses {2}, but {3} "
+			"is in {4}.").format(_(doc.party_type), doc.party, party_currency, bank, bank_currency),
+			_("use an account in {0}").format(allowed)))
 	if doc.party_type == "Customer" and receive and qbo_account_type(bank) == CREDIT_CARD:
-		found.append(_("{0} is a Credit Card account in QuickBooks. QuickBooks can't deposit a customer payment "
-			"into a credit card account: use a Bank or Cash account.").format(frappe.bold(bank)))
+		found.append(_problem(_("QuickBooks can't deposit a customer payment into a credit card account, and {0} is "
+			"a Credit Card account in QuickBooks.").format(bank), _("use a Bank or Cash account")))
 	return found
 
 
@@ -130,9 +184,23 @@ def _transfer_problems(doc, home):
 	target = doc.paid_to_account_currency or home
 	if source == home or target == home or source == target:
 		return []
-	return [_("{0} is in {1} and {2} is in {3}. QuickBooks accepts only one foreign currency per transfer: "
-		"transfer through an account in {4}.").format(
-			frappe.bold(doc.paid_from), source, frappe.bold(doc.paid_to), target, home)]
+	return [_problem(_("QuickBooks accepts only one foreign currency per transfer. {0} is in {1} and {2} is in "
+		"{3}.").format(doc.paid_from, source, doc.paid_to, target),
+		_("transfer through an account in {0} (two transfers)").format(home))]
+
+
+def _problem(rule, fix):
+	"""
+	One broken QuickBooks rule.
+
+	Parameters:
+		rule (str, required): What QuickBooks refuses and why, translated.
+		fix (str, required): What to change, translated, e.g. "use an account in USD".
+
+	Returns:
+		frappe._dict: rule, fix.
+	"""
+	return frappe._dict(rule=rule, fix=fix)
 
 
 def qbo_account_type(account):

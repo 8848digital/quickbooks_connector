@@ -19,6 +19,10 @@ from frappe.utils import add_to_date, cint, get_datetime, now_datetime
 DOCTYPE = "QuickBooks Sync Issue"
 BACKOFF_MINUTES = (1, 5, 30, 120, 360)
 RETRY_BATCH = 20
+# Failures no retry can fix: the document breaks a QuickBooks rule
+# (qb_payment_checks). They wait, without a next retry, until the document
+# is cancelled (and amended), which closes them.
+NO_RETRY_PREFIX = "QuickBooks rule:"
 
 _ENTITY_BY_DOCTYPE = {
 	("Sales Invoice", 0): "Invoice",
@@ -119,7 +123,8 @@ def _upsert(p):
 		"message": p["message"],
 		"last_seen": now,
 		"attempts": attempts,
-		"next_retry_at": add_to_date(now, minutes=BACKOFF_MINUTES[attempts - 1]) if attempts <= len(BACKOFF_MINUTES) else None,
+		"next_retry_at": add_to_date(now, minutes=BACKOFF_MINUTES[attempts - 1])
+			if attempts <= len(BACKOFF_MINUTES) and retries_automatically(p["message"]) else None,
 	}
 	for field, key in (("details", None), ("operation", "operation"), ("qbo_doc_number", "doc_number"),
 			("qbo_entity", "entity"), ("qbo_id", "qbo_id"), ("reference_doctype", "reference_doctype"),
@@ -135,6 +140,48 @@ def _upsert(p):
 	doc.flags.ignore_links = True
 	doc.insert()
 	return doc.name
+
+
+def retries_automatically(message):
+	"""
+	Whether an issue with this message gets a next retry time. A broken
+	QuickBooks rule (NO_RETRY_PREFIX) does not: only a change of the
+	document can fix it.
+
+	Parameters:
+		message (str, required): The failure message.
+
+	Returns:
+		bool
+	"""
+	return not str(message or "").startswith(NO_RETRY_PREFIX)
+
+
+def close_rule_issues(doctype, name, note):
+	"""
+	Close the open push issues of a document that broke a QuickBooks rule,
+	for example when the document is cancelled. Never raises.
+
+	Parameters:
+		doctype (str, required): The ERPNext doctype.
+		name (str, required): The document.
+		note (str, required): Why the issue is closed.
+
+	Returns:
+		list: The closed issue names.
+	"""
+	try:
+		names = frappe.get_all(DOCTYPE, pluck="name", filters={"resolution": "Open", "direction": "Push",
+			"reference_doctype": doctype, "reference_name": name, "message": ["like", f"{NO_RETRY_PREFIX}%"]})
+		for issue in names:
+			_close(issue, "Resolved", note)
+		return names
+	except Exception as e:
+		try:
+			frappe.log_error("QuickBooks Sync Issue", f"close rule issues {doctype} {name}: {e}")
+		except Exception:
+			pass
+		return []
 
 
 def resolve(direction, *, entity=None, qbo_id=None, reference_doctype=None, reference_name=None, note=None,

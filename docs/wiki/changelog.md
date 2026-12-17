@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Payment Entries QuickBooks refuses can be submitted (0.4.7)
+
+- **Changed:** **Submit** no longer stops a Payment Entry that QuickBooks refuses (bank account in a third currency, customer payment into a credit card account, transfer between two foreign currencies). On **Save** an orange message tells you why the push will fail. After submit, the push does not call QuickBooks: it fails with a Sync Issue that states the QuickBooks rule and how to fix it. That issue is not retried automatically, and it closes by itself when you cancel the Payment Entry. See [Payment Entry](payment-entry.md#payments-quickbooks-refuses).
+
 ## 17 Dec 2026: Test suite runs on a blank test site (0.4.6)
 
 - **Changed (developers):** the first test run sets up a blank test site by itself: ERPNext's test setup, plus company **US Test Co**, its accounts and a Quickbooks Setting that is not connected. No test uses the data of a working site any more. The full suite (582 tests) passes on `qbtest.local`. See [Developer reference](developer-reference.md).
@@ -23,7 +27,7 @@ What changed in the connector, newest first.
 
 ## 17 Dec 2026: Payment Entry checked before submit (0.4.2)
 
-- **New:** when QuickBooks is connected, **Submit** stops a Payment Entry that QuickBooks would refuse: a customer or supplier payment with a bank account in a third currency (for example a USD customer paid into EUR Petty Cash), a customer payment into a QuickBooks credit card account (Mastercard, Visa), and a transfer between two different foreign currencies. Before, these were submitted and failed later as a Sync Issue (QuickBooks errors 6000 and 6430). See [Payment Entry](payment-entry.md#checked-before-submit).
+- **New:** when QuickBooks is connected, **Submit** stops a Payment Entry that QuickBooks would refuse: a customer or supplier payment with a bank account in a third currency (for example a USD customer paid into EUR Petty Cash), a customer payment into a QuickBooks credit card account (Mastercard, Visa), and a transfer between two different foreign currencies. Before, these were submitted and failed later as a Sync Issue (QuickBooks errors 6000 and 6430). See [Payment Entry](payment-entry.md#payments-quickbooks-refuses). Changed in 0.4.6: submit is no longer stopped.
 
 ## 17 Dec 2026: Supplier advance paid from cash (0.4.1)
 
