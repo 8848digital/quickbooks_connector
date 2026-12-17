@@ -282,7 +282,7 @@ def create(pe, api, settings):
 			not_supported(_("deductions on a supplier advance"))
 		if as_journal:
 			not_supported(_("deductions on a supplier payment from {0}, which can't pay bills in QuickBooks").format(pe.paid_from))
-		deduction = push_deduction_journal(pe, kind, api, settings, party_id, currency, rate)
+		deduction = _deduction_for(pe, kind, api, settings, party_id, currency, rate)
 		# QuickBooks refuses a credit in a payment that pays no invoice: the
 		# JournalEntry of an advance stays on its own until an invoice is paid
 		if lines:
@@ -301,15 +301,10 @@ def create(pe, api, settings):
 			saved = _post(api, spec["entity"], payload, pe)
 			entity, role = spec["entity"], "Main"
 	except Exception:
-		if deduction:  # nothing applies it yet: remove it again
-			_delete_quietly(api, "JournalEntry", deduction["Id"])
+		if deduction:  # nothing applies it yet: remove it again (kept for the retry if that fails)
+			_take_back(api, "JournalEntry", deduction["Id"])
 		raise
 
-	if deduction:
-		qb_entity_map.record(DOCTYPE, pe.name, "JournalEntry", deduction["record"], "Push", origin="ERPNext", role="Deduction")
-		# shown on the form; its Entity Map row (role Deduction) drives cancel
-		frappe.db.set_value(DOCTYPE, pe.name, "quickbooks_journal_id", str(deduction["Id"]), update_modified=False)
-		pe.set("quickbooks_journal_id", str(deduction["Id"]))
 	_saved(pe, entity, saved, role)
 	what = _("updated (amendment)") if reused else _("created")
 	message = _("QuickBooks {0} {1} {2}").format(entity, saved["Id"], what)
@@ -443,6 +438,39 @@ def push_deduction_journal(pe, kind, api, settings, party_id, currency, rate):
 	}
 	saved = _post(api, "JournalEntry", payload, pe)
 	return {"Id": str(saved["Id"]), "amount": party_amount, "record": saved}
+
+
+def _deduction_for(pe, kind, api, settings, party_id, currency, rate):
+	"""
+	The deduction JournalEntry of the payment: the one an earlier, failed
+	push made (its Entity Map row, still in QuickBooks), else a new one. A
+	new one is recorded at once, before the payment is sent (#31).
+
+	Parameters:
+		pe (Document, required): The Payment Entry.
+		kind (str, required): "receive" or "pay".
+		api (QuickBooksAPI, required): The QuickBooks client.
+		settings (Document, required): Quickbooks Setting.
+		party_id (str, required): QuickBooks customer or vendor id.
+		currency (str, required): Party currency.
+		rate (float, required): Exchange rate.
+
+	Returns:
+		dict: Id, amount (party currency) and record.
+	"""
+	row = qb_entity_map.for_document(DOCTYPE, pe.name, role="Deduction")
+	if row and row.status == "Linked":
+		current = _get(api, "JournalEntry", row.qbo_id, missing_ok=True)
+		if current:
+			amount = next((flt(l.get("Amount"), 2) for l in current.get("Line", [])
+				if (l.get("JournalEntryLineDetail") or {}).get("Entity")), 0)
+			return {"Id": str(current["Id"]), "amount": amount, "record": current}
+	deduction = push_deduction_journal(pe, kind, api, settings, party_id, currency, rate)
+	qb_entity_map.record(DOCTYPE, pe.name, "JournalEntry", deduction["record"], "Push", origin="ERPNext", role="Deduction")
+	# shown on the form; its Entity Map row (role Deduction) drives cancel
+	frappe.db.set_value(DOCTYPE, pe.name, "quickbooks_journal_id", str(deduction["Id"]), update_modified=False)
+	pe.set("quickbooks_journal_id", str(deduction["Id"]))
+	return deduction
 
 
 def can_pay_bills(api, settings, account):
@@ -779,14 +807,46 @@ def _delete(api, pe, entity, qb_id):
 
 
 def _delete_quietly(api, entity, qb_id):
+	"""
+	Delete a record the push has just created and nothing applies yet.
+	Never raises.
+
+	Parameters:
+		api (QuickBooksAPI, required): The QuickBooks client.
+		entity (str, required): QuickBooks entity.
+		qb_id (str, required): QuickBooks id.
+
+	Returns:
+		bool: True when the record is gone from QuickBooks.
+	"""
 	try:
 		current = _get(api, entity, qb_id, missing_ok=True)
 		if current:
 			api.make_request(entity.lower(), method="POST", data={"Id": str(qb_id), "SyncToken": str(current["SyncToken"])},
 				params={**PARAMS, "operation": "delete"})
+		return True
 	except Exception as e:
 		frappe.clear_messages()
 		frappe.log_error("QB cleanup failed", f"{entity} {qb_id}: {e}")
+		return False
+
+
+def _take_back(api, entity, qb_id):
+	"""
+	A later step failed: delete the record just created and drop its Entity
+	Map row. When the delete fails the row stays, so a retry reuses the
+	record instead of making another one.
+
+	Parameters:
+		api (QuickBooksAPI, required): The QuickBooks client.
+		entity (str, required): QuickBooks entity.
+		qb_id (str, required): QuickBooks id.
+
+	Returns:
+		None
+	"""
+	if _delete_quietly(api, entity, qb_id):
+		qb_entity_map.forget(entity, qb_id)
 
 
 def _bill_payment_to_advance(pe, api, settings, row, current):

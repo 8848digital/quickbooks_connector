@@ -2,6 +2,15 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: No duplicates when a push fails half-way (0.4.5)
+
+- **Fixed:** a push that creates a QuickBooks record and then fails on a later step no longer creates the record again on **Retry**. The retry reuses the record and does only the missing step. This covers payments with deductions, refunds and their link to the credit notes, cash bill payments, supplier advance links, transfers, journal entries, and Sales and Purchase Invoices, credit notes and debit notes.
+- **Fixed:** a refund whose link to the credit notes failed gets the link on **Retry** (before, only a link deleted in QuickBooks was made again).
+
+## 17 Dec 2026: Tests only on a test site (0.4.4)
+
+- **Changed (developers):** the connector's tests run only on a test site (`quickbooks_test_site: 1` in its site config). On any other site they stop before the first test. During a test run no background job is queued and no call reaches QuickBooks. See [Developer reference](developer-reference.md).
+
 ## 17 Dec 2026: Automatic retry fixed (0.4.3)
 
 - **Fixed:** an open Sync Issue whose automatic retry failed with an error was retried every 5 minutes without end, and its **Tries** and **Next retry** didn't change. A failed retry now counts as a try and waits 1 min, 5 min, 30 min, 2 h and 6 h, then waits for you.

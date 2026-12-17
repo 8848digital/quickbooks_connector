@@ -92,20 +92,30 @@ Custom fields (prefix `quickbooks_`) are on Customer, Supplier, Item, Account, S
 
 Tests mock QuickBooks; the live checks run on a sandbox company.
 
+:::caution
+Run the tests only on a **test site**, never on a site that is connected to QuickBooks or used by people. The tests stop at once on a site without `quickbooks_test_site: 1` in its site config. Keep `allow_tests` off on working sites, so `run-tests` refuses them too.
+:::
+
 ```bash
-# enable tests on the site once
-bench --site <your site> set-config allow_tests true
+# make a test site once (asks for the MariaDB root password)
+bench new-site qbtest.local --install-app erpnext --install-app quickbooks_connector
+bench --site qbtest.local set-config allow_tests true
+bench --site qbtest.local set-config quickbooks_test_site 1
+bench --site qbtest.local set-config pause_scheduler 1
 
 # all tests of the app
-bench --site <your site> run-tests --app quickbooks_connector
+bench --site qbtest.local run-tests --app quickbooks_connector
 
 # one module
-bench --site <your site> run-tests --module quickbooks_connector.tests.test_payment_push
+bench --site qbtest.local run-tests --module quickbooks_connector.tests.test_payment_push
 ```
+
+During a test run, `frappe.enqueue` queues nothing (the job is recorded and dropped) and a call to Intuit fails at once. See `quickbooks_connector/test_guard.py`.
 
 | Test module | Covers |
 |---|---|
 | `test_payment_push` | Payment Entry push, cancel, amend, echo, hooks |
+| `test_guard` | Tests refused on a working site; no real job, no call to Intuit |
 | `test_pull` | Pull guard, pull helpers, reused numbers, scheduling |
 | `test_sandbox_complete` | Expenses, credits, currencies, payments pull, items, cancels |
 | `test_sync_issues`, `test_entity_map` | Sync Issues, retries, Entity Map |

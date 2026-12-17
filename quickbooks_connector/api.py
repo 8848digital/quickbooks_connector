@@ -1347,6 +1347,69 @@ def push_sales_invoice_to_quickbooks(sales_invoice_name: str):
 
 
 
+def _earlier_push(api, doctype, name, entity):
+    """
+    The QuickBooks record an earlier push of this document created, when that
+    push failed before the record was saved on the document (#31). The
+    Entity Map row of a pushed record survives a rollback; the document's
+    quickbooks_id doesn't.
+
+    Parameters:
+        api (QuickBooksAPI, required): The QuickBooks client.
+        doctype (str, required): "Sales Invoice" or "Purchase Invoice".
+        name (str, required): The document.
+        entity (str, required): Invoice, Bill, CreditMemo or VendorCredit.
+
+    Returns:
+        dict: The QuickBooks record, or None to create one.
+    """
+    qbo_id = frappe.db.get_value("QuickBooks Entity Map", {"reference_doctype": doctype, "reference_name": name,
+        "qbo_entity": entity, "status": "Linked", "origin": "ERPNext", "realm_id": qb_entity_map.realm_id()}, "qbo_id")
+    if not qbo_id:
+        return None
+    return api.make_request(f"{entity.lower()}/{qbo_id}", params={"minorversion": MINOR_VERSION},
+        missing_ok=True).get(entity) or None
+
+
+def _reuse_earlier_push(api, payload, doctype, name, entity):
+    """
+    Turn the create into an update of the record an earlier, failed push of
+    the document created, so a retry never makes a second one.
+
+    Parameters:
+        api (QuickBooksAPI, required): The QuickBooks client.
+        payload (dict, required): The create payload; Id and SyncToken are added.
+        doctype (str, required): The ERPNext doctype.
+        name (str, required): The document.
+        entity (str, required): The QuickBooks entity.
+
+    Returns:
+        None
+    """
+    earlier = _earlier_push(api, doctype, name, entity)
+    if earlier:
+        payload.update({"Id": str(earlier["Id"]), "SyncToken": str(earlier["SyncToken"])})
+
+
+def _remember_push(doctype, name, entity, record):
+    """
+    Save a record the push has just created, before the next step runs:
+    quickbooks_id on the document and its Entity Map row (kept on rollback).
+
+    Parameters:
+        doctype (str, required): The ERPNext doctype.
+        name (str, required): The document.
+        entity (str, required): The QuickBooks entity.
+        record (dict, required): The record QuickBooks returned.
+
+    Returns:
+        None
+    """
+    frappe.db.set_value(doctype, name, "quickbooks_id", str(record["Id"]), update_modified=False)
+    frappe.db.set_value(doctype, name, "quickbooks_entity", entity, update_modified=False)
+    qb_entity_map.record(doctype, name, entity, record, "Push")
+
+
 def _store_sync_token(doctype, name, qbo_entity, entity=None):
     """After a successful push: remember the SyncToken QuickBooks returned,
     so the pull doesn't take our change for an edit made in QuickBooks, and
@@ -1704,7 +1767,8 @@ def create_qb_invoice_from_sales_invoice(si):
     qb_tax.apply_sales_tax(payload, si, settings)
     qb_currency.apply_to_payload(payload, si)
 
-    # Create invoice in QB
+    # Create invoice in QB (or update the one an earlier, failed push created)
+    _reuse_earlier_push(api, payload, "Sales Invoice", si.name, "Invoice")
     qb_response = api.make_request("invoice", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
     qb_invoice = qb_response.get("Invoice") or qb_response
@@ -1717,6 +1781,7 @@ def create_qb_invoice_from_sales_invoice(si):
         msg = f"QuickBooks invoice creation failed. Response: {frappe.as_json(qb_response)}"
         _mark_sales_invoice_sync_error(si, msg)
         frappe.throw(_(msg))
+    _remember_push("Sales Invoice", si.name, "Invoice", qb_invoice)
 
     qb_invoice = _complete_us_ast_override(
         payload, qb_invoice, si, settings,
@@ -1891,7 +1956,8 @@ def create_qb_bill_from_purchase_invoice(pi):
     frappe.logger().debug(f"Bill Payload: {frappe.as_json(payload)}")
 
     try:
-        # Create the bill
+        # Create the bill (or update the one an earlier, failed push created)
+        _reuse_earlier_push(api, payload, "Purchase Invoice", pi.name, "Bill")
         qb_response = api.make_request("bill", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
         qb_bill = qb_response.get("Bill") or qb_response
@@ -1901,8 +1967,8 @@ def create_qb_bill_from_purchase_invoice(pi):
             msg = f"QuickBooks bill creation failed. Response: {frappe.as_json(qb_response)}"
             _mark_purchase_invoice_sync_error(pi, msg)
             frappe.throw(_(msg))
+        _remember_push("Purchase Invoice", pi.name, "Bill", qb_bill)
 
-        
         _mark_purchase_invoice_sync_success(pi, qb_bill_id, pi.name)
         _store_sync_token("Purchase Invoice", pi.name, qb_bill, "Bill")
 
@@ -3629,10 +3695,12 @@ def manual_create_credit_memo(sales_invoice_name):
         qb_currency.apply_to_payload(payload, si)
 
         api_obj = QuickBooksAPI()
+        _reuse_earlier_push(api_obj, payload, "Sales Invoice", sales_invoice_name, "CreditMemo")
         credit_memo = api_obj.make_request("creditmemo", method="POST", data=payload, params={"minorversion": MINOR_VERSION}).get("CreditMemo", {})
         credit_memo_id = credit_memo.get("Id")
         if not credit_memo_id:
             return {"success": False, "error": "No ID in response"}
+        _remember_push("Sales Invoice", sales_invoice_name, "CreditMemo", credit_memo)
 
         def post_credit_memo_update(update):
             return api_obj.make_request("creditmemo", method="POST", data=update, params={"minorversion": MINOR_VERSION}).get("CreditMemo")
@@ -3725,11 +3793,14 @@ def manual_create_vendor_credit(purchase_invoice_name):
         )
         qb_currency.apply_to_payload(payload, pi)
 
-        data = QuickBooksAPI().make_request("vendorcredit", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
+        api_obj = QuickBooksAPI()
+        _reuse_earlier_push(api_obj, payload, "Purchase Invoice", purchase_invoice_name, "VendorCredit")
+        data = api_obj.make_request("vendorcredit", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
         vendor_credit_id = data.get("VendorCredit", {}).get("Id")
 
         if not vendor_credit_id:
             return {"success": False, "error": f"No ID in response: {data}"}
+        _remember_push("Purchase Invoice", purchase_invoice_name, "VendorCredit", data["VendorCredit"])
 
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_id", vendor_credit_id)
         frappe.db.set_value("Purchase Invoice", purchase_invoice_name, "quickbooks_entity", "VendorCredit")

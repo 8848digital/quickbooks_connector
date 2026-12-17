@@ -4,6 +4,11 @@ QuickBooks record. One row per QuickBooks record (realm + entity + id).
 record() is called after every successful push and pull. An amendment keeps
 the same QuickBooks id, so its row simply moves to the new document name.
 The quickbooks_id custom fields stay as they are (list views, filters).
+
+A row recorded by a push survives a rollback of the push's transaction:
+QuickBooks has no rollback, so the record exists whatever happens next, and
+a retry must find it instead of creating it again (#28, #31). forget() drops
+a row whose record the push deleted again.
 """
 
 import frappe
@@ -147,7 +152,10 @@ def record(doctype, name, entity, qbo, direction, origin=None, status="Linked", 
 	MetaData) or just its id. Never raises: the map must not break a sync.
 	"""
 	try:
+		realm = realm if realm is not None else realm_id()
 		_record(doctype, name, entity, qbo, direction, origin, status, realm, role)
+		if direction == "Push" and status == "Linked":
+			_keep_on_rollback((doctype, name, entity, qbo, direction, origin, status, realm, role))
 	except Exception as e:
 		try:
 			frappe.log_error("QuickBooks Entity Map", f"{doctype} {name} / {entity} {qbo if not isinstance(qbo, dict) else qbo.get('Id')}: {e}")
@@ -193,6 +201,77 @@ def _record(doctype, name, entity, qbo, direction, origin, status, realm, role=N
 	row.flags.ignore_links = True  # recorded right after the document is saved
 	row.insert()
 	return row.name
+
+
+_PENDING = "quickbooks_entity_map_pending"
+
+
+def _keep_on_rollback(args):
+	"""
+	If the caller's transaction is rolled back, write the row again and
+	commit it on its own (queued behind Frappe's other after_rollback
+	callbacks). Skipped in tests unless frappe.flags.qb_keep_map_rows is
+	set: tests clean up by rolling back.
+
+	Parameters:
+		args (tuple, required): The arguments of _record.
+
+	Returns:
+		None
+	"""
+	if frappe.flags.in_test and not frappe.flags.qb_keep_map_rows:
+		return
+	pending = getattr(frappe.local, _PENDING, None)
+	if pending is None:
+		pending = []
+		setattr(frappe.local, _PENDING, pending)
+		frappe.db.after_commit.add(lambda: setattr(frappe.local, _PENDING, None))
+		frappe.db.after_rollback.add(lambda: frappe.db.after_rollback.add(_restore))
+	pending.append(args)
+
+
+def _restore():
+	"""
+	after_rollback: write the push rows of the rolled-back transaction again.
+
+	Returns:
+		None
+	"""
+	entries = getattr(frappe.local, _PENDING, None) or []
+	setattr(frappe.local, _PENDING, None)
+	try:
+		for args in entries:
+			_record(*args)
+		if entries:
+			frappe.db.commit()
+	except Exception as e:
+		frappe.log_error("QuickBooks Entity Map", f"restore after rollback: {e}")
+
+
+def forget(entity, qbo_id, realm=None):
+	"""
+	The push deleted the record it had just created (nothing applies it):
+	remove its row, now and after a rollback.
+
+	Parameters:
+		entity (str, required): QuickBooks entity.
+		qbo_id (str, required): QuickBooks id.
+		realm (str, optional): QuickBooks company; default the connected one.
+
+	Returns:
+		None
+	"""
+	realm = realm if realm is not None else realm_id()
+	pending = getattr(frappe.local, _PENDING, None)
+	if pending:
+		pending[:] = [a for a in pending if not (a[2] == entity and str(_id_of(a[3])) == str(qbo_id) and a[7] == realm)]
+	for name in frappe.get_all(DOCTYPE, filters={"realm_id": realm, "qbo_entity": entity, "qbo_id": str(qbo_id)}, pluck="name"):
+		frappe.delete_doc(DOCTYPE, name, force=True, ignore_permissions=True)
+
+
+def _id_of(qbo):
+	"""The QuickBooks id of a record dict, or the id itself."""
+	return qbo.get("Id") if isinstance(qbo, dict) else qbo
 
 
 def move_rows(doctype, old_name, new_name):

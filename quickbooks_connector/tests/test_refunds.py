@@ -63,6 +63,7 @@ class PushBase(unittest.TestCase):
 				"PINV-RET": ("VendorCredit", "22"), "SINV-1": ("Invoice", "11")}[name]),
 			mock.patch.object(pp, "main_row", return_value=None),
 			mock.patch.object(pp, "_delete_quietly"),
+			mock.patch("quickbooks_connector.qb_entity_map.forget"),
 			mock.patch.object(pp.qb_entity_map, "record"),
 			mock.patch("quickbooks_connector.qb_entity_map.record"),
 			mock.patch.object(frappe.db, "set_value"),

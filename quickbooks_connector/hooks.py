@@ -276,7 +276,7 @@ scheduler_events = {
 # Testing
 # -------
 
-# before_tests = "quickbooks_connector.install.before_tests"
+before_tests = "quickbooks_connector.test_guard.before_tests"
 
 # Overriding Methods
 # ------------------------------
