@@ -271,11 +271,17 @@ def create(pe, api, settings):
 	lines = reference_lines(pe, kind, api)
 	currency, rate, amount = party_currency_and_rate(pe, kind)
 	reused = amended_original(pe) if kind == "receive" else None
+	# QuickBooks pays bills only from a bank or card account: a supplier payment
+	# from another account (Cash - UTC = Undeposited Funds) goes out as a
+	# JournalEntry, applied to its bills by a $0 BillPayment, like an advance
+	as_journal = kind == "pay" and bool(lines) and not can_pay_bills(api, settings, pe.paid_from)
 
 	deduction = None
 	if deductions(pe):
 		if kind == "pay" and not lines:
 			not_supported(_("deductions on a supplier advance"))
+		if as_journal:
+			not_supported(_("deductions on a supplier payment from {0}, which can't pay bills in QuickBooks").format(pe.paid_from))
 		deduction = push_deduction_journal(pe, kind, api, settings, party_id, currency, rate)
 		# QuickBooks refuses a credit in a payment that pays no invoice: the
 		# JournalEntry of an advance stays on its own until an invoice is paid
@@ -283,8 +289,9 @@ def create(pe, api, settings):
 			lines.append(line(deduction["amount"], deduction["Id"], "JournalEntry"))
 
 	try:
-		if kind == "pay" and not lines:
-			saved = push_advance_journal(pe, api, settings, party_id, currency, rate, amount)
+		if kind == "pay" and (not lines or as_journal):
+			saved = push_advance_journal(pe, api, settings, party_id, currency, rate, amount,
+				label=_("supplier payment") if as_journal else None)
 			entity, role = "JournalEntry", "Main"
 		else:
 			payload = payment_payload(pe, kind, api, settings, party_id, lines, currency, rate, amount)
@@ -311,6 +318,9 @@ def create(pe, api, settings):
 	pe.add_comment("Comment", message)
 	_log(f"ERPNext Payment Entry -> QuickBooks {entity} {'updated' if reused else 'created'}", pe, entity, saved,
 		{"lines": lines})
+	if as_journal:  # a failure here leaves the journal linked: Retry / Update in QuickBooks makes the link
+		link = _sync_advance_link(pe, api, settings, frappe._dict(qbo_entity="JournalEntry", qbo_id=str(saved["Id"])))
+		message += "; " + link["message"]
 	return {"status": "synced", "entity": entity, "qb_id": saved["Id"], "message": message}
 
 
@@ -432,11 +442,31 @@ def push_deduction_journal(pe, kind, api, settings, party_id, currency, rate):
 	return {"Id": str(saved["Id"]), "amount": party_amount, "record": saved}
 
 
-def push_advance_journal(pe, api, settings, party_id, currency, rate, amount):
+def can_pay_bills(api, settings, account):
+	"""
+	True when QuickBooks can pay bills from the account (a BillPayment needs
+	a Bank or Credit Card account).
+
+	Parameters:
+		api (QuickBooksAPI, required): The QuickBooks client.
+		settings (Document, required): Quickbooks Setting.
+		account (str, required): ERPNext account paid from.
+
+	Returns:
+		bool
+	"""
+	from quickbooks_connector import qb_accounts
+
+	return qb_accounts.qbo_account_for(api, settings, account).get("AccountType") in ("Bank", "Credit Card")
+
+
+def push_advance_journal(pe, api, settings, party_id, currency, rate, amount, label=None):
 	"""A supplier payment with nothing allocated: QuickBooks needs a bill on
 	every BillPayment (sandbox V6b), so the money goes out as a JournalEntry
 	(Dr A/P with the vendor, Cr bank). Linked to bills later by a $0
-	BillPayment (sandbox F2, G4)."""
+	BillPayment (sandbox F2, G4). Also a supplier payment from an account
+	QuickBooks can't pay bills from (label "supplier payment"), linked to its
+	bills at once."""
 	from quickbooks_connector import qb_accounts
 
 	payable = qb_accounts.qbo_account_for(api, settings, pe.paid_to)
@@ -444,7 +474,7 @@ def push_advance_journal(pe, api, settings, party_id, currency, rate, amount):
 	payload = {
 		"TxnDate": str(getdate(pe.posting_date)),
 		"DocNumber": reference_number(pe, "JournalEntry"),
-		"PrivateNote": qb_refs.private_note(pe.name, _("supplier advance") + (f" - {pe.remarks}" if pe.get("remarks") else "")),
+		"PrivateNote": qb_refs.private_note(pe.name, (label or _("supplier advance")) + (f" - {pe.remarks}" if pe.get("remarks") else "")),
 		"Line": [
 			_je_line(amount, "Debit", payable["Id"], entity=("Vendor", party_id)),
 			_je_line(amount, "Credit", bank["Id"]),
