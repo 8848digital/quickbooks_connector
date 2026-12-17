@@ -11,7 +11,8 @@ When a document that is already in ERPNext is edited, voided or deleted in Quick
 | Same, document paid **by Payment Entries** | The payments are cancelled, the document is amended, and the payments are re-made against the amendment ("-1" points at "-1"). |
 | Same, document paid **in another way** (credit note, journal entry) | Not changed automatically. A comment "Edited in QuickBooks, needs manual amend" and a Sync Issue *Has Payments* tell you to amend it by hand. |
 | **Voided** | The document is **cancelled**. Its payments are re-made as **unallocated advances**, so the money is not lost. |
-| **Deleted** | The document is **cancelled**. |
+| **Deleted**, document made in QuickBooks | The document is **cancelled**. |
+| **Deleted**, document made in ERPNext | Kept and flagged (default), or cancelled. See [section 5](#5-a-document-made-in-erpnext-is-deleted-in-quickbooks). |
 
 Nothing is sent back to QuickBooks: QuickBooks already has the change.
 
@@ -53,6 +54,46 @@ Use the advance on the customer's next invoice with **Get Advances Received**, a
 2. Pull.
 
 **Expected result:** result *Updated*; the Sales Invoice's **Remarks** show the new message. The invoice is not amended.
+
+## 5. A document made in ERPNext is deleted in QuickBooks
+
+The setting **When a document made in ERPNext is deleted in QuickBooks** (Quickbooks Setting, section *QuickBooks → ERPNext Pull*) decides what the pull does. It applies to every document the connector sends: Sales and Purchase Invoices, credit and debit notes, Payment Entries (also supplier advances, refunds and transfers) and Journal Entries.
+
+| Setting | Result in ERPNext |
+|---|---|
+| **Keep and flag** (default) | The document stays submitted. QuickBooks Sync Status *Deleted*, a comment that says why it is kept, and an open Sync Issue *Deleted in QuickBooks*. The issue is not retried automatically. |
+| **Cancel in ERPNext** | The pull cancels the document, as for a document made in QuickBooks. |
+
+The pull also finds deletes of the extra records a document owns in QuickBooks: the deduction journal of a payment, the journal of a supplier advance, and the $0 payments that link refunds, advances and journals. When only such a record is deleted, the document gets a comment and a Sync Issue (with both settings); its own record is still there.
+
+**To send the document again,** click **QuickBooks > Push to QuickBooks** on it, or **Retry** on its Sync Issue. The connector first checks the linked records in QuickBooks. A deleted record is created again with a new id, the allocations are applied again, and a comment shows the old and new ids. The Sync Issue closes.
+
+**To drop the document,** cancel it in ERPNext. Nothing is sent to QuickBooks (the record is already gone) and the Sync Issue closes.
+
+### Example: supplier advance deleted in QuickBooks
+
+A $50 Payment Entry (Pay, supplier Test Supp 1, no bills) was sent to QuickBooks as JournalEntry 996.
+
+1. In QuickBooks, open JournalEntry 996 and click **More > Delete**.
+2. In ERPNext, click **Pull from QuickBooks**.
+3. Open the Payment Entry, then click **QuickBooks > Push to QuickBooks**.
+
+**Expected result**
+
+| After | ERPNext | QuickBooks |
+|---|---|---|
+| Step 2 | Payment Entry still submitted, status *Deleted*, comment "QuickBooks JournalEntry 996 was deleted in QuickBooks. This Payment Entry was made in ERPNext, so it is kept…", open Sync Issue *Deleted in QuickBooks* | JournalEntry 996 is gone |
+| Step 3 | Status *Synced*, comment "…sent again as JournalEntry 1006", Sync Issue resolved | New JournalEntry 1006: Dr A/P (Test Supp 1) $50, Cr Checking $50 |
+
+:::note
+Deletes made in QuickBooks before version 0.4.0 were not detected. To handle them now (at most 30 days back), run the rescan. It lists the changes first and changes nothing:
+
+```
+bench --site <site> execute quickbooks_connector.qb_deleted.rescan --kwargs "{'since': '2026-12-01'}"
+```
+
+Run it again with `'dry_run': 0` to apply the list.
+:::
 
 ## Related topics
 

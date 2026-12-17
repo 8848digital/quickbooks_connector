@@ -47,6 +47,7 @@ Buttons at the top: **Sync now** (pulls from QuickBooks), **Retry all failed**. 
 | Stale Object | The record changed in QuickBooks meanwhile. | Retried automatically. |
 | Has Payments | An edit in QuickBooks needs a manual amend in ERPNext. | Amend the document by hand. |
 | Conflict | A customer, supplier or item changed in both systems since the last sync. The system where it was created won; **Details** shows both versions. | Check the record, fix it if needed, then **Mark Resolved**. The issue never closes by itself. |
+| Deleted in QuickBooks | A document made in ERPNext (or one of its link records) was deleted in QuickBooks, and the setting is *Keep and flag*. Not retried automatically. | **Retry** (or **Push to QuickBooks** on the document) sends it again; or cancel the document in ERPNext. Either way the issue closes. See [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks). |
 
 ## 3. Retries
 

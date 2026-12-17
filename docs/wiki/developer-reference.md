@@ -26,6 +26,7 @@ All in `quickbooks_connector/` (Python package of the app).
 | `qb_bank_transfers.py` | QuickBooks Transfer, CreditCardPayment, sales tax payment → Internal Transfer Payment Entry or Journal Entry | `apply_transfer`, `apply_card_payment`, `sales_tax_payments` |
 | `qb_transfer_push.py` | Internal Transfer Payment Entry → QuickBooks Transfer | `push_transfer`, `amount_fields` |
 | `qb_refund_push.py` | Refund Payment Entry → Check (customer) / Deposit (supplier), $0 links to the notes | `push_refund`, `is_refund` |
+| `qb_deleted.py` | Documents made in ERPNext whose QuickBooks record is deleted there: pull keeps and flags or cancels them (setting); push sends them again | `handle`, `resend_check`, `prepare_resend`, `after_push`, `rescan` |
 | `qb_sales_receipts.py` | QuickBooks SalesReceipt → paid (POS) Sales Invoice | `add_payment`, `mode_of_payment` |
 | `qb_refund_receipts.py` | QuickBooks RefundReceipt → credit note + refund Payment Entry | `make_refund_payment`, `amend`, `cancel_refunds` |
 | `qb_masters.py` | Customer / Supplier / Item linking and creation | `ensure_master`, `find_qb_id`, `qb_name` |

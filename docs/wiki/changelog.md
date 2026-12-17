@@ -2,6 +2,14 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Documents deleted in QuickBooks (0.4.0)
+
+- **New:** setting **When a document made in ERPNext is deleted in QuickBooks**: *Keep and flag* (default) keeps the document with status *Deleted*, a comment and an open Sync Issue *Deleted in QuickBooks*; *Cancel in ERPNext* cancels it. Documents made in QuickBooks are cancelled as before.
+- **New:** **Push to QuickBooks** and Sync Issue **Retry** send a document whose QuickBooks record was deleted again, with a new id; deleted deduction journals and $0 links are made again too.
+- **Fixed:** a supplier advance (sent as a QuickBooks JournalEntry) deleted in QuickBooks stayed *Synced* in ERPNext; deletes of every record a document owns in QuickBooks are now found.
+- **Fixed:** **Update in QuickBooks** on a supplier advance whose journal was deleted said "Supplier advance … is not allocated in QuickBooks" instead of sending it again.
+- After the update, run `bench migrate`. For deletes made before the update, see the rescan in [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks).
+
 ## 16 Dec 2026: Bank, cash and card movements both ways
 
 - **New:** QuickBooks **bank deposits** are pulled as Journal Entries (Dr bank, Cr Undeposited Funds for the payments they include, Cr the line's account for other money, cash back on its own line).
