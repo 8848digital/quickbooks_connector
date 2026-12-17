@@ -4,7 +4,7 @@ What changed in the connector, newest first.
 
 ## 17 Dec 2026: Payment Entries QuickBooks refuses can be submitted (0.4.7)
 
-- **Changed:** **Submit** no longer stops a Payment Entry that QuickBooks refuses (bank account in a third currency, customer payment into a credit card account, transfer between two foreign currencies). On **Save** an orange message tells you why the push will fail. After submit, the push does not call QuickBooks: it fails with a Sync Issue that states the QuickBooks rule and how to fix it. See [Payment Entry](payment-entry.md#payments-quickbooks-refuses).
+- **Changed:** **Submit** no longer stops a Payment Entry that QuickBooks refuses (bank account in a third currency, customer payment into a credit card account, transfer between two foreign currencies). On **Save** an orange message tells you why the push will fail. After submit, the push does not call QuickBooks: it fails with a Sync Issue that states the QuickBooks rule and how to fix it. That issue is not retried automatically, and it closes by itself when you cancel the Payment Entry. See [Payment Entry](payment-entry.md#payments-quickbooks-refuses).
 
 ## 17 Dec 2026: Test suite runs on a blank test site (0.4.6)
 

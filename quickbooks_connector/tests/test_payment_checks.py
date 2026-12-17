@@ -192,3 +192,42 @@ class TestAccountType(unittest.TestCase):
 				mock.patch("frappe.get_cached_doc", return_value=SimpleNamespace()), \
 				mock.patch("quickbooks_connector.qb_accounts.qbo_account_type_for", return_value="Bank"):
 			self.assertEqual(pc.qbo_account_type("Checking - C"), "Bank")
+
+
+class TestRuleIssue(unittest.TestCase):
+	"""#34: a "QuickBooks rule" Sync Issue never retries by itself and closes when the payment is cancelled.
+	Real Sync Issue rows on the test site, removed afterwards."""
+
+	NAME = "ACC-PAY-RULE-TEST-1"
+
+	def tearDown(self):
+		frappe.db.rollback()
+		for name in frappe.get_all("QuickBooks Sync Issue", filters={"reference_name": self.NAME}, pluck="name"):
+			frappe.delete_doc("QuickBooks Sync Issue", name, force=True, ignore_permissions=True)
+		frappe.db.commit()
+
+	def record(self, message):
+		from quickbooks_connector import qb_issues
+
+		qb_issues.record_failure("Push", message, reference_doctype="Payment Entry", reference_name=self.NAME)
+		return frappe.get_all("QuickBooks Sync Issue", filters={"reference_name": self.NAME, "resolution": "Open"},
+			fields=["name", "next_retry_at", "attempts", "resolution"])[0]
+
+	def test_rule_issue_has_no_next_retry(self):
+		issue = self.record("QuickBooks rule: QuickBooks accepts only one foreign currency per payment. How to fix: …")
+		self.assertIsNone(issue.next_retry_at)
+		again = self.record("QuickBooks rule: QuickBooks accepts only one foreign currency per payment. How to fix: …")
+		self.assertEqual((again.name, again.attempts, again.next_retry_at), (issue.name, 2, None))
+
+	def test_other_failure_still_retries(self):
+		self.assertIsNotNone(self.record("QuickBooks error 6000: something").next_retry_at)
+
+	def test_cancel_closes_the_rule_issue(self):
+		issue = self.record("QuickBooks rule: QuickBooks can't deposit a customer payment into a credit card account.")
+		pc.on_cancel(frappe._dict(doctype="Payment Entry", name=self.NAME))
+		self.assertEqual(frappe.db.get_value("QuickBooks Sync Issue", issue.name, "resolution"), "Resolved")
+
+	def test_cancel_leaves_other_issues_open(self):
+		issue = self.record("QuickBooks error 6000: something")
+		pc.on_cancel(frappe._dict(doctype="Payment Entry", name=self.NAME))
+		self.assertEqual(frappe.db.get_value("QuickBooks Sync Issue", issue.name, "resolution"), "Open")

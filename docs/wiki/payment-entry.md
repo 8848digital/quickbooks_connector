@@ -55,7 +55,7 @@ Invoices, bills and notes the payment refers to are pushed first if they are not
 QuickBooks refuses some payments that ERPNext accepts. ERPNext does not stop them: you can save and submit them. When QuickBooks is connected:
 
 - **Save** of a draft shows an orange message: the QuickBooks rule, what to change, and that the push will fail.
-- After **Submit**, the push does not send the payment to QuickBooks. **QuickBooks Sync Status** becomes *Error*, and a Sync Issue opens with the rule and how to fix it.
+- After **Submit**, the push does not send the payment to QuickBooks. **QuickBooks Sync Status** becomes *Error*, and a Sync Issue opens with the rule and how to fix it. This issue is **not retried automatically**: a retry can't help until the payment changes.
 
 | Payment Entry | Refused because | Message starts with |
 |---|---|---|
@@ -63,7 +63,7 @@ QuickBooks refuses some payments that ERPNext accepts. ERPNext does not stop the
 | **Receive** from a Customer into a QuickBooks **Credit Card** account (for example `Mastercard - UTC`, `Visa - UTC`) | QuickBooks can't deposit a customer payment into a credit card account (error 6430). | "QuickBooks can't deposit a customer payment into a credit card account" |
 | **Internal Transfer** between two different foreign currencies (for example EUR → GBP) | Only one foreign currency per transfer. | "QuickBooks accepts only one foreign currency per transfer" |
 
-To fix such a payment: cancel it, amend it with an account the rule allows, and submit the amendment. The amendment goes to QuickBooks, and the Sync Issue of the cancelled payment can be closed.
+To fix such a payment: cancel it, amend it with an account the rule allows, and submit the amendment. The cancel closes the Sync Issue by itself, and the amendment goes to QuickBooks.
 
 The check runs only for the QuickBooks company, on or after the **Sync Start Date**. It reads the account type from **Account Links**, else from the account's parent group (a Bank account under **Current Liabilities** is a credit card). Payment Entries that the pull writes are not checked.
 

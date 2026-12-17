@@ -110,14 +110,18 @@ Since 0.4.6 ERPNext does not stop these payments. Save warns, Submit works, the 
 | Where | Result |
 |---|---|
 | Payment Entry | *Submitted*; **QuickBooks Sync Status** *Error* |
-| Sync Dashboard | open issue for the Payment Entry: "QuickBooks rule: QuickBooks accepts only one foreign currency per payment. … How to fix: cancel ACC-PAY-…, amend it, use an account in USD, and submit it again." |
+| Sync Dashboard | open issue for the Payment Entry: "QuickBooks rule: QuickBooks accepts only one foreign currency per payment. … How to fix: cancel ACC-PAY-…, amend it, use an account in USD, and submit it again." **Next retry** is empty; after 10 minutes **Tries** is still 1 (no automatic retry). |
 | QBO | nothing for this payment |
 
-3. Fix it: **Cancel**, **Amend**, set **Account Paid To** `Checking - UTC`, **Save** (no orange message), **Submit**.
+3. Fix it: **Cancel**.
 
-**Expected:** the amendment is *Synced* (QBO Payment, deposited to Checking). Click **Ignore** on the Sync Issue of the cancelled payment.
+**Expected:** the Sync Issue closes by itself (*Resolved*).
 
-4. Repeat steps 1–2 with **Account Paid To** `Mastercard - UTC`.
+4. **Amend**, set **Account Paid To** `Checking - UTC`, **Save** (no orange message), **Submit**.
+
+**Expected:** the amendment is *Synced* (QBO Payment, deposited to Checking).
+
+5. Repeat steps 1–2 with **Account Paid To** `Mastercard - UTC`.
 
 **Expected:** orange message "QuickBooks can't deposit a customer payment into a credit card account, and Mastercard - UTC is a Credit Card account in QuickBooks. To fix it: use a Bank or Cash account."; submitted; Sync Issue with the same rule and "How to fix".
 

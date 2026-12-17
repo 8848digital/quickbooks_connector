@@ -20,7 +20,8 @@ In each test, create a **Payment Entry** (Accounts > Payment Entry > New), enter
 For tests 1–3, also check:
 
 - Nothing is in QuickBooks for the payment (search the Payment Entry name in QuickBooks).
-- **Fix:** cancel the payment, click **Amend**, set **Account Paid To** to `Checking - UTC`, **Save** (no orange message), **Submit**. The amendment is *Synced*. Close the Sync Issue of the cancelled payment with **Ignore**.
+- The Sync Issue has no **Next retry**. Wait 10 minutes: **Tries** stays 1 (no automatic retry).
+- **Fix:** **Cancel** the payment. The Sync Issue closes by itself (*Resolved*, "The Payment Entry was cancelled; nothing is sent to QuickBooks."). Click **Amend**, set **Account Paid To** to `Checking - UTC`, **Save** (no orange message), **Submit**. The amendment is *Synced*.
 
 ## Accepted by QuickBooks: no message, synced
 

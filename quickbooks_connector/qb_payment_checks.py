@@ -15,6 +15,8 @@ ERPNext never blocks these documents (client decision, #34):
 - Save of a draft shows an orange message (validate).
 - The push stops before it calls QuickBooks and fails with the rule and
   how to fix it (check_before_push); the Sync Issue keeps that message.
+  It is not retried automatically (qb_issues.NO_RETRY_PREFIX) and closes
+  when the Payment Entry is cancelled (on_cancel), before it is amended.
 
 Checked only when QuickBooks is connected, for the QuickBooks company, on or
 after the sync start date. Documents written by the pull are not checked.
@@ -57,6 +59,24 @@ def validate(doc, method=None):
 	frappe.msgprint("<br><br>".join(lines), title=_("QuickBooks will refuse this payment"), indicator="orange")
 
 
+def on_cancel(doc, method=None):
+	"""
+	doc_events on_cancel for Payment Entry: close the Sync Issue of a
+	QuickBooks rule the payment broke; the cancel is the fix (an amendment
+	is a new document).
+
+	Parameters:
+		doc (Document, required): The Payment Entry.
+		method (str, optional): The hook event name passed by Frappe.
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_issues
+
+	qb_issues.close_rule_issues(doc.doctype, doc.name, _("The Payment Entry was cancelled; nothing is sent to QuickBooks."))
+
+
 def check_before_push(doc):
 	"""
 	Raise QuickBooksRule when QuickBooks would refuse the payment, with the
@@ -70,8 +90,10 @@ def check_before_push(doc):
 	"""
 	found = problems(doc)
 	if found:
-		raise QuickBooksRule(" ".join(_("QuickBooks rule: {0} How to fix: cancel {1}, amend it, {2}, and submit it "
-			"again.").format(p.rule, doc.name, p.fix) for p in found))
+		from quickbooks_connector.qb_issues import NO_RETRY_PREFIX
+
+		raise QuickBooksRule(" ".join(_("{0} {1} How to fix: cancel {2}, amend it, {3}, and submit it again.").format(
+			NO_RETRY_PREFIX, p.rule, doc.name, p.fix) for p in found))
 
 
 def applies(doc):
