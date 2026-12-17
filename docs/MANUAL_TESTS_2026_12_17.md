@@ -1,6 +1,6 @@
 <!-- Copyright (c) 2026, 8848 Digital LLP and contributors. For license information, please see license.txt -->
 
-# Manual tests: changes of 17 Dec 2026 (0.4.0 – 0.4.5)
+# Manual tests: changes of 17 Dec 2026 (0.4.0 – 0.4.6)
 
 One example per change, step by step. Run them on `site1.local` with the QuickBooks sandbox ("QBO") connected, company **US Test Co** (USD).
 
@@ -9,16 +9,18 @@ One example per change, step by step. Run them on `site1.local` with the QuickBo
 - **QBO journal list** = QBO > Reports > *Journal*, or search the record id.
 - Use a new supplier for tests B, C and E, for example `MT Supplier 1217` (USD, account `Creditors - UTC`), and the item `Consulting` (or any service item).
 
-| # | Change | Version | PR | On site1.local now? |
-|---|---|---|---|---|
-| A | Documents deleted in QuickBooks | 0.4.0 | #21 | yes |
-| B | Supplier advance paid from Cash, applied to a bill | 0.4.1 | #23 | yes |
-| C | Bill paid from Cash | 0.4.1 | #23 | yes |
-| D | Payment Entry checked before submit | 0.4.2 | #25 | yes |
-| E | Automatic retry: counted, no duplicate journal, no retry without a time | 0.4.3 | #29 | yes |
-| F | Tests refused on site1.local | 0.4.4 | #32 (draft) | yes |
-| G | Refund: Check kept or removed when its link fails | 0.4.5 | #33 (draft) | **no**: run after #33 is deployed |
-| H | Repair script: dry run | – | #29 | yes (dry run only) |
+Before you start, check the version on site1.local: **Help > About** (or `bench version`). Run a test only when the site has its version or later.
+
+| # | Change | Version | PR |
+|---|---|---|---|
+| A | Documents deleted in QuickBooks | 0.4.0 | #21 |
+| B | Supplier advance paid from Cash, applied to a bill | 0.4.1 | #23 |
+| C | Bill paid from Cash | 0.4.1 | #23 |
+| D | Payment Entry that QuickBooks refuses: warning on save, Sync Issue on push | 0.4.6 | #25, #34 |
+| E | Automatic retry: counted, no duplicate journal, no retry without a time | 0.4.3 | #29 |
+| F | Tests refused on site1.local | 0.4.4 | #32 |
+| G | Refund: Check kept or removed when its link fails | 0.4.5 | #33 |
+| H | Repair of ACC-PAY-2026-00185-1: check the result | – | #29 |
 
 ---
 
@@ -93,21 +95,33 @@ Clean up: cancel the Purchase Invoice.
 
 ---
 
-## D. Payment Entry checked before submit (0.4.2)
+## D. Payment Entry that QuickBooks refuses (0.4.2, changed in 0.4.6)
 
-1. Create a Payment Entry: **Payment Type** Receive, **Party** `Test cus 1` (USD), **Account Paid To** `EUR Petty Cash - UTC`, **Paid Amount** 10. **Save**, **Submit**.
+Since 0.4.6 ERPNext does not stop these payments. Save warns, Submit works, the push fails with a Sync Issue that says how to fix it.
 
-**Expected:** Submit stops: "Customer Test cus 1 uses USD, but EUR Petty Cash - UTC is in EUR. QuickBooks accepts only one foreign currency per payment: use an account in USD." (USD is both the company and the customer currency.) The entry stays *Draft*.
+1. Create a Payment Entry: **Payment Type** Receive, **Party** `Test cus 1` (USD), **Account Paid To** `EUR Petty Cash - UTC`, **Paid Amount** 10. Click **Save**.
 
-2. Change **Account Paid To** to `Mastercard - UTC`. **Save**, **Submit**.
+**Expected:** an orange message (it does not stop you): "QuickBooks accepts only one foreign currency per payment. Customer Test cus 1 uses USD, but EUR Petty Cash - UTC is in EUR. To fix it: use an account in USD." and "You can submit it, but the push to QuickBooks will fail with a Sync Issue."
 
-**Expected:** Submit stops: "Mastercard - UTC is a Credit Card account in QuickBooks. QuickBooks can't deposit a customer payment into a credit card account: use a Bank or Cash account."
+2. Click **Submit**. Wait 1 minute and reload.
 
-3. Change **Account Paid To** to `Checking - UTC`. **Save**, **Submit**.
+**Expected**
 
-**Expected:** submitted, then *Synced* (QBO Payment, deposited to Checking).
+| Where | Result |
+|---|---|
+| Payment Entry | *Submitted*; **QuickBooks Sync Status** *Error* |
+| Sync Dashboard | open issue for the Payment Entry: "QuickBooks rule: QuickBooks accepts only one foreign currency per payment. … How to fix: cancel ACC-PAY-…, amend it, use an account in USD, and submit it again." |
+| QBO | nothing for this payment |
 
-Clean up: cancel the Payment Entry. More cases: `docs/MANUAL_TESTS_PAYMENT_SUBMIT_CHECK.md`.
+3. Fix it: **Cancel**, **Amend**, set **Account Paid To** `Checking - UTC`, **Save** (no orange message), **Submit**.
+
+**Expected:** the amendment is *Synced* (QBO Payment, deposited to Checking). Click **Ignore** on the Sync Issue of the cancelled payment.
+
+4. Repeat steps 1–2 with **Account Paid To** `Mastercard - UTC`.
+
+**Expected:** orange message "QuickBooks can't deposit a customer payment into a credit card account, and Mastercard - UTC is a Credit Card account in QuickBooks. To fix it: use a Bank or Cash account."; submitted; Sync Issue with the same rule and "How to fix".
+
+Clean up: cancel the Payment Entries. More cases: `docs/MANUAL_TESTS_PAYMENT_SUBMIT_CHECK.md`.
 
 ---
 
@@ -164,7 +178,7 @@ Clean up: cancel the Payment Entry (removes the Journal), delete the Bill Paymen
 
 ---
 
-## G. Refund: Check kept or removed when its link fails (0.4.5, after #33 is deployed)
+## G. Refund: Check kept or removed when its link fails (0.4.5)
 
 1. Create a Sales Invoice for `Test cus 1`, item `Consulting`, rate **30**. **Submit**, wait for *Synced*.
 2. On it click **Create > Return / Credit Note**. **Submit**, wait for *Synced* (QBO Credit Memo, for example 1140).
@@ -186,20 +200,20 @@ Clean up: cancel the refund, the credit note and the invoice.
 
 ---
 
-## H. Repair script: dry run only
+## H. Repair of ACC-PAY-2026-00185-1: check the result
 
-```bash
-bench --site site1.local execute quickbooks_connector.repairs.issue_28_cash_payment_journals.run
-```
+The repair ran on 17 Dec 2026 (approved). Check:
 
-**Expected:** "DRY RUN" at the top and "Dry run: nothing changed." at the end:
-
-- 14 journals to delete (1040–1065), $205 each, total 2,870, linked transactions none;
-- JournalEntry 1010 and BillPayment 1015 kept;
-- vendor `Greenleaf Nursery Ltd P1` and Undeposited Funds: "QuickBooks after" equals ERPNext;
-- all checks ✓.
-
-Do **not** run it with `{'dry_run': 0}` until it is approved.
+1. In QBO search JournalEntry **1040** and **1065**.
+   **Expected:** not found (deleted, with 1045–1064).
+2. In QBO open JournalEntry **1010** and BillPayment **1015**.
+   **Expected:** both there; 1015 applies Bill 1011 106.25 and Journal 1010 106.25.
+3. Open Payment Entry `ACC-PAY-2026-00185-1`.
+   **Expected:** **QuickBooks Sync Status** *Synced*, **QuickBooks Journal Entry ID** 1010, a comment about the repair.
+4. Sync Dashboard: issue **QBI-01748**.
+   **Expected:** *Resolved*.
+5. Vendor `Greenleaf Nursery Ltd P1` and QBO **Undeposited Funds**.
+   **Expected:** same balance as ERPNext (the reconcile below shows ✓).
 
 ---
 
@@ -224,4 +238,4 @@ Run the balance check and compare with the start:
 bench --site site1.local execute quickbooks_connector.reconcile.run
 ```
 
-Known mismatches before the tests: Travis Waldron (−81), and Greenleaf Nursery Ltd P1 / Undeposited Funds (until the #28 repair runs).
+Known mismatch before the tests: Travis Waldron (−81).

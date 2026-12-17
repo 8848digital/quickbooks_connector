@@ -142,7 +142,9 @@ def push(payment_entry, api=None):
 			pe.name, pe.company, settings.company)}
 	api = api or QuickBooksAPI()
 	try:
-		from quickbooks_connector import qb_deleted
+		from quickbooks_connector import qb_deleted, qb_payment_checks
+
+		qb_payment_checks.check_before_push(pe)  # a QuickBooks rule: fail with the fix, no QuickBooks call
 
 		if qb_deleted.resend_check(DOCTYPE, pe.name, api):  # deleted in QuickBooks: send it again
 			qb_deleted.clear_ids(pe)

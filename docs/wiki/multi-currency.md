@@ -19,7 +19,7 @@ QuickBooks can't turn multicurrency off once it is on, and a customer's or vendo
 | Currencies | Each pull enables the QuickBooks company's currencies in ERPNext and saves today's QuickBooks exchange rate as a **Currency Exchange** record. |
 | Push | Invoices, bills, credit and debit notes and payments are sent with their currency and exchange rate. |
 | Pull | Documents arrive in their currency with the QuickBooks exchange rate. |
-| Bank account currency | QuickBooks allows one foreign currency per transaction. A customer or supplier payment must use a bank account in the company currency or the party currency; a transfer may not be between two different foreign currencies. **Submit** stops other Payment Entries (see [Payment Entry](payment-entry.md#checked-before-submit)). |
+| Bank account currency | QuickBooks allows one foreign currency per transaction. A customer or supplier payment must use a bank account in the company currency or the party currency; a transfer may not be between two different foreign currencies. Other Payment Entries can be submitted, but their push fails with a Sync Issue that says how to fix them (see [Payment Entry](payment-entry.md#payments-quickbooks-refuses)). |
 | Exchange gain or loss | Each system books its own. ERPNext books it when the payment is allocated; the connector doesn't send that journal to QuickBooks. |
 
 ## 3. Example: EUR invoice and payment from QuickBooks
