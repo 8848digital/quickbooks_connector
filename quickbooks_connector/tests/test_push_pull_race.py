@@ -174,3 +174,27 @@ class TestPullSkipsRegisteredPush(unittest.TestCase):
 	def test_unregistered_records_are_built(self):
 		self._journal().assert_called_once()
 		self._payment().assert_called_once()
+
+
+class TestRegistryWithoutRedis(unittest.TestCase):
+	"""Redis restarted or down: no error, the Entity Map and the note decide."""
+
+	def test_lookup_and_post_work_when_redis_fails(self):
+		from quickbooks_connector import qb_push_registry as reg
+
+		broken = mock.Mock(side_effect=ConnectionError("redis down"))
+		with mock.patch.object(frappe.cache, "get_value", broken), mock.patch.object(frappe.cache, "set_value", broken), \
+			mock.patch.object(frappe.cache, "delete_value", broken), mock.patch.object(frappe, "log_error") as log, \
+			mock.patch("quickbooks_connector.qb_entity_map.realm_id", return_value="123"):
+			self.assertIsNone(reg.lookup("Payment", {"Id": "1", "DocNumber": "X"}))
+			saved = reg.post(FakeApi(saved={"Id": "990003"}), "Payment", {"DocNumber": "X"}, "Payment Entry", "PE")
+			self.assertEqual(saved["Id"], "990003")
+		self.assertEqual(log.call_count, 1)
+		frappe.flags.qb_push_registry_logged = False
+
+	def test_keys_expire_after_a_day(self):
+		from quickbooks_connector import qb_push_registry as reg
+
+		with mock.patch.object(frappe.cache, "set_value") as set_value:
+			reg.remember("Payment", "990004", "Payment Entry", "PE")
+		self.assertEqual(set_value.call_args.kwargs["expires_in_sec"], 24 * 3600)

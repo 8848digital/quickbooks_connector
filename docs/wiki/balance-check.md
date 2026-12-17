@@ -2,9 +2,10 @@
 
 The balance check compares every customer's and vendor's balance in QuickBooks with ERPNext, per currency, so you can prove that both systems agree. It only reads: nothing is changed in either system.
 
-It runs two checks:
+It runs three checks:
 - **Net balance** per party: open invoices or bills minus unapplied payments, advances and credits. This is the customer's or vendor's **Balance** in QuickBooks.
 - **Open documents** per party: open invoices or bills only, with the documents that explain a difference.
+- **Accounts**: the balance of every QuickBooks bank, credit card and Undeposited Funds account against the ERPNext account linked to it (general ledger).
 
 ## 1. Run it
 
@@ -45,7 +46,7 @@ This is the result at the end of the [End-to-end example](end-to-end-example.md)
 | ERPNext | Sum of outstanding amounts of submitted Sales / Purchase Invoices (not returns). |
 | Diff | ERPNext − QuickBooks. |
 
-**Expected result:** every line ✓ and **0 mismatch** for all four checks in the summary.
+**Expected result:** every line ✓ and **0 mismatch** for all five checks in the summary.
 
 ### Net balance
 
@@ -57,6 +58,21 @@ The output starts with two blocks, **Net Customers** and **Net Vendors**, in the
 ```
 
 A negative balance is money the party has paid in advance (or a credit). Journals, deductions and supplier advances show as QuickBooks 0.00 in these detail lines; only their total counts in the net balance.
+
+### Accounts
+
+The last block compares money accounts:
+
+```text
+=== Accounts (QuickBooks balance vs ERPNext GL, account currency)
+  QuickBooks account                 ERPNext account                Ccy   QuickBooks     ERPNext      Diff
+✓ Checking                           Checking - UTC                 USD      1181.20     1181.20      0.00
+✓ Savings                            Savings - UTC                  USD       865.00      865.00      0.00
+✗ Undeposited Funds                  Cash - UTC                     USD      6942.94     7057.94   -115.00
+✓ Visa                               Visa - UTC                     USD      -351.40     -351.40      0.00
+```
+
+Amounts are in the account currency; a credit card shows a negative balance (money owed) on both sides. A ✗ line means a bank movement is in one system only: a deposit, transfer, card payment, sales receipt, refund or sales tax payment not pulled yet (see [Bank, cash and card movements](bank-cash-and-card-movements.md)), or a payment on another account. Pull, then compare the account register in QuickBooks with the ERPNext General Ledger for that account.
 
 ## 3. What to do with a mismatch
 

@@ -16,6 +16,9 @@ outstanding > 0, same company). Every mismatch is broken down by document:
   voided / deleted there)
 - open in both with a different balance
 
+3. Bank, cash and card accounts: QuickBooks balance against the ERPNext GL
+   of the linked account (reconcile_accounts.py).
+
 Nothing is written: QuickBooks is only queried (GET) and ERPNext only read.
 The one possible write is the normal access-token refresh.
 """
@@ -50,6 +53,9 @@ def run(company=None):
 		qbo = _qbo_open(api, entity)
 		erp = _erp_open(doctype, party_field, company)
 		summary[label] = _compare(label, entity, party_ref, doctype, party_doctype, party_field, qbo, erp, home)
+	from quickbooks_connector.reconcile_accounts import compare_accounts
+
+	summary["Accounts"] = compare_accounts(api, company, settings)
 	print("\nSummary: " + " · ".join(f"{k}: {v['match']} match, {v['mismatch']} mismatch" for k, v in summary.items()))
 	return summary
 

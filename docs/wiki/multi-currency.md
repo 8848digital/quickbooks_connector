@@ -44,7 +44,7 @@ Berlin Gartenbau has an ERPNext invoice of €100 at 1.10 and pays €60 at 1.12
 See [Payment Entry](payment-entry.md#example-eur-customer).
 
 :::note
-A foreign-currency payment can go into a home-currency (USD) bank account. Transfers between a USD and a EUR account are refused by QuickBooks.
+A foreign-currency payment can go into a home-currency (USD) bank account. A transfer between a USD and a EUR account is sent in EUR and accepted; QuickBooks refuses a transfer between two different foreign currencies. See [Bank, cash and card movements](bank-cash-and-card-movements.md#3-transfers).
 :::
 
 ## Related topics

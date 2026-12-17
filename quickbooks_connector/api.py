@@ -436,22 +436,37 @@ def new_request_id():
     return uuid.uuid4().hex
 
 
-def _fault_codes(body):
+def _fault_errors(body):
+    """
+    The error list of a QuickBooks fault body. Most endpoints write
+    {"Fault": {"Error": [{"Message", "Detail", "code"}]}}; some (a GET of a
+    deleted Transfer) write the same keys in lower case.
+
+    Parameters:
+        body (str, optional): The response text.
+
+    Returns:
+        list: Error dicts with Message, Detail and code keys; [] when the body is not a fault.
+    """
     try:
-        return {str(err.get("code")) for err in (json.loads(body or "").get("Fault") or {}).get("Error") or []}
+        data = json.loads(body or "")
+        fault = data.get("Fault") or data.get("fault") or {}
+        errors = fault.get("Error") or fault.get("error") or []
     except (ValueError, AttributeError):
-        return set()
+        return []
+    return [{"Message": e.get("Message") or e.get("message"), "Detail": e.get("Detail") or e.get("detail"),
+        "code": e.get("code")} for e in errors if isinstance(e, dict)]
+
+
+def _fault_codes(body):
+    return {str(err.get("code")) for err in _fault_errors(body)}
 
 
 def qb_fault_message(body):
     """'QuickBooks error 6240: Duplicate Name Exists Error - The name ...' from
     a QuickBooks Fault JSON body, or None when the body is not a Fault."""
-    try:
-        errors = (json.loads(body or "").get("Fault") or {}).get("Error") or []
-    except (ValueError, AttributeError):
-        return None
     parts = []
-    for err in errors:
+    for err in _fault_errors(body):
         text = err.get("Message") or ""
         if err.get("Detail"):
             text = f"{text} - {err['Detail']}" if text else err["Detail"]
@@ -1545,6 +1560,12 @@ def create_qb_invoice_from_sales_invoice(si):
 
     if getattr(si, "quickbooks_id", None):
         return {"qb_invoice_id": si.quickbooks_id, "skipped": True}
+    if cint(getattr(si, "is_pos", 0)):
+        # an Invoice would show it unpaid in QuickBooks; SalesReceipt push is on the backlog
+        msg = _("Not supported yet: paid (POS) Sales Invoice to QuickBooks SalesReceipt. Record the sale in "
+            "QuickBooks as a sales receipt, or use an unpaid invoice and a Payment Entry.")
+        _mark_sales_invoice_sync_error(si, msg)
+        frappe.throw(msg)
 
     settings = get_settings()
     api = QuickBooksAPI()

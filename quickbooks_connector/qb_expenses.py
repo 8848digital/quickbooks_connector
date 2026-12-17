@@ -46,6 +46,10 @@ def is_refund(record):
 
 
 def apply_purchase(ctx, record):
+	reason = pushed_refund(record)
+	if reason:
+		ctx.note("skipped", ENTITY, record, reason)
+		return
 	found = linked(record["Id"])
 	token = str(record.get("SyncToken"))
 	if found:
@@ -76,6 +80,28 @@ def apply_purchase(ctx, record):
 	new.submit()
 	_record(new, record)
 	ctx.note("created", ENTITY, record, "created", new.name, doctype=new.doctype)
+
+
+def pushed_refund(record):
+	"""
+	Why a QuickBooks Purchase must not be pulled: a Check pushed for an
+	ERPNext refund Payment Entry (qb_refund_push), or None.
+
+	Parameters:
+		record (dict, required): The QuickBooks Purchase.
+
+	Returns:
+		str | None
+	"""
+	from quickbooks_connector import qb_entity_map, qb_push_registry
+
+	row = qb_entity_map.get(ENTITY, record["Id"])
+	if row and row.reference_doctype == "Payment Entry":
+		return _("linked to Payment Entry {0}").format(row.reference_name)
+	origin = qb_push_registry.pushed_from_erpnext(ENTITY, record, ("Payment Entry",))
+	if origin and not row:
+		return _("pushed from ERPNext {0} {1} (push still saving its link)").format(*origin)
+	return None
 
 
 def cancel_deleted(ctx, record):

@@ -10,7 +10,9 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | A customer **Payment** can't be voided through the connection. | It is **set to $0**, which frees the invoices the same way. |
 | A customer or vendor can't be made inactive while it has an open balance. | The other changes are saved; a Sync Issue explains why it stays active. |
 | A customer and a vendor can't share a name. | The push fails with "Duplicate Name Exists"; rename and Retry. |
-| A transfer between a **USD** and a **EUR** account is refused. | – |
+| A transfer between two **different foreign currencies** (EUR → GBP) is refused. (USD ↔ EUR is accepted when sent in EUR.) | The push stops with "QuickBooks doesn't allow transfers between currencies — use a Journal Entry". |
+| The **sales tax payment** API is "not supported for this region" (US). | Sales tax payments are found in the Transaction List report and pulled as Journal Entries. |
+| A **refund receipt** needs item lines. | A refund pushed from ERPNext is a **Check** (customer) or **Deposit** (supplier), linked to its credit or debit note. |
 | Reference numbers longer than **21 characters** are refused. | Longer numbers are shortened automatically. |
 | Multicurrency can't be turned off once on. | Test on a sandbox first. |
 
@@ -22,9 +24,9 @@ These items are **not built yet**. They are planned for the next days of the cur
 
 | Coming next | Today |
 |---|---|
-| **Internal Transfer** → QuickBooks Transfer | "Not supported yet" Sync Issue. |
-| **Refunds** (pay a customer, receive from a supplier) | "Not supported yet" Sync Issue. |
-| Pull of QuickBooks **Deposits**, **Transfers**, **Refund Receipts**, **Sales Receipts**, **Credit Card Payments** and **Sales Tax Payments** | Not pulled yet, and no Sync Issue. Until they are, the **bank, cash and credit card balances differ** between the two systems by these records. Customer and vendor balances are not affected. Book them in ERPNext by hand if you need the bank balance to match now. |
+| Paid (**Is POS**) Sales Invoice → QuickBooks **Sales Receipt** | "Not supported yet" Sync Issue (not sent as an unpaid invoice). |
+| Refund allocations changed **after** the refund was sent | Not sent again: cancel and amend the refund. |
+| A **sales tax payment deleted** in QuickBooks | Not reported by QuickBooks: cancel its Journal Entry by hand. |
 | Merging records, sub-customers / jobs, accounts and classes | Not synced. A merge opens a "Not supported yet" Sync Issue. |
 | **Webhooks** (instant pull instead of every 5 minutes) | Pull every 5 minutes or on the button. |
 
@@ -36,6 +38,7 @@ These items are **not built yet**. They are planned for the next days of the cur
 | **Journal Entry** push and pull, and Payment Entries that pay a Journal Entry (15 Dec) | [Journal Entry](journal-entry.md) |
 | **Net balance per party** in the balance check (15 Dec) | [Balance check](balance-check.md) |
 | **Customers, suppliers and items both ways**: renames, addresses, contacts, payment terms, item prices, conflicts (16 Dec) | [Customers, suppliers and items](customers-suppliers-and-items.md) |
+| **Bank, cash and card movements**: deposits, transfers both ways, credit card payments, sales receipts, refunds both ways, sales tax payments (16 Dec) | [Bank, cash and card movements](bank-cash-and-card-movements.md) |
 | **Bank / card account of pulled payments** from the QuickBooks account; one push per document at a time; no duplicate documents when two pulls meet; ignored Sync Issues stay ignored; credit entries cancelled with their QuickBooks payment; pulled journals never deleted in QuickBooks (15 Dec) | [Payments from QuickBooks](payments-from-quickbooks.md), [Payment Entry](payment-entry.md), [Sync Dashboard and Sync Issues](sync-dashboard-and-sync-issues.md), [Journal Entry](journal-entry.md) |
 
 Still not synced for Journal Entries: rows in two or more currencies, and parties other than Customer and Supplier (a Sync Issue says so).

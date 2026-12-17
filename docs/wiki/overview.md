@@ -19,7 +19,10 @@ The QuickBooks Connector keeps ERPNext and QuickBooks Online in step, so your ac
 | Account | ✅ Created when a payment needs it | ✅ **Sync Accounts**; created when a pulled document needs it | |
 | Journal Entry | ✅ Journal Entry (submit, amend, cancel); invoice references linked by a $0 payment | ✅ Journal Entry (new, edit, delete) | See [Journal Entry](journal-entry.md) |
 | Payment Reconciliation, Unreconcile Payment | ✅ The payment or credit is re-linked | ✅ Link changes re-link the same Payment Entry | See [Reconciliation](reconciliation.md) |
-| Internal Transfer, refunds | Coming next | Coming next | See [Limitations and roadmap](limitations-and-roadmap.md) |
+| Payment Entry, Internal Transfer | ✅ Transfer | ✅ Transfer, credit card payment | See [Bank, cash and card movements](bank-cash-and-card-movements.md) |
+| Refunds (Pay to a Customer, Receive from a Supplier) | ✅ Check / Deposit, linked to the credit or debit note | ✅ Refund receipt → credit note + refund Payment Entry | See [Bank, cash and card movements](bank-cash-and-card-movements.md) |
+| Bank deposit, sales tax payment | – | ✅ Journal Entry | |
+| Sales receipt | Not yet (Sync Issue) | ✅ Paid Sales Invoice (Is POS) | |
 
 ## 2. How it works
 

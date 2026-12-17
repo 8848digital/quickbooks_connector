@@ -90,7 +90,7 @@
     "fieldname": "quickbooks_entity",
     "fieldtype": "Select",
     "label": "QuickBooks Entity",
-    "options": "\nInvoice\nCreditMemo",
+    "options": "\nInvoice\nCreditMemo\nSalesReceipt\nRefundReceipt",
     "insert_after": "quickbooks_id",
     "read_only": 1,
     "no_copy": 1,
@@ -263,7 +263,7 @@
     "insert_after": "quickbooks_id",
     "read_only": 1,
     "no_copy": 1,
-    "options": "\nPurchase\nCreditApplication\nJournalEntry"
+    "options": "\nPurchase\nCreditApplication\nJournalEntry\nDeposit\nTransfer"
   },
   {
     "doctype": "Custom Field",
@@ -332,7 +332,7 @@
     "label": "QuickBooks Entity",
     "read_only": 1,
     "no_copy": 1,
-    "options": "\nPayment\nBillPayment\nJournalEntry",
+    "options": "\nPayment\nBillPayment\nJournalEntry\nTransfer\nCreditCardPayment\nRefundReceipt\nDeposit\nPurchase",
     "insert_after": "quickbooks_section"
   },
   {
@@ -345,6 +345,17 @@
     "read_only": 1,
     "no_copy": 1,
     "insert_after": "quickbooks_entity"
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Payment Entry-quickbooks_id",
+    "dt": "Payment Entry",
+    "fieldname": "quickbooks_id",
+    "fieldtype": "Data",
+    "label": "QuickBooks ID (transfer, card payment, refund)",
+    "read_only": 1,
+    "no_copy": 1,
+    "insert_after": "quickbooks_journal_id"
   },
   {
     "doctype": "Custom Field",

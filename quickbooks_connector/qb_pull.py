@@ -8,6 +8,11 @@
 | VendorCredit | Purchase Invoice (return)   |
 | Purchase     | Purchase Invoice / Journal Entry (qb_expenses) |
 | JournalEntry | Journal Entry (qb_journal_pull) |
+| SalesReceipt | Sales Invoice, paid (is_pos, qb_sales_receipts) |
+| RefundReceipt | Sales Invoice return + refund Payment Entry (qb_refund_receipts) |
+| Deposit      | Journal Entry (qb_bank_journals) |
+| Transfer     | Payment Entry Internal Transfer / Journal Entry (qb_bank_transfers) |
+| CreditCardPayment | Payment Entry Internal Transfer, bank → card (qb_bank_transfers) |
 
 run_pull() reads records changed since `last_pull_at` and, per record:
 - not in ERPNext yet: creates the submitted document, with the party,
@@ -29,6 +34,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
+from quickbooks_connector import qb_refund_receipts, qb_sales_receipts
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 PAGE_SIZE = 100
@@ -60,9 +66,24 @@ SPECS = {
 	"JournalEntry": Spec("JournalEntry", "Journal Entry", 0, "", "", "journal entry"),
 	"Payment": Spec("Payment", "Payment Entry", 0, "Customer", "CustomerRef", "payment"),
 	"BillPayment": Spec("BillPayment", "Payment Entry", 0, "Supplier", "VendorRef", "bill payment"),
+	"SalesReceipt": Spec("SalesReceipt", "Sales Invoice", 0, "Customer", "CustomerRef", "sales receipt"),
+	"RefundReceipt": Spec("RefundReceipt", "Sales Invoice", 1, "Customer", "CustomerRef", "refund receipt"),
 }
 # documents first, payments last (they allocate to the documents)
-PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "JournalEntry", "Payment", "BillPayment")
+PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "SalesReceipt", "RefundReceipt", "JournalEntry",
+	"Payment", "BillPayment", "Deposit", "Transfer", "CreditCardPayment")
+# entities QuickBooks can void (TotalAmt 0, note "Voided"): a void cancels like a delete
+VOIDABLE_ENTITIES = ("Invoice", "SalesReceipt", "RefundReceipt")
+# QuickBooks bank records -> the function that pulls them (qb_bank_journals.apply):
+# deletes cancel through qb_bank_journals.cancel_deleted
+BANK_ENTITIES = {
+	"Deposit": "quickbooks_connector.qb_bank_journals.apply_deposit",
+	"Transfer": "quickbooks_connector.qb_bank_transfers.apply_transfer",
+	"CreditCardPayment": "quickbooks_connector.qb_bank_transfers.apply_card_payment",
+}
+# entity name in the endpoint / query / CDC -> key QuickBooks puts its records under
+# (sandbox, 16 Dec: CreditCardPayment records come back as "CreditCardPaymentTxn")
+RESPONSE_KEYS = {"CreditCardPayment": "CreditCardPaymentTxn"}
 DOCUMENT_ENTITIES = ("Invoice", "CreditMemo", "Bill", "VendorCredit")
 PAYMENT_ENTITIES = ("Payment", "BillPayment")
 # LinkedTxn.TxnType on an Invoice / Bill / credit -> payment entity
@@ -125,7 +146,7 @@ def _run_pull():
 			for record in query_changed(ctx.api, entity, since):
 				pull_master(entity, record, fn)
 		for entity in PULL_ORDER:
-			for record in query_changed(ctx.api, entity, since):
+			for record in fetch_changed(ctx, entity, since):
 				ctx.process(entity, record)
 		pull_deleted_and_voided(ctx, max(since, add_days(started, -CDC_MAX_DAYS)))
 	finally:
@@ -186,7 +207,7 @@ def run_import(since=None):
 					outcome = pull_master(entity, record, fn)
 					counts[outcome] = counts.get(outcome, 0) + 1
 			for entity in PULL_ORDER:
-				for record in query_changed(ctx.api, entity, since):
+				for record in fetch_changed(ctx, entity, since):
 					ctx.process(entity, record)
 			pull_deleted_and_voided(ctx, max(since, add_days(now_datetime(), -CDC_MAX_DAYS)))
 		finally:
@@ -279,7 +300,7 @@ def pull_deleted_and_voided(ctx, since):
 	for cdc in response.get("CDCResponse", []):
 		for block in cdc.get("QueryResponse", []):
 			for entity in PULL_ORDER:
-				for record in block.get(entity, []):
+				for record in records_of(block, entity):
 					deleted = record.get("status") == "Deleted"
 					if entity in PAYMENT_ENTITIES:
 						if deleted:
@@ -292,6 +313,13 @@ def pull_deleted_and_voided(ctx, since):
 							ctx.run_in_savepoint(entity, record, lambda r=record: qb_expenses.cancel_deleted(ctx, r),
 								operation="Delete")
 						continue
+					if entity in BANK_ENTITIES:
+						if deleted:
+							from quickbooks_connector import qb_bank_journals
+
+							ctx.run_in_savepoint(entity, record, lambda e=entity, r=record: qb_bank_journals.cancel_deleted(ctx, e, r),
+								operation="Delete")
+						continue
 					if entity == "JournalEntry":
 						if deleted:
 							from quickbooks_connector import qb_journal_pull
@@ -299,7 +327,7 @@ def pull_deleted_and_voided(ctx, since):
 							ctx.run_in_savepoint(entity, record, lambda r=record: qb_journal_pull.cancel_deleted(ctx, r),
 								operation="Delete")
 						continue
-					if not (deleted or (entity == "Invoice" and is_voided(record))):
+					if not (deleted or (entity in VOIDABLE_ENTITIES and is_voided(record))):
 						continue
 					spec = SPECS[entity]
 					linked = linked_doc(spec, str(record.get("Id")))
@@ -330,6 +358,84 @@ def _cancel_deleted_payment(ctx, entity, record):
 
 		if qb_journal_links.linked_journal(entity, record.get("Id")):  # a $0 payment that linked journals (G4)
 			ctx.run_in_savepoint(entity, record, lambda: qb_journal_links.deleted(entity, record), operation="Delete")
+
+
+def import_entities(entities, since, dry_run=1):
+	"""
+	Pull the given QuickBooks entity types changed since a date, through the
+	normal pull: for records older than the pull cursor, for example after
+	an update adds a new entity type (Deposit, Transfer, ...).
+
+	    bench --site <site> execute quickbooks_connector.qb_pull.import_entities \
+	        --kwargs "{'entities': ['Deposit'], 'since': '2026-01-01'}"
+
+	Parameters:
+		entities (list, required): QuickBooks entity names.
+		since (str, required): Date or datetime.
+		dry_run (int, optional): 1 (default) lists the records not in ERPNext yet and changes nothing.
+
+	Returns:
+		dict: The plan (dry run) or the pull summary.
+	"""
+	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.api import QuickBooksAPI, get_settings, log_action
+
+	if isinstance(entities, str):
+		entities = frappe.parse_json(entities) if entities.startswith("[") else [entities]
+	ctx = PullContext(QuickBooksAPI(), get_settings())
+	since = get_datetime(since)
+	if int(dry_run):
+		plan = []
+		for entity in entities:
+			for record in fetch_changed(ctx, entity, since):
+				row = qb_entity_map.get(entity, record["Id"])
+				plan.append({"entity": entity, "qb_id": record["Id"], "date": record.get("TxnDate"),
+					"amount": record.get("TotalAmt", record.get("Amount")),
+					"in_erpnext": f"{row.reference_doctype} {row.reference_name}" if row else None})
+		print(frappe.as_json({"dry_run": 1, "records": plan}))
+		return {"dry_run": 1, "records": plan}
+	frappe.flags.in_quickbooks_pull = True
+	try:
+		for entity in entities:
+			for record in fetch_changed(ctx, entity, since):
+				ctx.process(entity, record)
+	finally:
+		frappe.flags.in_quickbooks_pull = False
+	frappe.db.commit()
+	summary = ctx.summary()
+	log_action("QuickBooks Import (entities)", {"entities": entities, "since": str(since), **summary},
+		status="Failed" if summary["failed"] else "Success", entity_type="Transactions")
+	frappe.db.commit()
+	return summary
+
+
+def fetch_changed(ctx, entity, since):
+	"""
+	Records of an entity changed since a datetime (query_changed, or the
+	entity's own finder for records the query can't list).
+
+	Parameters:
+		ctx (PullContext, required): The running pull.
+		entity (str, required): QuickBooks entity.
+		since (datetime, required): Changed after.
+
+	Returns:
+		list: QuickBooks records.
+	"""
+	rows = list(query_changed(ctx.api, entity, since))
+	if entity == "Transfer":  # sales tax payments: Transfers the query doesn't list (qb_bank_transfers)
+		from quickbooks_connector import qb_bank_transfers
+
+		seen = {str(r["Id"]) for r in rows}
+		try:
+			rows += [r for r in qb_bank_transfers.sales_tax_payments(ctx.api, since) if str(r["Id"]) not in seen]
+		except Exception as e:  # the report is extra: the rest of the pull goes on, the next pull tries again
+			frappe.clear_messages()
+			from quickbooks_connector.api import log_action
+
+			log_action("QuickBooks sales tax payments not read", {"error": str(e)[:500], "since": str(since)},
+				status="Failed", entity_type="Transfer")
+	return rows
 
 
 def pull_one(entity, record):
@@ -377,11 +483,42 @@ def query_changed(api, entity, since):
 		)
 		rows = api.make_request("query", params={"query": sql, "minorversion": MINOR_VERSION}).get(
 			"QueryResponse", {}
-		).get(entity, [])
+		)
+		rows = records_of(rows, entity)
 		yield from rows
 		if len(rows) < PAGE_SIZE:
 			return
 		start += PAGE_SIZE
+
+
+def records_of(response, entity):
+	"""
+	The records of an entity in a query or CDC response block.
+
+	Parameters:
+		response (dict, required): QueryResponse block.
+		entity (str, required): Entity name as sent (e.g. "CreditCardPayment").
+
+	Returns:
+		list
+	"""
+	return response.get(entity) or response.get(RESPONSE_KEYS.get(entity, entity)) or []
+
+
+def fetch_one(api, entity, qbo_id):
+	"""
+	One QuickBooks record by id, or None when it is gone (error 610).
+
+	Parameters:
+		api (QuickBooksAPI, required): The QuickBooks client.
+		entity (str, required): Entity name (e.g. "CreditCardPayment").
+		qbo_id (str, required): QuickBooks id.
+
+	Returns:
+		dict | None
+	"""
+	response = api.make_request(f"{entity.lower()}/{qbo_id}", params={"minorversion": MINOR_VERSION}, missing_ok=True)
+	return response.get(entity) or response.get(RESPONSE_KEYS.get(entity, entity))
 
 
 def query_changed_invoices(api, since):
@@ -434,7 +571,9 @@ class PullContext:
 		}
 
 	def note(self, bucket, entity, record, reason, name=None, doctype=None):
-		spec = SPECS[entity]
+		from quickbooks_connector.qb_entity_map import ENTITY_DOCTYPE
+
+		spec = SPECS.get(entity) or frappe._dict(doctype=doctype or ENTITY_DOCTYPE.get(entity))
 		getattr(self, bucket).append({
 			"entity": entity,
 			"doctype": doctype or spec.doctype,
@@ -545,6 +684,8 @@ class PullContext:
 			operation="Update", status="Partial", error_type=error_type)
 
 	def apply(self, entity, record):
+		if entity in BANK_ENTITIES:
+			return frappe.get_attr(BANK_ENTITIES[entity])(self, record)
 		if entity == "Purchase":
 			from quickbooks_connector import qb_expenses
 
@@ -561,7 +702,7 @@ class PullContext:
 		linked = linked_doc(spec, str(record["Id"]))
 		if linked:
 			return self.on_linked(spec, record, linked)
-		if entity == "Invoice" and is_voided(record):
+		if entity in VOIDABLE_ENTITIES and is_voided(record):
 			self.note("skipped", entity, record, "voided in QuickBooks, not in ERPNext")
 			return
 		doc_number = record.get("DocNumber")
@@ -576,7 +717,7 @@ class PullContext:
 
 	def on_linked(self, spec, record, linked):
 		"""Record already in ERPNext (pulled earlier or pushed by us)."""
-		if spec.entity == "Invoice" and linked.docstatus == 1 and is_voided(record):
+		if spec.entity in VOIDABLE_ENTITIES and linked.docstatus == 1 and is_voided(record):
 			return self.cancel_linked(spec, linked.name, record, "Voided")
 		token = str(record.get("SyncToken"))
 		stored = frappe.db.get_value(spec.doctype, linked.name, "quickbooks_sync_token")
@@ -611,6 +752,10 @@ class PullContext:
 			qb_entity_map.record(spec.doctype, name, spec.entity, record, "Pull")
 			self.note("updated", spec.entity, record, "edited in QuickBooks (not financial): remarks/token updated", name)
 			return
+		if spec.entity in qb_sales_receipts.POS_ENTITIES:  # paid in the invoice itself: no Payment Entry to move
+			return self.amend_from_qbo(spec, doc, record, changes)
+		if spec.entity in qb_refund_receipts.REFUND_ENTITIES:  # its refund payment is made again, not moved
+			return qb_refund_receipts.amend(self, spec, doc, record, changes)
 		if has_payments(doc) and self._only_paid_by_payment_entries(doc):
 			return self.amend_with_payments(spec, doc, record, changes)
 		if has_payments(doc):
@@ -699,7 +844,9 @@ class PullContext:
 
 		from quickbooks_connector import qb_payments
 
-		doc = frappe.get_doc(spec.doctype, name)
+		if spec.entity in qb_refund_receipts.REFUND_ENTITIES:
+			qb_refund_receipts.cancel_refunds(name)  # cancelled with it, not kept as an advance
+		doc = frappe.get_doc(spec.doctype, name)  # after the refunds: they change its outstanding amount
 		cancelled = qb_payments.cancel_payments(qb_payments.payments_of(spec.doctype, name))
 		if cancelled:
 			doc.reload()  # cancelling the payments updated its outstanding amount
@@ -727,6 +874,8 @@ class PullContext:
 		from quickbooks_connector.api import log_action
 
 		qb_entity_map.record(spec.doctype, doc.name, spec.entity, record, "Pull", origin="QuickBooks")
+		if spec.entity in qb_refund_receipts.REFUND_ENTITIES:
+			qb_refund_receipts.make_refund_payment(self, doc, record)
 		mismatch = check_totals(doc, record)
 		if mismatch:
 			self.partial(spec, record, doc.name, mismatch, "Total Mismatch")
@@ -852,6 +1001,8 @@ class PullContext:
 			if not spec.selling:
 				row.update({"category": "Total", "add_deduct_tax": "Add"})
 			doc.append("taxes", row)
+		if spec.entity in qb_sales_receipts.POS_ENTITIES:
+			qb_sales_receipts.add_payment(self, doc, record, currency, sign)
 		return doc
 
 	# kept for callers/tests of the invoice-only version
@@ -1037,6 +1188,10 @@ def financial_changes(doc, record, spec=None):
 	party_qb_id = frappe.db.get_value(spec.party_type, getattr(doc, party_field), "quickbooks_id")
 	if str((record.get(spec.party_ref) or {}).get("value")) != str(party_qb_id):
 		changes.append("customer" if spec.selling else "vendor")
+	if spec.entity in qb_sales_receipts.POS_ENTITIES and qb_sales_receipts.deposit_changed(doc, record):
+		changes.append("deposit account")
+	if spec.entity in qb_refund_receipts.REFUND_ENTITIES and qb_refund_receipts.refund_account_changed(doc, record):
+		changes.append("refund account")
 	return changes
 
 

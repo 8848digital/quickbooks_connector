@@ -341,6 +341,8 @@ def _retry_pull(issue):
 		finally:
 			frappe.flags.in_quickbooks_pull = False
 		return
+	if issue.qbo_entity in qb_pull.BANK_ENTITIES:
+		return _retry_bank_pull(ctx, issue)
 	spec = qb_pull.SPECS.get(issue.qbo_entity)
 	if not spec:
 		frappe.throw(_("Retry is not available for QuickBooks {0}").format(issue.qbo_entity))
@@ -371,6 +373,37 @@ def _retry_pull(issue):
 		record = ctx.api.make_request(f"{spec.entity.lower()}/{issue.qbo_id}",
 			params={"minorversion": MINOR_VERSION}).get(spec.entity)
 		ctx.process(spec.entity, record)
+	finally:
+		frappe.flags.in_quickbooks_pull = False
+
+
+def _retry_bank_pull(ctx, issue):
+	"""
+	Retry the pull of a Deposit, Transfer or CreditCardPayment: pull it again,
+	or cancel its document when QuickBooks deleted it.
+
+	Parameters:
+		ctx (PullContext, required): A pull context.
+		issue (Document, required): The Sync Issue.
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_bank_journals, qb_pull
+
+	entity = issue.qbo_entity
+	record = None if issue.operation in ("Delete", "Void") else qb_pull.fetch_one(ctx.api, entity, issue.qbo_id)
+	frappe.flags.in_quickbooks_pull = True
+	try:
+		if record:
+			ctx.process(entity, record)
+			return
+		gone = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
+		cancelled = []
+		ctx.run_in_savepoint(entity, gone, lambda: cancelled.append(qb_bank_journals.cancel_deleted(ctx, entity, gone)),
+			operation="Delete")
+		if not any(cancelled) and not ctx.failed:
+			resolve("Pull", entity=entity, qbo_id=issue.qbo_id, note=_("Nothing left to cancel."))
 	finally:
 		frappe.flags.in_quickbooks_pull = False
 
