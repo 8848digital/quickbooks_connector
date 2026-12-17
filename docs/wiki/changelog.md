@@ -5,6 +5,7 @@ What changed in the connector, newest first.
 ## 17 Dec 2026: Automatic retry fixed (0.4.3)
 
 - **Fixed:** an open Sync Issue whose automatic retry failed with an error was retried every 5 minutes without end, and its **Tries** and **Next retry** didn't change. A failed retry now counts as a try and waits 1 min, 5 min, 30 min, 2 h and 6 h, then waits for you.
+- **Fixed:** an open Sync Issue with no **Next retry** (after the last try, or a *Deleted in QuickBooks* issue) was still retried every 5 minutes. It now waits for **Retry**. A retry that ends without an error but leaves the issue open also counts as a try.
 - **Fixed:** a supplier payment from **Cash - UTC** whose $0 Bill Payment failed made a new QuickBooks journal at each retry. The journal is now kept with the Payment Entry, and a retry only makes the link again.
 
 ## 17 Dec 2026: Payment Entry checked before submit (0.4.2)

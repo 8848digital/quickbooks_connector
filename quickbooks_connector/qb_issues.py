@@ -14,7 +14,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, cint, now_datetime
+from frappe.utils import add_to_date, cint, get_datetime, now_datetime
 
 DOCTYPE = "QuickBooks Sync Issue"
 BACKOFF_MINUTES = (1, 5, 30, 120, 360)
@@ -299,15 +299,38 @@ def retry_due():
 	settings = get_settings()
 	if not settings.is_connected or not cint(settings.get("auto_retry_failed") if settings.get("auto_retry_failed") is not None else 1):
 		return
-	names = frappe.get_all(DOCTYPE, filters={"resolution": "Open", "next_retry_at": ["<=", now_datetime()]},
-		pluck="name", order_by="next_retry_at asc", limit=RETRY_BATCH)
+	now = now_datetime()
+	# "is set": Frappe compares an empty Datetime as 0001-01-01, so an issue with
+	# no next retry (after the last step, or paused) was due every 5 minutes
+	names = frappe.get_all(DOCTYPE, filters=[["resolution", "=", "Open"], ["next_retry_at", "is", "set"],
+		["next_retry_at", "<=", now]], pluck="name", order_by="next_retry_at asc", limit=RETRY_BATCH)
 	for name in names:
 		try:
 			_retry(name)
 		except Exception as e:
 			frappe.db.rollback()
 			_count_failed_retry(name, e)
+		else:
+			_count_if_still_due(name, now)
 		frappe.db.commit()
+
+
+def _count_if_still_due(name, started):
+	"""
+	A retry that ended without an error but left the issue open and due
+	(nothing recorded a new failure, nothing resolved it) counts as an
+	attempt too, or it would run again every 5 minutes.
+
+	Parameters:
+		name (str, required): The Sync Issue.
+		started (datetime, required): When this run of retry_due started.
+
+	Returns:
+		None
+	"""
+	row = frappe.db.get_value(DOCTYPE, name, ["resolution", "next_retry_at"], as_dict=True)
+	if row and row.resolution == "Open" and row.next_retry_at and get_datetime(row.next_retry_at) <= started:
+		_count_failed_retry(name, None)
 
 
 def _count_failed_retry(name, error):
@@ -319,7 +342,7 @@ def _count_failed_retry(name, error):
 
 	Parameters:
 		name (str, required): The Sync Issue.
-		error (Exception, required): What the retry raised.
+		error (Exception, optional): What the retry raised; None keeps the message.
 
 	Returns:
 		None
@@ -329,7 +352,7 @@ def _count_failed_retry(name, error):
 		frappe.db.set_value(DOCTYPE, name, {
 			"attempts": attempts,
 			"last_seen": now_datetime(),
-			"message": str(error)[:2000] or frappe.db.get_value(DOCTYPE, name, "message"),
+			"message": (str(error)[:2000] if error else "") or frappe.db.get_value(DOCTYPE, name, "message"),
 			"next_retry_at": add_to_date(now_datetime(), minutes=BACKOFF_MINUTES[attempts - 1])
 				if attempts <= len(BACKOFF_MINUTES) else None,
 		}, update_modified=True)
