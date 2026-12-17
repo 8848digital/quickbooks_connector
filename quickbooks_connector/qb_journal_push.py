@@ -11,8 +11,11 @@
 | Exchange Rate Revaluation, Exchange Gain Or Loss   | not sent: QuickBooks books its own          |
 
 Accounts go through Account Links / the Entity Map and are created in
-QuickBooks when missing. One currency per Journal Entry: every row in the
-company currency, or every row in one foreign currency at one rate.
+QuickBooks when missing. Currencies: the company currency and at most one
+foreign currency, at one rate (QuickBooks allows no more). A Journal Entry
+with a foreign row is sent in that currency (CurrencyRef, ExchangeRate);
+its company-currency rows are converted into it (amount / rate), and a
+rounding cent goes on the largest converted row so the journal balances.
 Cancel removes the links, then deletes the JournalEntry (sandbox V9: never
 delete a JournalEntry a payment still applies). An amendment updates the same
 JournalEntry while it still exists in QuickBooks, else creates one.
@@ -187,7 +190,7 @@ def __push_journal(je, api, settings):
 		"TxnDate": str(getdate(je.posting_date)),
 		"DocNumber": qb_refs.doc_number(je.name, "JournalEntry", DOCTYPE),
 		"PrivateNote": qb_refs.private_note(je.name, je.get("user_remark")),
-		"Line": __lines(je, api, settings),
+		"Line": __lines(je, api, settings, currency, rate),
 	}
 	if currency:
 		payload.update({"CurrencyRef": {"value": currency}, "ExchangeRate": rate})
@@ -211,21 +214,24 @@ def __push_journal(je, api, settings):
 	return {"status": "synced", "entity": "JournalEntry", "qb_id": str(saved["Id"]), "message": message}
 
 
-def __lines(je, api, settings):
+def __lines(je, api, settings, currency=None, rate=1):
 	"""
-	One QuickBooks JournalEntry line per Journal Entry row with an amount.
+	One QuickBooks JournalEntry line per Journal Entry row with an amount,
+	in the journal currency.
 
 	Parameters:
 		je (Document, required): The Journal Entry.
 		api (QuickBooksAPI, required): QuickBooks client.
 		settings (Document, required): Quickbooks Setting.
+		currency (str, optional): The foreign currency of the journal; None for the company currency.
+		rate (float, optional): Its exchange rate to the company currency.
 
 	Returns:
 		list: The lines.
 	"""
 	from quickbooks_connector import qb_accounts, qb_masters
 
-	lines = []
+	lines, converted = [], []
 	for row in je.accounts:
 		debit, credit = flt(row.debit_in_account_currency, 2), flt(row.credit_in_account_currency, 2)
 		if not (debit or credit):
@@ -238,16 +244,49 @@ def __lines(je, api, settings):
 			detail["Entity"] = {"Type": PARTY_ENTITY[row.party_type],
 				"EntityRef": {"value": str(qb_masters.ensure_master(row.party_type, row.party, api))}}
 		line = {"Amount": debit or credit, "DetailType": "JournalEntryLineDetail", "JournalEntryLineDetail": detail}
+		if currency and row.account_currency != currency:  # a company-currency row in a foreign journal
+			if row.party_type and row.party:
+				not_supported(_("a {0} Journal Entry with a {1} row in {2} ({3}). QuickBooks needs the customer or "
+					"supplier line in the journal currency").format(currency, row.party_type, row.account_currency, row.party))
+			line["Amount"] = flt(line["Amount"] / rate, 2)
+			converted.append(line)
 		if row.get("user_remark"):
 			line["Description"] = str(row.user_remark)[:4000]
 		lines.append(line)
+	__balance(lines, converted)
 	return lines
+
+
+def __balance(lines, converted):
+	"""
+	Put the rounding difference of the converted lines on the largest one, so
+	the journal's debits equal its credits in the journal currency. Only a
+	difference of at most one cent per converted line is moved.
+
+	Parameters:
+		lines (list, required): All lines; changed in place.
+		converted (list, required): The company-currency lines converted to the journal currency.
+
+	Returns:
+		None
+	"""
+	if not converted:
+		return
+	sign = {"Debit": 1, "Credit": -1}
+	diff = flt(sum(sign[l["JournalEntryLineDetail"]["PostingType"]] * l["Amount"] for l in lines), 2)
+	if not diff or abs(diff) > 0.01 * len(converted) + 0.001:
+		return
+	largest = max(converted, key=lambda l: l["Amount"])
+	largest["Amount"] = flt(largest["Amount"] - sign[largest["JournalEntryLineDetail"]["PostingType"]] * diff, 2)
 
 
 def __currency(je):
 	"""
-	The one currency of the Journal Entry: (None, 1) for the company currency,
-	or (foreign currency, rate). Mixed currencies or rates are not supported.
+	The currency of the Journal Entry: (None, 1) when every row is in the
+	company currency, else (the foreign currency, its rate). QuickBooks
+	allows the company currency and one foreign currency in a journal; two
+	foreign currencies, or two rates of the foreign currency, are not
+	supported.
 
 	Parameters:
 		je (Document, required): The Journal Entry.
@@ -256,15 +295,19 @@ def __currency(je):
 		tuple: (currency or None, exchange rate).
 	"""
 	home = frappe.get_cached_value("Company", je.company, "default_currency")
-	currencies = {row.account_currency or home for row in je.accounts}
-	if len(currencies) > 1:
-		not_supported(_("Journal Entries with accounts in more than one currency ({0})").format(", ".join(sorted(currencies))))
-	currency = currencies.pop()
-	if currency == home:
+	for row in je.accounts:
+		row.account_currency = row.account_currency or home
+	foreign = {row.account_currency for row in je.accounts} - {home}
+	if len(foreign) > 1:
+		not_supported(_("Journal Entries with accounts in two foreign currencies ({0}). QuickBooks allows {1} and one "
+			"foreign currency in a journal entry: make one Journal Entry per currency").format(
+				", ".join(sorted(foreign)), home))
+	if not foreign:
 		return None, 1
-	rates = {flt(row.exchange_rate, 9) for row in je.accounts}
+	currency = foreign.pop()
+	rates = {flt(row.exchange_rate, 9) for row in je.accounts if row.account_currency == currency}
 	if len(rates) > 1:
-		not_supported(_("Journal Entries with more than one exchange rate"))
+		not_supported(_("Journal Entries with more than one exchange rate for {0}").format(currency))
 	return currency, rates.pop()
 
 

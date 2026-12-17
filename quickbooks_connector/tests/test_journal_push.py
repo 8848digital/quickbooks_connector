@@ -129,14 +129,76 @@ class TestJournalPush(Base):
 		self.assertEqual((link["TotalAmt"], link["PayType"], link["VendorRef"]), (0, "Check", {"value": "41"}))
 		self.assertEqual(sorted((l["LinkedTxn"][0]["TxnType"], l["Amount"]) for l in link["Line"]), [("Bill", 30), ("JournalEntry", 30)])
 
-	def test_mixed_currencies_not_supported_and_nothing_sent(self):
-		je = make_je([row("Debtors EUR - UTC", debit=10, party_type="Customer", party="Cust A", currency="EUR", rate=1.1),
-			row("Checking - UTC", credit=11)])
+	def eur_accounts(self):
+		"""Add EUR accounts to the QuickBooks account mock."""
+		p = mock.patch.dict(ACCOUNTS, {"Bank EUR - UTC": {"Id": "77", "AccountType": "Bank"},
+			"Sales EUR - UTC": {"Id": "78", "AccountType": "Income"}, "Bank GBP - UTC": {"Id": "79", "AccountType": "Bank"},
+			"Debtors EUR - UTC": {"Id": "85", "AccountType": "Accounts Receivable"}})
+		p.start()
+		self.addCleanup(p.stop)
+
+	def test_two_foreign_currencies_not_supported_and_nothing_sent(self):
+		self.eur_accounts()
+		je = make_je([row("Bank EUR - UTC", debit=10, currency="EUR", rate=1.1),
+			row("Bank GBP - UTC", credit=8.5, currency="GBP", rate=1.3)])
 		api = FakeAPI()
-		with self.assertRaises(pp.NotSupported):
+		with self.assertRaises(pp.NotSupported) as caught:
 			jp.push(je, api=api)
+		self.assertIn("two foreign currencies (EUR, GBP)", str(caught.exception))
 		self.assertEqual(api.calls, [])
 		self.assertEqual(je.quickbooks_sync_status, "Error")
+
+	def test_home_and_one_foreign_currency_is_sent_in_the_foreign_currency(self):
+		"""#38: Dr Bank EUR 100 @ 1.1 / Cr Checking USD 110 → a EUR journal, the USD line as EUR 100."""
+		self.eur_accounts()
+		je = make_je([row("Bank EUR - UTC", debit=100, currency="EUR", rate=1.1), row("Checking - UTC", credit=110)])
+		api = FakeAPI()
+		jp.push(je, api=api)
+		journal = api.posts("journalentry")[0][2]
+		self.assertEqual((journal["CurrencyRef"], journal["ExchangeRate"]), ({"value": "EUR"}, 1.1))
+		self.assertEqual([(l["JournalEntryLineDetail"]["AccountRef"]["value"], l["JournalEntryLineDetail"]["PostingType"],
+			l["Amount"]) for l in journal["Line"]], [("77", "Debit", 100), ("35", "Credit", 100)])
+
+	def test_rounding_cent_goes_on_the_largest_converted_line(self):
+		# EUR 33.33 @ 1.0837 = USD 36.12 = 18.06 + 18.06; each 18.06 / 1.0837 = 16.67 → 33.34, one cent too many
+		self.eur_accounts()
+		je = make_je([row("Bank EUR - UTC", debit=33.33, currency="EUR", rate=1.0837),
+			row("Checking - UTC", credit=18.06), row("Write Off - UTC", credit=18.06)])
+		api = FakeAPI()
+		jp.push(je, api=api)
+		lines = api.posts("journalentry")[0][2]["Line"]
+		debits = sum(l["Amount"] for l in lines if l["JournalEntryLineDetail"]["PostingType"] == "Debit")
+		credits = sum(l["Amount"] for l in lines if l["JournalEntryLineDetail"]["PostingType"] == "Credit")
+		self.assertAlmostEqual(debits, credits, places=2)
+		self.assertEqual(sorted(l["Amount"] for l in lines), [16.66, 16.67, 33.33])
+
+	def test_home_currency_customer_row_in_a_foreign_journal_not_supported(self):
+		self.eur_accounts()
+		je = make_je([row("Bank EUR - UTC", debit=10, currency="EUR", rate=1.1),
+			row("Debtors - UTC", credit=11, party_type="Customer", party="Cust A")])
+		api = FakeAPI()
+		with self.assertRaises(pp.NotSupported) as caught:
+			jp.push(je, api=api)
+		self.assertIn("customer or supplier line in the journal currency", str(caught.exception))
+		self.assertEqual(api.posts("journalentry"), [])
+
+	def test_foreign_customer_row_with_home_bank_is_sent(self):
+		self.eur_accounts()
+		je = make_je([row("Checking - UTC", debit=11), row("Debtors EUR - UTC", credit=10, party_type="Customer",
+			party="Cust A", currency="EUR", rate=1.1)])
+		api = FakeAPI()
+		jp.push(je, api=api)
+		journal = api.posts("journalentry")[0][2]
+		self.assertEqual(journal["CurrencyRef"], {"value": "EUR"})
+		self.assertEqual([l["Amount"] for l in journal["Line"]], [10, 10])
+
+	def test_two_rates_of_the_foreign_currency_not_supported(self):
+		self.eur_accounts()
+		je = make_je([row("Bank EUR - UTC", debit=10, currency="EUR", rate=1.1),
+			row("Sales EUR - UTC", credit=10, currency="EUR", rate=1.2)])
+		with self.assertRaises(pp.NotSupported) as caught:
+			jp.push(je, api=FakeAPI())
+		self.assertIn("more than one exchange rate for EUR", str(caught.exception))
 
 	def test_one_foreign_currency_sends_currency_and_rate(self):
 		self.patches.append(mock.patch.dict(ACCOUNTS, {"Bank EUR - UTC": {"Id": "77", "AccountType": "Bank"},

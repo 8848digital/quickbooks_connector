@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Journal Entries in two currencies (0.4.9)
+
+- **New:** a Journal Entry with rows in the company currency (USD) and in **one** foreign currency (for example EUR) goes to QuickBooks as a EUR journal at the EUR rows' rate. Each USD row is converted into EUR, and a rounding cent goes on the largest converted row. With an uneven rate, the USD amount QuickBooks shows for a converted row can differ from ERPNext by $0.01. Before, any Journal Entry with two currencies opened a "Not supported yet" Sync Issue. Two different foreign currencies (EUR and GBP) in one Journal Entry are still not supported, because QuickBooks refuses them. See [Journal Entry](journal-entry.md).
+
 ## 17 Dec 2026: Paid (POS) Sales Invoices go to QuickBooks as sales receipts (0.4.8)
 
 - **New:** a paid (**Is POS**) Sales Invoice made in ERPNext goes to QuickBooks as a **sales receipt**, deposited to the account of its payment rows (`Cash - UTC` → Undeposited Funds). Cancel voids the sales receipt; an amendment makes a new one. Taxes and foreign currency are sent as for invoices. POS returns, POS invoices not fully paid and payments into two accounts open a "Not supported yet" Sync Issue. See [Bank, cash and card movements](bank-cash-and-card-movements.md#5-sales-receipts).
