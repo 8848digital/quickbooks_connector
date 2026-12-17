@@ -206,18 +206,10 @@ into Savings.
 
 ---
 
-## 5. Paid (POS) Sales Invoice from ERPNext is refused
+## 5. Paid (POS) Sales Invoice from ERPNext
 
-**Example:** a $50 paid Sales Invoice.
-
-1. New **Sales Invoice** for Step4 Customer 1530, Pest Control 1 × $50.
-2. Tick **Is POS** (or "Include Payment"). In **Payments**, add a row: mode
-   **Cheque**, amount **50**. Submit.
-3. **Expected in ERPNext:** QuickBooks status **Error**. A Sync Issue says:
-   "Not supported yet: paid (POS) Sales Invoice to QuickBooks
-   SalesReceipt…".
-4. **Expected in QBO:** nothing is created (no unpaid invoice).
-5. Cancel the invoice and delete the Sync Issue after the test.
+Since 0.4.7 a paid (POS) Sales Invoice goes to QuickBooks as a sales receipt.
+See `docs/MANUAL_TESTS_SALES_RECEIPT_PUSH.md`.
 
 ---
 

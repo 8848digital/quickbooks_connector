@@ -171,6 +171,8 @@ class Capture:
 			if update:  # amend, or the AST follow-up after a create
 				return {"Invoice": self._next("invoice_update", None) or self._next("invoice", {"Id": "900"})}
 			return {"Invoice": self._next("invoice", {"Id": "100"})}
+		if endpoint == "salesreceipt":
+			return {"SalesReceipt": self._next("salesreceipt", {"Id": "150", "SyncToken": "0"})}
 		if endpoint == "bill":
 			return {"Bill": {"Id": "900" if update else "101"}}
 		if endpoint == "creditmemo":

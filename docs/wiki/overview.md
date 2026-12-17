@@ -22,7 +22,7 @@ The QuickBooks Connector keeps ERPNext and QuickBooks Online in step, so your ac
 | Payment Entry, Internal Transfer | ✅ Transfer | ✅ Transfer, credit card payment | See [Bank, cash and card movements](bank-cash-and-card-movements.md) |
 | Refunds (Pay to a Customer, Receive from a Supplier) | ✅ Check / Deposit, linked to the credit or debit note | ✅ Refund receipt → credit note + refund Payment Entry | See [Bank, cash and card movements](bank-cash-and-card-movements.md) |
 | Bank deposit, sales tax payment | – | ✅ Journal Entry | |
-| Sales receipt | Not yet (Sync Issue) | ✅ Paid Sales Invoice (Is POS) | |
+| Sales receipt | ✅ Paid Sales Invoice (Is POS): submit, cancel (void), amend | ✅ Paid Sales Invoice (Is POS) | See [Bank, cash and card movements](bank-cash-and-card-movements.md#5-sales-receipts) |
 
 ## 2. How it works
 

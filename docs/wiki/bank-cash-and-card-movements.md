@@ -10,7 +10,7 @@ Money that moves between accounts, or comes back to a customer or from a supplie
 | **Transfer** between two bank, cash or card accounts in one currency | **Payment Entry**, Internal Transfer | Both ways |
 | **Transfer** to another kind of account, or between two currencies | **Journal Entry** | QuickBooks → ERPNext |
 | **Credit card payment** (pay down a card) | **Payment Entry**, Internal Transfer, bank → card | QuickBooks → ERPNext |
-| **Sales receipt** | **Sales Invoice**, paid (Is POS) | QuickBooks → ERPNext |
+| **Sales receipt** | **Sales Invoice**, paid (Is POS) | Both ways |
 | **Refund receipt** | **Credit note** + refund **Payment Entry** (Pay to the customer) | QuickBooks → ERPNext |
 | **Check** with an Accounts Receivable line | **Payment Entry**, Pay to a Customer (refund) | ERPNext → QuickBooks |
 | **Deposit** with an Accounts Payable line | **Payment Entry**, Receive from a Supplier (refund) | ERPNext → QuickBooks |
@@ -66,9 +66,31 @@ ERPNext takes the payment row's account from its **Mode of Payment**. The connec
 
 **Example:** sales receipt 1014, $140, deposited to Undeposited Funds, becomes a paid Sales Invoice with payment row `Cash` / `Cash - UTC` $140.
 
-:::note
-A paid (Is POS) Sales Invoice made in ERPNext is **not** sent to QuickBooks yet. The push stops with "Not supported yet: paid (POS) Sales Invoice to QuickBooks SalesReceipt", so that it doesn't arrive in QuickBooks as an unpaid invoice. See [Limitations and roadmap](limitations-and-roadmap.md).
-:::
+### ERPNext → QuickBooks
+
+A paid (**Is POS**) Sales Invoice made in ERPNext goes to QuickBooks as a **sales receipt**, the same way and at the same moment as an unpaid invoice goes as an invoice (**Auto Sync Sales Invoice**, or **QuickBooks > Push to QuickBooks**).
+
+| ERPNext | QuickBooks sales receipt |
+|---|---|
+| Customer, items, taxes, currency and exchange rate | As for an invoice (see [Sales Invoice](sales-invoice-and-credit-notes.md)) |
+| The account of the payment rows | **Deposit to** (`Cash - UTC` → Undeposited Funds, `Checking - UTC` → Checking) |
+| The Mode of Payment of the payment row | **Payment method**, when QuickBooks has one with the same name |
+| No due date, no payment terms | – |
+
+| You do in ERPNext | In QuickBooks |
+|---|---|
+| Submit | A new sales receipt; the Sales Invoice shows **QuickBooks Entity** *SalesReceipt* and its ID |
+| Cancel | The sales receipt is **voided** (it stays, with $0) |
+| Amend and submit | A new sales receipt (the voided one stays) |
+
+Not supported yet. The push sends nothing, and the Sales Invoice shows *Error* with a Sync Issue:
+
+- a paid (Is POS) return (QuickBooks needs a refund receipt);
+- a POS invoice that is not fully paid, or that has a write-off;
+- payment rows on two different accounts (QuickBooks puts a sales receipt into one account);
+- a payment account in a third currency, for example a EUR invoice paid into a GBP account.
+
+**Example:** POS Sales Invoice for `Test cus 1`, item `Consulting` $75, paid with Mode of Payment `Cash` into `Cash - UTC`. After submit, QuickBooks has a sales receipt for $75, deposited to Undeposited Funds, and the Sales Invoice shows **QuickBooks Entity** *SalesReceipt*. The next pull leaves it as it is.
 
 ## 6. Refunds
 
