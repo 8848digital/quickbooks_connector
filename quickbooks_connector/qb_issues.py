@@ -304,9 +304,37 @@ def retry_due():
 	for name in names:
 		try:
 			_retry(name)
-		except Exception:
+		except Exception as e:
 			frappe.db.rollback()
+			_count_failed_retry(name, e)
 		frappe.db.commit()
+
+
+def _count_failed_retry(name, error):
+	"""
+	A retry that raised: count the attempt and move next_retry_at by the
+	backoff (after the last step: no automatic retry). Without this the
+	rollback leaves next_retry_at in the past and the issue is retried every
+	5 minutes, for ever.
+
+	Parameters:
+		name (str, required): The Sync Issue.
+		error (Exception, required): What the retry raised.
+
+	Returns:
+		None
+	"""
+	try:
+		attempts = cint(frappe.db.get_value(DOCTYPE, name, "attempts")) + 1
+		frappe.db.set_value(DOCTYPE, name, {
+			"attempts": attempts,
+			"last_seen": now_datetime(),
+			"message": str(error)[:2000] or frappe.db.get_value(DOCTYPE, name, "message"),
+			"next_retry_at": add_to_date(now_datetime(), minutes=BACKOFF_MINUTES[attempts - 1])
+				if attempts <= len(BACKOFF_MINUTES) else None,
+		}, update_modified=True)
+	except Exception as e:
+		frappe.log_error("QuickBooks Sync Issue", f"count failed retry {name}: {e}")
 
 
 def _retry(name):

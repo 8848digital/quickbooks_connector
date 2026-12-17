@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Automatic retry fixed (0.4.3)
+
+- **Fixed:** an open Sync Issue whose automatic retry failed with an error was retried every 5 minutes without end, and its **Tries** and **Next retry** didn't change. A failed retry now counts as a try and waits 1 min, 5 min, 30 min, 2 h and 6 h, then waits for you.
+- **Fixed:** a supplier payment from **Cash - UTC** whose $0 Bill Payment failed made a new QuickBooks journal at each retry. The journal is now kept with the Payment Entry, and a retry only makes the link again.
+
 ## 17 Dec 2026: Payment Entry checked before submit (0.4.2)
 
 - **New:** when QuickBooks is connected, **Submit** stops a Payment Entry that QuickBooks would refuse: a customer or supplier payment with a bank account in a third currency (for example a USD customer paid into EUR Petty Cash), a customer payment into a QuickBooks credit card account (Mastercard, Visa), and a transfer between two different foreign currencies. Before, these were submitted and failed later as a Sync Issue (QuickBooks errors 6000 and 6430). See [Payment Entry](payment-entry.md#checked-before-submit).
