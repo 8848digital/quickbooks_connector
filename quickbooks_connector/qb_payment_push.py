@@ -319,6 +319,9 @@ def create(pe, api, settings):
 	_log(f"ERPNext Payment Entry -> QuickBooks {entity} {'updated' if reused else 'created'}", pe, entity, saved,
 		{"lines": lines})
 	if as_journal:  # a failure here leaves the journal linked: Retry / Update in QuickBooks makes the link
+		# the journal is in QuickBooks: keep its Entity Map row even if the link
+		# fails and the caller rolls back, or the next retry makes a second journal
+		frappe.db.commit()
 		link = _sync_advance_link(pe, api, settings, frappe._dict(qbo_entity="JournalEntry", qbo_id=str(saved["Id"])))
 		message += "; " + link["message"]
 	return {"status": "synced", "entity": entity, "qb_id": saved["Id"], "message": message}

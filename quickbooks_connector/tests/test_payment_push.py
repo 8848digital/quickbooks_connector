@@ -94,9 +94,11 @@ class Base(unittest.TestCase):
 			mock.patch.object(frappe.db, "set_value"),
 			mock.patch.object(frappe, "get_cached_value", return_value="USD"),
 			mock.patch("quickbooks_connector.api.log_action"),
+			mock.patch.object(frappe.db, "commit"),
 		]
 		self.mocks = [p.start() for p in self.patches]
 		self.record = self.mocks[4]
+		self.commit = self.mocks[-1]
 		self.settings = SimpleNamespace(company="US Test Co", is_connected=1, account_links=[])
 
 	def tearDown(self):
@@ -262,6 +264,28 @@ class TestPay(Base):
 		self.assertEqual(result["entity"], "JournalEntry")
 		self.record.assert_any_call("Payment Entry", pe.name, "JournalEntry", mock.ANY, "Push", origin="ERPNext", role="Main")
 		self.record.assert_any_call("Payment Entry", pe.name, "BillPayment", mock.ANY, "Push", origin="ERPNext", role="Advance Link")
+
+	def test_cash_journal_is_kept_when_its_link_fails(self):
+		# #28: the journal is in QuickBooks before the link is made; its map row is
+		# committed first, so a retry after a failed link never makes a second journal
+		pe = make_pe(payment_type="Pay", party_type="Supplier", party="Supp A", paid_from="Cash - UTC",
+			paid_to="Creditors - UTC", received_amount=318, paid_amount=318, references=[ref("Purchase Invoice", "PINV-1", 318)])
+		api = FakeAPI()
+		order = []
+		self.record.side_effect = lambda *a, **k: order.append(("record", k.get("role")))
+		self.commit.side_effect = lambda: order.append(("commit", None))
+		link_error = frappe.ValidationError("You can't apply more credits than there are bills due")
+		with mock.patch(f"{M}._sync_advance_link", side_effect=link_error):
+			with self.assertRaisesRegex(frappe.ValidationError, "more credits"):
+				pp.create(pe, api, self.settings)
+		self.assertEqual([e for _m, e, *_r in api.posts()], ["journalentry"])
+		self.assertEqual(order, [("record", "Main"), ("commit", None)])
+
+	def test_bill_payment_from_bank_does_not_commit(self):
+		pe = make_pe(payment_type="Pay", party_type="Supplier", party="Supp A", paid_from="Checking - UTC",
+			paid_to="Creditors - UTC", received_amount=30, paid_amount=30, references=[ref("Purchase Invoice", "PINV-1", 30)])
+		pp.create(pe, FakeAPI(), self.settings)
+		self.commit.assert_not_called()
 
 	def test_bill_paid_from_undeposited_funds_with_deduction_is_not_supported(self):
 		pe = make_pe(payment_type="Pay", party_type="Supplier", party="Supp A", paid_from="Cash - UTC",

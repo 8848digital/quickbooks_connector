@@ -205,6 +205,67 @@ class TestRetryDue(Base):
 		retry.assert_not_called()
 
 
+class TestFailedRetryIsCounted(Base):
+	def test_failed_retry_moves_next_retry_at(self):
+		# #28: a retry that raises used to keep next_retry_at in the past: retried every 5 minutes for ever
+		qi.record_failure("Push", "boom", entity="JournalEntry", qbo_id=f"{T}30")
+		name = frappe.db.get_value(qi.DOCTYPE, {"qbo_id": f"{T}30"})
+		frappe.db.set_value(qi.DOCTYPE, name, "next_retry_at", add_to_date(now_datetime(), minutes=-1))
+		frappe.db.commit()
+		settings = SimpleNamespace(is_connected=1, get=lambda k: 1)
+		real_get_all = frappe.get_all
+
+		def only_this_issue(doctype, *args, **kwargs):
+			# retry_due must see only the test issue: real due issues on the site stay untouched
+			if doctype == qi.DOCTYPE and kwargs.get("pluck") == "name":
+				return [name]
+			return real_get_all(doctype, *args, **kwargs)
+
+		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+				mock.patch.object(frappe, "get_all", side_effect=only_this_issue), \
+				mock.patch.object(qi, "_retry", side_effect=frappe.ValidationError("more credits than bills due")):
+			qi.retry_due()
+		row = issues(name=name)[0]
+		self.assertEqual(row.attempts, 2)
+		self.assertGreater(get_datetime(row.next_retry_at), now_datetime())
+		self.assertIn("more credits", row.message)
+
+	def test_issue_without_next_retry_is_not_retried(self):
+		# #28: Frappe compared an empty next_retry_at as 0001-01-01: due every 5 minutes
+		qi.record_failure("Push", "boom", entity="JournalEntry", qbo_id=f"{T}32")
+		qi.record_failure("Push", "boom", entity="JournalEntry", qbo_id=f"{T}33")
+		paused = frappe.db.get_value(qi.DOCTYPE, {"qbo_id": f"{T}32"})
+		due = frappe.db.get_value(qi.DOCTYPE, {"qbo_id": f"{T}33"})
+		frappe.db.set_value(qi.DOCTYPE, paused, "next_retry_at", None)
+		frappe.db.set_value(qi.DOCTYPE, due, "next_retry_at", add_to_date(now_datetime(), minutes=-1))
+		settings = SimpleNamespace(is_connected=1, get=lambda k: 1)
+		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+				mock.patch.object(qi, "_retry") as retry, mock.patch.object(qi, "_count_if_still_due"), \
+				mock.patch.object(qi, "RETRY_BATCH", 500):
+			qi.retry_due()
+		retried = [c.args[0] for c in retry.call_args_list]
+		self.assertIn(due, retried)
+		self.assertNotIn(paused, retried)
+
+	def test_retry_without_error_that_stays_open_moves_next_retry(self):
+		qi.record_failure("Push", "boom", entity="JournalEntry", qbo_id=f"{T}34")
+		name = frappe.db.get_value(qi.DOCTYPE, {"qbo_id": f"{T}34"})
+		frappe.db.set_value(qi.DOCTYPE, name, "next_retry_at", add_to_date(now_datetime(), minutes=-1))
+		qi._count_if_still_due(name, now_datetime())
+		row = issues(name=name)[0]
+		self.assertEqual((row.attempts, row.message), (2, "boom"))
+		self.assertGreater(get_datetime(row.next_retry_at), now_datetime())
+
+	def test_after_the_last_step_no_automatic_retry(self):
+		qi.record_failure("Push", "boom", entity="JournalEntry", qbo_id=f"{T}31")
+		name = frappe.db.get_value(qi.DOCTYPE, {"qbo_id": f"{T}31"})
+		frappe.db.set_value(qi.DOCTYPE, name, {"attempts": len(qi.BACKOFF_MINUTES),
+			"next_retry_at": add_to_date(now_datetime(), minutes=-1)})
+		frappe.db.commit()
+		qi._count_failed_retry(name, frappe.ValidationError("still failing"))
+		self.assertIsNone(issues(name=name)[0].next_retry_at)
+
+
 class TestDashboardData(Base):
 	def test_open_issue_counted_and_listed(self):
 		qi.record_failure("Pull", "Closed accounting period", entity="Invoice", qbo_id=f"{T}30", doc_number="Q-30")
