@@ -99,12 +99,15 @@ class TestLatestRows(unittest.TestCase):
 	def test_locking_read_returns_the_same_rows(self):
 		from quickbooks_connector import qb_entity_map
 
-		row = frappe.get_all("QuickBooks Entity Map", filters={"reference_doctype": "Payment Entry", "status": "Linked"},
-			fields=["reference_name"], limit=1)
-		if not row:
-			self.skipTest("no linked Payment Entry on this site")
-		name = row[0].reference_name
+		name = f"PE-LOCK-ROWS-{frappe.generate_hash(length=6)}"  # its own rows: no site data needed
+		for qbo_id, role in (("8101", "Main"), ("8102", "Deduction")):
+			row = frappe.get_doc({"doctype": "QuickBooks Entity Map", "realm_id": qb_entity_map.realm_id(),
+				"qbo_entity": "Payment", "qbo_id": qbo_id, "reference_doctype": "Payment Entry", "reference_name": name,
+				"origin": "ERPNext", "status": "Linked", "link_role": role})
+			row.flags.ignore_links = True
+			row.insert(ignore_permissions=True)
 		plain = qb_entity_map.rows_for_document("Payment Entry", name)
+		self.assertEqual(len(plain), 2)
 		latest = qb_entity_map.rows_for_document("Payment Entry", name, latest=True)
 		self.assertEqual([(r.qbo_entity, r.qbo_id, r.link_role) for r in plain], [(r.qbo_entity, r.qbo_id, r.link_role) for r in latest])
 		frappe.db.rollback()  # free the row locks

@@ -112,6 +112,22 @@ bench --site qbtest.local run-tests --module quickbooks_connector.tests.test_pay
 
 During a test run, `frappe.enqueue` queues nothing (the job is recorded and dropped) and a call to Intuit fails at once. See `quickbooks_connector/test_guard.py`.
 
+The test site needs no setup by hand. The first run gives a blank site:
+
+- ERPNext's test setup (setup wizard, company *Wind Power LLC*);
+- the connector's fixtures (`quickbooks_connector/tests/fixtures.py`): company **US Test Co** (abbr UTC) with Checking, Savings, EUR Petty Cash, Mastercard, Visa, Advertising and Debtors EUR, EUR enabled, and a Quickbooks Setting that is not connected (realm `TEST-REALM`).
+
+The tests use no data of a working site. A test that needs a customer, an item or a price list makes it with the helpers in `fixtures.py`.
+
+Run the whole app: some modules share caches with the modules that run before them, so a single module (`--module`) can fail where the full run passes.
+
+To test a branch without checking it out in `apps/quickbooks_connector` (a running site uses that folder), put a worktree of the branch first on the path:
+
+```bash
+git -C apps/quickbooks_connector worktree add /path/to/worktree <branch>
+PYTHONPATH=/path/to/worktree bench --site qbtest.local run-tests --app quickbooks_connector
+```
+
 | Test module | Covers |
 |---|---|
 | `test_payment_push` | Payment Entry push, cancel, amend, echo, hooks |

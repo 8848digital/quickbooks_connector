@@ -77,6 +77,8 @@ class TestOnlyTheApiClientCallsQuickBooks(unittest.TestCase):
 					continue
 				path = os.path.join(folder, name)
 				rel = os.path.relpath(path, root)
+				if rel == "test_guard.py":  # test-run guard: wraps requests to block Intuit, never calls it
+					continue
 				tree = ast.parse(open(path).read())
 				found += [(rel, where, line) for where, line in _requests_uses(tree)]
 		outside = [f for f in found if (f[0], f[1]) not in self.ALLOWED]
@@ -232,13 +234,13 @@ class TestPaidDocumentEditAndVoid(unittest.TestCase):
 
 	@classmethod
 	def setUpClass(cls):
-		cls.company = "US Test Co"
-		cls.customer = frappe.db.get_value("Customer", {"quickbooks_id": ["is", "set"], "disabled": 0,
-			"customer_name": ["like", "Bay Garden Supply%"]}, ["name", "quickbooks_id"], as_dict=True)
-		cls.item = frappe.db.get_value("Item", {"quickbooks_id": ["is", "set"], "is_stock_item": 0, "disabled": 0,
-			"is_sales_item": 1, "item_code": ["like", "Drip Irrigation Kit%"]}, ["name", "quickbooks_id"], as_dict=True)
-		if not (frappe.db.exists("Company", cls.company) and cls.customer and cls.item):
-			raise unittest.SkipTest("needs the US sandbox demo data")
+		from quickbooks_connector.tests import fixtures
+
+		cls.company = fixtures.ensure_test_company()
+		cls.customer = fixtures.ensure_customer("QB Test Paid Customer", "TEST-C-9001")
+		cls.item = fixtures.ensure_service_item("QB-TEST-PAID-ITEM", "TEST-I-9001")
+		fixtures.ensure_price_list("Standard Selling USD", "USD")
+		frappe.db.commit()
 
 	def setUp(self):
 		frappe.db.rollback()
