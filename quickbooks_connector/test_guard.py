@@ -11,8 +11,10 @@
 |                            | the first test and the scheduler is left as it was    |
 | block_side_effects         | frappe.enqueue records the job and queues nothing;    |
 |                            | an HTTP call to Intuit raises at once                 |
+| bootstrap_site             | a blank test site gets ERPNext's test setup (company, |
+|                            | chart of accounts, defaults) once                     |
 
-Make a test site once:
+Make a test site once (the first test run sets it up: bootstrap_site):
 
 	bench new-site qbtest.local --install-app erpnext --install-app quickbooks_connector
 	bench --site qbtest.local set-config allow_tests true
@@ -50,6 +52,29 @@ def before_tests():
 	"""
 	check_site()
 	block_side_effects()
+	bootstrap_site()
+
+
+def bootstrap_site():
+	"""
+	Give a blank test site the base setup the tests and ERPNext's test
+	records need: ERPNext's own test bootstrap (setup wizard with company
+	"Wind Power LLC", chart of accounts, defaults) when the site has no
+	company, and the connector's test company, accounts and Quickbooks
+	Setting (tests/fixtures.py).
+	Frappe runs only the before_tests hooks of the app under test, so
+	ERPNext's does not run by itself.
+
+	Returns:
+		None
+	"""
+	if not frappe.db.a_row_exists("Company"):
+		from erpnext.setup.utils import before_tests as erpnext_bootstrap
+
+		erpnext_bootstrap()
+	from quickbooks_connector.tests.fixtures import ensure_base
+
+	ensure_base()
 
 
 def check_site():

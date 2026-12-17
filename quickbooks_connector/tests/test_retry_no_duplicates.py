@@ -43,10 +43,10 @@ class StoreAPI:
 				raise frappe.ValidationError("QuickBooks error 6000: delete refused")
 			self.records.pop((endpoint, str(data["Id"])), None)
 			return {}
-		self.posts.append((endpoint, data))
 		if endpoint in self.fail_post:
 			self.fail_post.discard(endpoint)  # fails once, like a temporary QuickBooks error
 			raise frappe.ValidationError(f"QuickBooks error 6000: {endpoint} refused")
+		self.posts.append((endpoint, data))  # only what QuickBooks accepted
 		entity = {"payment": "Payment", "billpayment": "BillPayment", "journalentry": "JournalEntry",
 			"purchase": "Purchase", "deposit": "Deposit", "transfer": "Transfer"}[endpoint]
 		qb_id = str(data.get("Id") or self.next_id + 1)
@@ -57,7 +57,7 @@ class StoreAPI:
 		return {entity: record}
 
 	def created(self, endpoint):
-		"""POSTs to endpoint without an Id: records created."""
+		"""Accepted POSTs to endpoint without an Id: records created."""
 		return [d for e, d in self.posts if e == endpoint and not d.get("Id")]
 
 

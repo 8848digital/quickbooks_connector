@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Test suite runs on a blank test site (0.4.6)
+
+- **Changed (developers):** the first test run sets up a blank test site by itself: ERPNext's test setup, plus company **US Test Co**, its accounts and a Quickbooks Setting that is not connected. No test uses the data of a working site any more. The full suite (582 tests) passes on `qbtest.local`. See [Developer reference](developer-reference.md).
+
 ## 17 Dec 2026: No duplicates when a push fails half-way (0.4.5)
 
 - **Fixed:** a push that creates a QuickBooks record and then fails on a later step no longer creates the record again on **Retry**. The retry reuses the record and does only the missing step. This covers payments with deductions, refunds and their link to the credit notes, cash bill payments, supplier advance links, transfers, journal entries, and Sales and Purchase Invoices, credit notes and debit notes.

@@ -85,7 +85,8 @@ class FakeDB:
 
 	def set_value(self, doctype, name, field, value, *args, **kwargs):
 		self.set_calls.append((doctype, name, field, value))
-		setattr(self.docs[(doctype, name)], field, value)
+		if (doctype, name) in self.docs:  # the pushed invoice itself is not a master here (#31 writes its id)
+			setattr(self.docs[(doctype, name)], field, value)
 
 
 def customer(name="New Cust", **kw):
