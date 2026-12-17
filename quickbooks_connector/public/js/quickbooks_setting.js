@@ -199,6 +199,13 @@ function setup_sync_section(frm) {
             sync_group
         );
 
+        // SYNC TAX MASTERS (QuickBooks -> ERPNext, background job)
+        frm.add_custom_button(
+            __("Sync Tax Masters"),
+            function() { sync_tax_masters(frm); },
+            sync_group
+        );
+
         // SYNC PAYMENTS
         frm.add_custom_button(
             __("Sync Payments"),
@@ -698,6 +705,43 @@ function two_way_master_sync(frm) {
             });
         }
     });
+}
+
+function sync_tax_masters(frm) {
+    const message = __("Pull tax agencies, tax rates and tax codes from QuickBooks.")
+        + "<br><br>" + __("Each tax rate gets a tax account, each tax code a Sales / Purchase Taxes and Charges Template \"QBO - <tax code>\". Nothing is deleted. Runs in the background.");
+    frappe.confirm(message, function() {
+        frappe.realtime.off("quickbooks_tax_masters_done");
+        frappe.realtime.on("quickbooks_tax_masters_done", function(result) {
+            frappe.realtime.off("quickbooks_tax_masters_done");
+            show_tax_masters_result(result || {});
+        });
+        frappe.call({
+            method: "quickbooks_connector.qb_tax_masters.start_sync",
+            callback: function() {
+                frappe.show_alert({ message: __("Tax masters sync started"), indicator: "blue" });
+            }
+        });
+    });
+}
+
+function show_tax_masters_result(result) {
+    if (result.error) {
+        frappe.msgprint({ title: __("Tax Masters Sync Failed"), message: frappe.utils.escape_html(result.error), indicator: "red" });
+        return;
+    }
+    const labels = {
+        accounts_created: __("Tax accounts created"),
+        accounts_linked: __("Tax accounts linked"),
+        accounts_updated: __("Tax accounts updated"),
+        templates_created: __("Templates created"),
+        templates_updated: __("Templates updated"),
+        skipped: __("Skipped"),
+    };
+    const rows = Object.keys(labels).map((key) => `<tr><td>${labels[key]}</td><td>${result[key] || 0}</td></tr>`);
+    frappe.show_alert({ message: __("Tax masters sync finished"), indicator: "green" });
+    frappe.msgprint({ title: __("Tax Masters Sync"), message: `<table class="table table-bordered">${rows.join("")}</table>`,
+        indicator: "green" });
 }
 
 function show_master_sync_result(result) {

@@ -38,6 +38,7 @@ These items are **not built yet**. They are planned for the next days of the cur
 | **Reconciliation both ways**: Payment Reconciliation, credit / debit note allocation, Unreconcile Payment, "Update Outstanding for Self", link changes made in QuickBooks (15 Dec) | [Reconciliation](reconciliation.md) |
 | **Journal Entry** push and pull, and Payment Entries that pay a Journal Entry (15 Dec) | [Journal Entry](journal-entry.md) |
 | **Net balance per party** in the balance check (15 Dec) | [Balance check](balance-check.md) |
+| **Tax masters from QuickBooks**: tax rates → tax accounts, tax codes → `QBO - <tax code>` templates, one way (17 Dec) | [US sales tax](us-sales-tax.md#4-tax-masters-from-quickbooks) |
 | **Classes and locations** (optional): QuickBooks Class ↔ Cost Center, Location ↔ accounting dimension *QuickBooks Location*, both ways (17 Dec) | [Classes and locations](classes-and-locations.md) |
 | **Customers, suppliers and items both ways**: renames, addresses, contacts, payment terms, item prices, conflicts (16 Dec) | [Customers, suppliers and items](customers-suppliers-and-items.md) |
 | **Bank, cash and card movements**: deposits, transfers both ways, credit card payments, sales receipts, refunds both ways, sales tax payments (16 Dec) | [Bank, cash and card movements](bank-cash-and-card-movements.md) |
