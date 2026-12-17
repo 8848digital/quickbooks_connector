@@ -396,6 +396,25 @@ class TestUpdateAllocations(Base):
 		self.record.assert_any_call("Payment Entry", pe.name, "BillPayment", mock.ANY, "Push", origin="ERPNext", role="Advance Link")
 		self.assertEqual(pe.quickbooks_sync_status, "Synced")
 
+	def test_advance_from_undeposited_funds_links_through_a_bank_account(self):
+		# #22: the $0 link moves no money; Undeposited Funds can't pay bills, so a bank account is named instead
+		pe = make_pe(payment_type="Pay", party_type="Supplier", party="Supp A", paid_from="Cash - UTC",
+			paid_to="Creditors - UTC", received_amount=106.25, references=[ref("Purchase Invoice", "PINV-1", 106.25)])
+		row = frappe._dict(qbo_entity="JournalEntry", qbo_id="1010", status="Linked", origin="ERPNext")
+		api = FakeAPI()
+		with mock.patch(f"{M}._linked_main", return_value=row), mock.patch(f"{M}.qb_entity_map.for_document", return_value=None), \
+			mock.patch("quickbooks_connector.qb_credits._bank_account_id", return_value="35"):
+			pp.update_allocations(pe, api, self.settings)
+		payload = api.posts("billpayment")[0][2]
+		self.assertEqual((payload["TotalAmt"], payload["PayType"]), (0, "Check"))
+		self.assertEqual(payload["CheckPayment"], {"BankAccountRef": {"value": "35"}})
+		self.assertEqual(sorted((l["LinkedTxn"][0]["TxnType"], l["Amount"]) for l in payload["Line"]),
+			[("Bill", 106.25), ("JournalEntry", 106.25)])
+
+	def test_real_bill_payment_from_undeposited_funds_is_still_refused(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "can't pay bills from Undeposited Funds"):
+			pp.bill_payment_source(FakeAPI(), self.settings, "Cash - UTC")
+
 	def test_supplier_advance_already_applied_clears_pending(self):
 		# the update hook sets Pending when the advance is allocated on a bill;
 		# a re-push that finds the link unchanged must still mark it Synced
