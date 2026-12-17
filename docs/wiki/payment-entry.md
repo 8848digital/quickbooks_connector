@@ -167,6 +167,8 @@ A Bill Payment must come from a QuickBooks **Bank** or **Credit Card** account. 
 | After step 1 | Synced, **QuickBooks Journal Entry ID** filled | Journal Entry: debit Accounts Payable $25 (Greenleaf Nursery), credit Checking $25 |
 | After step 2 | Bill outstanding $15 | A **$0 Bill Payment** links the bill ($25) and the journal ($25); bill balance **$15** |
 
+An advance paid from `Cash - UTC` (QuickBooks Undeposited Funds) works the same way: its journal credits Undeposited Funds, and the $0 Bill Payment names a QuickBooks bank account, because no money moves in it.
+
 ## 6. Cancel and amend
 
 | Action | Customer payment | Supplier payment |

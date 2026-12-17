@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Supplier advance paid from cash (0.4.1)
+
+- **Fixed:** a supplier advance paid from an account that is not a bank or card account in QuickBooks (for example **Cash - UTC**, QuickBooks Undeposited Funds) could not be applied to a bill: the bill stayed due in QuickBooks and a Sync Issue said "QuickBooks can't pay bills from Undeposited Funds". The $0 bill payment that applies the advance moves no money, so it now names a QuickBooks bank account. Click **Update in QuickBooks** on such an advance (or **Retry** on its Sync Issue) to apply it.
+
 ## 17 Dec 2026: Documents deleted in QuickBooks (0.4.0)
 
 - **New:** setting **When a document made in ERPNext is deleted in QuickBooks**: *Keep and flag* (default) keeps the document with status *Deleted*, a comment and an open Sync Issue *Deleted in QuickBooks*; *Cancel in ERPNext* cancels it. Documents made in QuickBooks are cancelled as before.
