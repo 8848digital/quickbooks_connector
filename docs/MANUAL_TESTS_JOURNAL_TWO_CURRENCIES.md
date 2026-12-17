@@ -1,9 +1,9 @@
 <!-- Copyright (c) 2026, 8848 Digital LLP and contributors -->
 <!-- For license information, please see license.txt -->
 
-# Manual tests: Journal Entry in the company currency and one foreign currency (0.4.8)
+# Manual tests: Journal Entry in the company currency and one foreign currency (0.4.9)
 
-Site `site1.local`, company **US Test Co** (USD), QuickBooks sandbox connected with Multicurrency on, **Auto Push Journal Entry on Submit** ticked. Run these tests only after 0.4.8 is deployed (**Help > About**).
+Site `site1.local`, company **US Test Co** (USD), QuickBooks sandbox connected with Multicurrency on, **Auto Push Journal Entry on Submit** ticked. Run these tests only after 0.4.9 is deployed (**Help > About**).
 
 The first test also checks the QuickBooks rule in the sandbox: a journal entry may use accounts in the company currency and in one foreign currency.
 
