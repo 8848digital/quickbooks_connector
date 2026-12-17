@@ -12,6 +12,11 @@ Journal Entries are synced both ways. A submitted ERPNext Journal Entry becomes 
 | A row on a receivable or payable account | The line carries the customer or vendor (**Name** column in QuickBooks). |
 | A row with a **Reference** to a Sales Invoice or Purchase Invoice | The journal, plus a **$0 Payment** (customer) or **$0 Bill Payment** (supplier) that links the journal to the invoice or bill. The invoice balance drops in QuickBooks, as in ERPNext. |
 | Journal Entry in a foreign currency (all rows in EUR, one exchange rate) | The journal in EUR with that exchange rate. |
+| Journal Entry with rows in USD (company currency) and in **one** foreign currency, for example EUR | The journal in EUR with the EUR rows' exchange rate. Each USD row is converted into EUR (USD amount ÷ rate). QuickBooks still books it on the USD account at the USD amount. A rounding cent goes on the largest converted row, so the journal balances. |
+
+:::note
+**Possible $0.01 difference.** QuickBooks stores a USD row of a EUR journal as a EUR amount (USD amount ÷ rate, rounded to the cent), and shows it in USD as that EUR amount × rate. With an uneven rate, for example 1.0837, the USD amount in QuickBooks can differ from ERPNext by $0.01 on that row. The account balance in the [Balance check](balance-check.md) can then differ by $0.01 too. Correct it with a small Journal Entry in USD if it matters.
+:::
 
 **Voucher types sent:** Journal Entry, Bank Entry, Cash Entry, Credit Card Entry, Contra Entry, Write Off Entry, Credit Note, Debit Note, Opening Entry, Depreciation Entry.
 
@@ -53,7 +58,9 @@ The form header shows **QuickBooks: Synced**, **Pending**, **Error**, **Skipped*
 
 The push stops with status **Error** and a Sync Issue "Not supported yet: …":
 
-- rows in two or more currencies in one Journal Entry;
+- rows in **two different foreign currencies** (for example EUR and GBP) in one Journal Entry. QuickBooks allows the company currency and one foreign currency. Make one Journal Entry per currency;
+- two exchange rates for the foreign currency in one Journal Entry;
+- in a foreign-currency journal, a customer or supplier row on a USD receivable or payable account (QuickBooks needs the customer or vendor line in the journal currency);
 - party types other than Customer and Supplier (Employee, Shareholder…) on a row.
 
 ## 2. A Payment Entry that pays a Journal Entry
