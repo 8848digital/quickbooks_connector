@@ -5,6 +5,8 @@ What changed in the connector, newest first.
 ## 17 Dec 2026: Supplier advance paid from cash (0.4.1)
 
 - **Fixed:** a supplier advance paid from an account that is not a bank or card account in QuickBooks (for example **Cash - UTC**, QuickBooks Undeposited Funds) could not be applied to a bill: the bill stayed due in QuickBooks and a Sync Issue said "QuickBooks can't pay bills from Undeposited Funds". The $0 bill payment that applies the advance moves no money, so it now names a QuickBooks bank account. Click **Update in QuickBooks** on such an advance (or **Retry** on its Sync Issue) to apply it.
+- **Fixed:** a taxed US bill pushed from ERPNext was taken for "edited in QuickBooks (lines, tax)" when a payment or advance was later applied to it, so the pull cancelled and amended the bill and the payments on it. The pull now reads the bill's "Sales tax" line as the tax.
+- **Fixed:** a payment the pull re-makes against an amended invoice now keeps its QuickBooks records (payment, advance journal, $0 links), so its next push updates them instead of making a second payment.
 
 ## 17 Dec 2026: Documents deleted in QuickBooks (0.4.0)
 
