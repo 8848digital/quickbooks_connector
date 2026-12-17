@@ -1,0 +1,62 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "field:location_name",
+ "creation": "2026-12-17 18:30:00.000000",
+ "description": "A QuickBooks Location (Department). Used as the accounting dimension \"QuickBooks Location\" when Quickbooks Setting > Sync Locations is on.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "location_name",
+  "quickbooks_id",
+  "column_break_1",
+  "disabled"
+ ],
+ "fields": [
+  {
+   "fieldname": "location_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Location Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "quickbooks_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "QuickBooks ID",
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-17 18:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Quickbooks Connector",
+ "name": "QuickBooks Location",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "export": 1, "report": 1, "print": 1},
+  {"role": "Accounts Manager", "read": 1, "write": 1, "create": 1, "delete": 0, "export": 1, "report": 1, "print": 1},
+  {"role": "Accounts User", "read": 1, "write": 0, "create": 0, "delete": 0, "report": 1}
+ ],
+ "search_fields": "quickbooks_id",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

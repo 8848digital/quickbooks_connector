@@ -50,7 +50,16 @@ See [US sales tax](us-sales-tax.md).
 | Income Account ID for New Items | QuickBooks account ID set on items created from ERPNext. Blank: *Sales of Product Income*, else *Services*. | – |
 | Expense Account ID for New Items | QuickBooks account ID set on purchasable items created from ERPNext. Blank: the account bills use. | – |
 
-## 4. QuickBooks → ERPNext Pull
+## 4. Classes and Locations
+
+Off by default. While both are off nothing changes. See [Classes and locations](classes-and-locations.md).
+
+| Field | Description | Default |
+|---|---|---|
+| Sync Classes (Cost Centers) | QuickBooks Class ↔ ERPNext Cost Center, both ways, on invoices, credit notes, sales receipts, bills, debit notes, expenses and Journal Entries. The company's default cost center goes without a class. Can't be turned on while class tracking is off in QuickBooks. | Off |
+| Sync Locations | QuickBooks Location ↔ the accounting dimension **QuickBooks Location** (created when you turn this on). Can't be turned on while location tracking is off in QuickBooks. | Off |
+
+## 5. QuickBooks → ERPNext Pull
 
 | Field | Description | Default |
 |---|---|---|
@@ -63,13 +72,13 @@ See [US sales tax](us-sales-tax.md).
 | Parent Group for Pulled Tax Accounts | Tax accounts for QuickBooks tax rates are created under this group. Blank: *Duties and Taxes*. | – |
 | Parent Group for Pulled Expense Accounts | Expense accounts used on QuickBooks bill lines are created under this group. Blank: *Indirect Expenses*. | – |
 
-## 5. Accounts Created by the Pull
+## 6. Accounts Created by the Pull
 
 | Field | Description | Default |
 |---|---|---|
 | Parent Group per QuickBooks Account Type | Table: **QuickBooks Account Type** → **ERPNext Parent Group**. A QuickBooks account the pull needs but ERPNext doesn't have (same name) is created under this group. Types not listed use the standard group (for example Expense → Indirect Expenses, Bank → Bank Accounts, Credit Card → Current Liabilities). | Empty |
 
-## 6. Sync Options
+## 7. Sync Options
 
 | Field | Description | Default |
 |---|---|---|
@@ -83,7 +92,7 @@ See [US sales tax](us-sales-tax.md).
 | Auto Push Sales Invoice on Submit | A submitted Sales Invoice or credit note is sent to QuickBooks at once. | Off |
 | Auto Push Purchase Invoice on Submit | A submitted Purchase Invoice or debit note is sent to QuickBooks at once. | Off |
 
-## 7. Payments and Journal Entries → QuickBooks
+## 8. Payments and Journal Entries → QuickBooks
 
 | Field | Description | Default |
 |---|---|---|
@@ -95,7 +104,7 @@ See [US sales tax](us-sales-tax.md).
 An amended document is always sent, whatever the auto push switches say. Its original is already in QuickBooks, so leaving the amendment out would make the two systems differ.
 :::
 
-## 8. Buttons
+## 9. Buttons
 
 | Menu | Button | What it does |
 |---|---|---|

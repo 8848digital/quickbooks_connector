@@ -11,7 +11,7 @@ from urllib.parse import urlencode, quote
 import secrets
 from datetime import timedelta
 from frappe.utils import cint, flt
-from quickbooks_connector import qb_address, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_refs, qb_tax
+from quickbooks_connector import qb_address, qb_classes, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_refs, qb_tax
 from quickbooks_connector import qb_sales_receipt_push
 
 # ============ CONSTANTS ============
@@ -1660,6 +1660,7 @@ def create_qb_invoice_from_sales_invoice(si):
 
     settings = get_settings()
     api = QuickBooksAPI()
+    classes = qb_classes.state(settings, api)
 
 
     _ensure_masters(qb_masters.ensure_sales_masters, si, _mark_sales_invoice_sync_error)
@@ -1691,7 +1692,7 @@ def create_qb_invoice_from_sales_invoice(si):
                 "TaxCodeRef": {"value": tax_code_id}
             }
         }
-        lines.append(line)
+        lines.append(qb_classes.add_line_class(line, row, api, classes))
 
     if not lines:
         msg = "Sales Invoice has no items. Cannot sync."
@@ -1784,6 +1785,7 @@ def create_qb_invoice_from_sales_invoice(si):
     # Tax handling per region (UK: GlobalTaxCalculation, US: TxnTaxDetail)
     qb_tax.apply_sales_tax(payload, si, settings)
     qb_currency.apply_to_payload(payload, si)
+    qb_classes.apply_header(payload, si, entity, api, classes)
     if entity == "SalesReceipt":
         qb_sales_receipt_push.apply_to_payload(payload, si, api, settings)
 
@@ -1920,6 +1922,7 @@ def create_qb_bill_from_purchase_invoice(pi):
 
     settings = get_settings()
     api = QuickBooksAPI()
+    classes = qb_classes.state(settings, api)
 
 
     _ensure_masters(qb_masters.ensure_purchase_masters, pi, _mark_purchase_invoice_sync_error)
@@ -1949,7 +1952,7 @@ def create_qb_bill_from_purchase_invoice(pi):
         # item line when the row's item is in QuickBooks, else account line
         line = qb_tax.purchase_line(row, qb_account_id, tax_code_id, float(row.amount or 0),
             f"{row.item_code}: {row.description or row.item_name or ''}", _purchase_item_id(row))
-        lines.append(line)
+        lines.append(qb_classes.add_line_class(line, row, api, classes))
 
     if not lines:
         msg = "Purchase Invoice has no items. Cannot sync."
@@ -1968,6 +1971,7 @@ def create_qb_bill_from_purchase_invoice(pi):
     # Tax handling per region (UK: GlobalTaxCalculation, US: extra tax line)
     qb_tax.apply_purchase_tax(payload, pi, settings, qb_account_id)
     qb_currency.apply_to_payload(payload, pi)
+    qb_classes.apply_header(payload, pi, "Bill", api, classes)
 
     if pi.name:
         payload["DocNumber"] = qb_refs.doc_number(pi.name, "Bill", "Purchase Invoice")
@@ -3695,13 +3699,14 @@ def manual_create_credit_memo(sales_invoice_name):
             return {"success": False, "error": f"Customer '{si.customer}' missing QB ID"}
 
         tax_code_id = qb_tax.sales_line_tax_code(si, settings)
+        classes = qb_classes.state(settings)
 
         lines = []
         for row in si.items:
             qb_item_id = frappe.db.get_value("Item", row.item_code, "quickbooks_id")
             if not qb_item_id:
                 return {"success": False, "error": f"Item '{row.item_code}' missing QB ID"}
-            lines.append({
+            lines.append(qb_classes.add_line_class({
                 "DetailType": "SalesItemLineDetail",
                 "Amount": abs(float(row.amount)),
                 "Description": row.description or row.item_name or row.item_code,
@@ -3711,7 +3716,7 @@ def manual_create_credit_memo(sales_invoice_name):
                     "UnitPrice": float(row.rate),
                     "TaxCodeRef": {"value": tax_code_id}
                 }
-            })
+            }, row, None, classes))
 
         payload = {
             "CustomerRef": {"value": str(qb_customer_id)},
@@ -3721,6 +3726,7 @@ def manual_create_credit_memo(sales_invoice_name):
         }
         qb_tax.apply_sales_tax(payload, si, settings)
         qb_currency.apply_to_payload(payload, si)
+        qb_classes.apply_header(payload, si, "CreditMemo", None, classes)
 
         api_obj = QuickBooksAPI()
         _reuse_earlier_push(api_obj, payload, "Sales Invoice", sales_invoice_name, "CreditMemo")
@@ -3800,12 +3806,14 @@ def manual_create_vendor_credit(purchase_invoice_name):
         # so UK payloads do not change.
         tax_code_id = qb_tax.expense_line_tax_code(pi, settings, uk_fixed="12")
 
+        classes = qb_classes.state(settings)
         lines = []
         for row in pi.items:
             amount = abs(float(row.amount or 0))
             if amount <= 0:
                 continue
-            lines.append(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount, str(row.item_code), _purchase_item_id(row)))
+            lines.append(qb_classes.add_line_class(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount,
+                str(row.item_code), _purchase_item_id(row)), row, None, classes))
 
         if not lines:
             return {"success": False, "error": "No valid lines found"}
@@ -3820,6 +3828,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
         qb_currency.apply_to_payload(payload, pi)
+        qb_classes.apply_header(payload, pi, "VendorCredit", None, classes)
 
         api_obj = QuickBooksAPI()
         _reuse_earlier_push(api_obj, payload, "Purchase Invoice", purchase_invoice_name, "VendorCredit")
@@ -3896,13 +3905,14 @@ def manual_amend_invoice(sales_invoice_name):
             return {"success": False, "error": f"Customer '{si.customer}' missing QB ID"}
 
         tax_code_id = qb_tax.sales_line_tax_code(si, settings)
+        classes = qb_classes.state(settings)
 
         lines = []
         for row in si.items:
             qb_item_id = frappe.db.get_value("Item", row.item_code, "quickbooks_id")
             if not qb_item_id:
                 continue
-            lines.append({
+            lines.append(qb_classes.add_line_class({
                 "DetailType": "SalesItemLineDetail",
                 "Amount": float(row.amount),
                 "Description": row.description or row.item_name or row.item_code,
@@ -3912,7 +3922,7 @@ def manual_amend_invoice(sales_invoice_name):
                     "UnitPrice": float(row.rate),
                     "TaxCodeRef": {"value": tax_code_id}
                 }
-            })
+            }, row, api_obj, classes))
 
         payload = {
             "Id": str(original_qb_id),
@@ -3928,6 +3938,7 @@ def manual_amend_invoice(sales_invoice_name):
             payload, si, settings, qb_tax_code=qb_tax.returned_tax_code(invoice_data)
         )
         qb_currency.apply_to_payload(payload, si)
+        qb_classes.apply_header(payload, si, "Invoice", api_obj, classes)
 
         saved = api_obj.make_request("invoice", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
@@ -4007,12 +4018,14 @@ def manual_amend_bill(purchase_invoice_name):
         # so UK payloads do not change.
         tax_code_id = qb_tax.expense_line_tax_code(pi, settings, uk_fixed="12")
 
+        classes = qb_classes.state(settings)
         lines = []
         for row in pi.items:
             amount = float(row.amount or 0)
             if amount <= 0:
                 continue
-            lines.append(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount, str(row.item_code), _purchase_item_id(row)))
+            lines.append(qb_classes.add_line_class(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount,
+                str(row.item_code), _purchase_item_id(row)), row, api_obj, classes))
 
         payload = {
             "Id": str(original_qb_id),
@@ -4025,6 +4038,7 @@ def manual_amend_bill(purchase_invoice_name):
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
         qb_currency.apply_to_payload(payload, pi)
+        qb_classes.apply_header(payload, pi, "Bill", api_obj, classes)
 
         if getattr(pi, "due_date", None):
             payload["DueDate"] = str(pi.due_date)

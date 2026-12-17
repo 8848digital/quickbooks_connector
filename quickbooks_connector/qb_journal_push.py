@@ -229,8 +229,9 @@ def __lines(je, api, settings, currency=None, rate=1):
 	Returns:
 		list: The lines.
 	"""
-	from quickbooks_connector import qb_accounts, qb_masters
+	from quickbooks_connector import qb_accounts, qb_classes, qb_masters
 
+	classes = qb_classes.state(settings, api)
 	lines, converted = [], []
 	for row in je.accounts:
 		debit, credit = flt(row.debit_in_account_currency, 2), flt(row.credit_in_account_currency, 2)
@@ -252,7 +253,7 @@ def __lines(je, api, settings, currency=None, rate=1):
 			converted.append(line)
 		if row.get("user_remark"):
 			line["Description"] = str(row.user_remark)[:4000]
-		lines.append(line)
+		lines.append(qb_classes.add_line_class(line, row, api, classes))
 	__balance(lines, converted)
 	return lines
 

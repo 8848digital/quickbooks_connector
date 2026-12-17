@@ -18,7 +18,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
-from quickbooks_connector import qb_accounts
+from quickbooks_connector import qb_accounts, qb_classes
 
 ENTITY = "Purchase"
 MODES = {"Cash": "Cash", "Check": "Cheque", "CreditCard": "Credit Card"}
@@ -59,7 +59,7 @@ def apply_purchase(ctx, record):
 			ctx.note("skipped", ENTITY, record, "already in ERPNext", name, doctype=doctype)
 			return
 		doc = frappe.get_doc(doctype, name)
-		changes = financial_changes(doc, record)
+		changes = financial_changes(doc, record) + qb_classes.changes(doc, record, ctx)
 		if not changes:
 			doc.db_set({"quickbooks_sync_token": token,
 				**({"remarks": record["PrivateNote"]} if record.get("PrivateNote") and doctype == "Purchase Invoice" else {})})
@@ -254,6 +254,7 @@ def _build_journal_entry(ctx, record, amended_from):
 		return r
 
 	total = 0.0
+	location = qb_classes.header_location(record, ctx)
 	for line in record.get("Line", []):
 		kind = line.get("DetailType")
 		amount = flt(line.get("Amount"))
@@ -264,11 +265,11 @@ def _build_journal_entry(ctx, record, amended_from):
 			account = item_expense_account(item, ctx.company) or frappe.get_cached_value("Company", ctx.company, "default_expense_account")
 		else:
 			continue
-		je.append("accounts", row(account, debit=amount))
+		je.append("accounts", qb_classes.apply_to_journal_row(row(account, debit=amount), line[kind], ctx, location))
 		total += amount
 	if not total:
 		frappe.throw(_("QuickBooks expense {0} has no lines ERPNext can use").format(record.get("Id")))
-	je.append("accounts", row(pay_account, credit=total))
+	je.append("accounts", qb_classes.apply_to_journal_row(row(pay_account, credit=total), {}, ctx, location))
 	if is_refund(record):
 		# money back into the paying account, expenses reduced
 		for r in je.accounts:

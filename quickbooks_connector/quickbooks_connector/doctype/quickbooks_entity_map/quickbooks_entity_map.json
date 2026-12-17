@@ -2,7 +2,7 @@
  "actions": [],
  "autoname": "hash",
  "creation": "2026-12-01 18:39:25.868696",
- "modified": "2026-12-16 10:40:31.559026",
+ "modified": "2026-12-17 18:30:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "doctype": "DocType",
@@ -73,7 +73,7 @@
    "fieldname": "qbo_entity",
    "fieldtype": "Select",
    "label": "QuickBooks Entity",
-   "options": "Customer\nVendor\nItem\nAccount\nInvoice\nCreditMemo\nBill\nVendorCredit\nPayment\nBillPayment\nPurchase\nCreditApplication\nJournalEntry\nTransfer\nTerm\nDeposit\nSalesReceipt\nRefundReceipt\nCreditCardPayment",
+   "options": "Customer\nVendor\nItem\nAccount\nInvoice\nCreditMemo\nBill\nVendorCredit\nPayment\nBillPayment\nPurchase\nCreditApplication\nJournalEntry\nTransfer\nTerm\nDeposit\nSalesReceipt\nRefundReceipt\nCreditCardPayment\nClass\nDepartment",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "reqd": 1

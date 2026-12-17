@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Classes and locations (0.5.0)
+
+- **New (optional, off by default):** **Sync Classes (Cost Centers)** and **Sync Locations** in Quickbooks Setting. QuickBooks classes ↔ ERPNext cost centers and QuickBooks locations ↔ the new accounting dimension **QuickBooks Location**, both ways, on invoices, credit notes, sales receipts, bills, debit notes, expenses and Journal Entries. A missing class, cost center or location is created on the other side and linked in the Entity Map. A setting can't be turned on while QuickBooks tracking is off. While both are off, nothing changes. See [Classes and locations](classes-and-locations.md).
+
 ## 17 Dec 2026: Journal Entries in two currencies (0.4.9)
 
 - **New:** a Journal Entry with rows in the company currency (USD) and in **one** foreign currency (for example EUR) goes to QuickBooks as a EUR journal at the EUR rows' rate. Each USD row is converted into EUR, and a rounding cent goes on the largest converted row. With an uneven rate, the USD amount QuickBooks shows for a converted row can differ from ERPNext by $0.01. Before, any Journal Entry with two currencies opened a "Not supported yet" Sync Issue. Two different foreign currencies (EUR and GBP) in one Journal Entry are still not supported, because QuickBooks refuses them. See [Journal Entry](journal-entry.md).
