@@ -284,6 +284,36 @@ class TestPurchaseAndReliability(unittest.TestCase):
 		ctx.on_edit.assert_not_called()
 		self.assertEqual(stored, ("Purchase Invoice", "PINV-1", "quickbooks_sync_token", "3"))
 
+	def test_us_bill_tax_line_pushed_from_erpnext_is_not_an_edit(self):
+		# #22: the push sends the ERPNext tax of a US bill as one "Sales tax" expense line; a payment
+		# applied to the bill later changes its SyncToken and must not look like an edit of lines and tax
+		doc = SimpleNamespace(items=[SimpleNamespace(item_code="D2-ITEM", qty=1, amount=100)], total_taxes_and_charges=6.25,
+			grand_total=106.25, currency="USD", posting_date="2026-12-17", supplier="V")
+		record = {"Line": [
+			{"DetailType": "ItemBasedExpenseLineDetail", "Amount": 100, "ItemBasedExpenseLineDetail": {"ItemRef": {"value": "73"}, "Qty": 1}},
+			{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 6.25, "Description": "Sales tax",
+				"AccountBasedExpenseLineDetail": {"AccountRef": {"value": "80"}}}],
+			"TotalAmt": 106.25, "TxnDate": "2026-12-17", "VendorRef": {"value": "77"}, "CurrencyRef": {"value": "USD"}}
+		ids = {("Item", "D2-ITEM"): "73", ("Supplier", "V"): "77"}
+		with mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.side_effect = lambda dt, name, field: ids[(dt, name)]
+			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["Bill"]), [])
+			record["Line"][1]["Amount"], record["TotalAmt"] = 7, 107  # the tax really changed in QuickBooks
+			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["Bill"]), ["tax", "total"])
+
+	def test_tax_line_on_an_untaxed_bill_is_a_line(self):
+		doc = SimpleNamespace(items=[SimpleNamespace(item_code="D2-ITEM", qty=1, amount=100)], total_taxes_and_charges=0,
+			grand_total=100, currency="USD", posting_date="2026-12-17", supplier="V")
+		record = {"Line": [
+			{"DetailType": "ItemBasedExpenseLineDetail", "Amount": 100, "ItemBasedExpenseLineDetail": {"ItemRef": {"value": "73"}, "Qty": 1}},
+			{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 6.25, "Description": "Sales tax",
+				"AccountBasedExpenseLineDetail": {"AccountRef": {"value": "80"}}}],
+			"TotalAmt": 106.25, "TxnDate": "2026-12-17", "VendorRef": {"value": "77"}, "CurrencyRef": {"value": "USD"}}
+		ids = {("Item", "D2-ITEM"): "73", ("Supplier", "V"): "77"}
+		with mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.side_effect = lambda dt, name, field: ids[(dt, name)]
+			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["Bill"]), ["lines", "total"])
+
 	def test_purchase_lines_compare_account_and_item_lines(self):
 		doc = SimpleNamespace(items=[SimpleNamespace(item_code="QuickBooks Expense", qty=1, amount=150),
 			SimpleNamespace(item_code="W", qty=3, amount=60)], total_taxes_and_charges=0, grand_total=210,

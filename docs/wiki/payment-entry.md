@@ -167,6 +167,24 @@ A Bill Payment must come from a QuickBooks **Bank** or **Credit Card** account. 
 | After step 1 | Synced, **QuickBooks Journal Entry ID** filled | Journal Entry: debit Accounts Payable $25 (Greenleaf Nursery), credit Checking $25 |
 | After step 2 | Bill outstanding $15 | A **$0 Bill Payment** links the bill ($25) and the journal ($25); bill balance **$15** |
 
+### Paying bills from Cash
+
+QuickBooks pays bills only from a **Bank** or **Credit Card** account. `Cash - UTC` is linked to QuickBooks **Undeposited Funds** (an Other Current Asset account), so a supplier payment from it is sent differently:
+
+| Supplier payment from `Cash - UTC` | In QuickBooks |
+|---|---|
+| Advance (no bill) | JournalEntry: Dr Accounts Payable (supplier), Cr Undeposited Funds |
+| Against bills, or an advance used on a bill later | The same JournalEntry, and a **$0 Bill Payment** that applies it to the bills (it names a bank account, but no money moves in it) |
+| With deductions (write-off, discount) | Not supported yet: a Sync Issue says so |
+
+**Example:** Bill $318 for supplier EDD. Payment Entry: Pay, **Account Paid From** `Cash - UTC`, $318, the bill in **Payment References**. Submit.
+
+**Expected result:** QuickBooks JournalEntry (Dr A/P EDD $318, Cr Undeposited Funds $318) and a $0 Bill Payment that links the bill and the journal. The bill balance is **$0**.
+
+:::tip
+To pay suppliers with real bill payments in cash, create a QuickBooks account **Cash on hand** of type **Bank**, an ERPNext account of type Cash, and link the two in **Quickbooks Setting → Account Links**. Keep `Cash - UTC` linked to Undeposited Funds for customer receipts you bank later.
+:::
+
 ## 6. Cancel and amend
 
 | Action | Customer payment | Supplier payment |
