@@ -82,12 +82,13 @@ def push_refund(pe, api, settings):
 	credits = credit_lines(pe, spec, api)
 	payload = refund_payload(pe, spec, api, settings, party_id)
 	saved = push._post(api, spec["entity"], payload, pe)
+	push._saved(pe, spec["entity"], saved, "Main")  # recorded before the link (#31)
 	try:
 		link = push_link(pe, spec, api, payload, party_id, saved, credits) if credits else None
 	except Exception:
-		push._delete_quietly(api, spec["entity"], saved["Id"])  # nothing links it yet: take it out again
+		# nothing links it yet: take it out again; if that fails, the retry makes the link only
+		push._take_back(api, spec["entity"], saved["Id"])
 		raise
-	push._saved(pe, spec["entity"], saved, "Main")
 	if link:
 		from quickbooks_connector import qb_entity_map
 
@@ -104,8 +105,8 @@ def push_refund(pe, api, settings):
 
 def resend_link(pe, api, settings, row):
 	"""
-	The $0 link of a refund was deleted in QuickBooks while the Check /
-	Deposit stays: make the link again.
+	The $0 link of a refund was deleted in QuickBooks, or never made (an
+	earlier push failed after the Check / Deposit was created): make it.
 
 	Parameters:
 		pe (Document, required): The Payment Entry.
@@ -120,7 +121,9 @@ def resend_link(pe, api, settings, row):
 	from quickbooks_connector import qb_payment_push as push
 
 	old = qb_entity_map.for_document(DOCTYPE, pe.name, role="Credit Link")
-	if not old or old.status != qb_deleted.GONE:
+	if old and old.status != qb_deleted.GONE:
+		return None
+	if not old and row.origin != "ERPNext":  # a refund pulled from QuickBooks keeps its own links
 		return None
 	spec = REFUNDS[(pe.payment_type, pe.party_type)]
 	credits = credit_lines(pe, spec, api)
@@ -130,10 +133,14 @@ def resend_link(pe, api, settings, row):
 	saved = push._get(api, spec["entity"], row.qbo_id)
 	link = push_link(pe, spec, api, refund_payload(pe, spec, api, settings, party_id), party_id, saved, credits)
 	qb_entity_map.record(DOCTYPE, pe.name, spec["link"], link, "Push", origin="ERPNext", role="Credit Link")
-	message = _("QuickBooks {0} {1} (link to the credit notes) was deleted in QuickBooks; sent again as {0} {2}.").format(
-		spec["link"], old.qbo_id, link["Id"])
+	if old:
+		message = _("QuickBooks {0} {1} (link to the credit notes) was deleted in QuickBooks; sent again as {0} {2}.").format(
+			spec["link"], old.qbo_id, link["Id"])
+		qb_deleted.close_issue(DOCTYPE, pe.name, message)
+	else:
+		message = _("QuickBooks {0} {1} linked to {2} by {3} {4}").format(
+			row.qbo_entity, row.qbo_id, ", ".join(c[1] for c in credits), spec["link"], link["Id"])
 	pe.add_comment("Comment", message)
-	qb_deleted.close_issue(DOCTYPE, pe.name, message)
 	push._mark_synced(pe)
 	return {"status": "synced", "entity": spec["link"], "qb_id": link["Id"], "message": message}
 

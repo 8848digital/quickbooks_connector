@@ -94,6 +94,8 @@ class Base(unittest.TestCase):
 			mock.patch.object(frappe.db, "set_value"),
 			mock.patch.object(frappe, "get_cached_value", return_value="USD"),
 			mock.patch("quickbooks_connector.api.log_action"),
+			mock.patch(f"{M}.qb_entity_map.for_document", return_value=None),
+			mock.patch(f"{M}.qb_entity_map.forget"),
 			mock.patch.object(frappe.db, "commit"),
 		]
 		self.mocks = [p.start() for p in self.patches]

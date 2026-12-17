@@ -45,6 +45,8 @@ def make_settings(**overrides):
 
 
 def fake_get_value(doctype, filters=None, fieldname=None, *args, **kwargs):
+	if doctype == "QuickBooks Entity Map":
+		return None  # no earlier push of the document (api._earlier_push)
 	if doctype == "Account" and fieldname == "quickbooks_id" and isinstance(filters, list):
 		# expense account lookup used by the bill builders
 		return EXPENSE_ACCOUNT_QB_ID
