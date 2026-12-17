@@ -1444,8 +1444,8 @@ QB_ENTITY_ENDPOINT = {
 # What QuickBooks accepts when the ERPNext document is cancelled. Tested on
 # the US sandbox (docs/TWO_WAY_SYNC_PLAN.md §8): Bill, VendorCredit and
 # CreditMemo reject "void", so they are deleted. Invoices are voided, and so
-# are SalesReceipts (QuickBooks API "Void a salesreceipt"; the pull already
-# reads voided SalesReceipts: qb_pull.VOIDABLE_ENTITIES).
+# are SalesReceipts (the pull already reads voided SalesReceipts:
+# qb_pull.VOIDABLE_ENTITIES).
 QB_CANCEL_OPERATION = {
     "Invoice": "void",
     "SalesReceipt": "void",
@@ -1468,6 +1468,16 @@ def qb_entity_of(doc):
     return "VendorCredit" if doc.get("is_return") else "Bill"
 
 
+# How QuickBooks takes a void, when it is not "operation=void". A SalesReceipt
+# is voided by a sparse update with include=void: "operation=void" on a
+# SalesReceipt voids a card charge, and QuickBooks refuses it for a cash
+# receipt (error 6000 "You can't void this credit card amount", site1 live
+# test of #37, receipt 1074).
+QB_VOID_PARAMS = {
+    "SalesReceipt": {"operation": "update", "include": "void"},
+}
+
+
 def remove_qb_transaction(api, entity, qb_id, before_remove=None):
     """Void or delete a QuickBooks transaction; returns the operation used.
 
@@ -1485,10 +1495,10 @@ def remove_qb_transaction(api, entity, qb_id, before_remove=None):
     body = {"Id": str(qb_id), "SyncToken": str(current["SyncToken"])}
     if operation == "void":
         body["sparse"] = True
-    api.make_request(
-        endpoint, method="POST", data=body,
-        params={"minorversion": MINOR_VERSION, "operation": operation},
-    )
+    params = {"minorversion": MINOR_VERSION, "operation": operation}
+    if operation == "void":
+        params.update(QB_VOID_PARAMS.get(entity, {}))
+    api.make_request(endpoint, method="POST", data=body, params=params)
     return operation
 
 

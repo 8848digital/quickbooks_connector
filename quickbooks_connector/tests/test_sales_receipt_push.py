@@ -174,8 +174,17 @@ class TestCancelAndAmend(unittest.TestCase):
 		self.assertEqual(qb_api.remove_qb_transaction(api, "SalesReceipt", "150"), "void")
 		args, kwargs = api.make_request.call_args
 		self.assertEqual(args[0], "salesreceipt")
-		self.assertEqual(kwargs["params"]["operation"], "void")
+		# a SalesReceipt is voided by a sparse update with include=void; "operation=void" voids a card charge
+		self.assertEqual((kwargs["params"]["operation"], kwargs["params"]["include"]), ("update", "void"))
 		self.assertEqual(kwargs["data"], {"Id": "150", "SyncToken": "3", "sparse": True})
+
+	def test_invoice_void_is_unchanged(self):
+		api = mock.Mock()
+		api.make_request.side_effect = [{"Invoice": {"Id": "100", "SyncToken": "2"}}, {}]
+		self.assertEqual(qb_api.remove_qb_transaction(api, "Invoice", "100"), "void")
+		params = api.make_request.call_args.kwargs["params"]
+		self.assertEqual(params["operation"], "void")
+		self.assertNotIn("include", params)
 
 	def amend(self, doc, original_entity):
 		with mock.patch.object(frappe.db, "get_value", return_value=original_entity), \
