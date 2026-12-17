@@ -24,7 +24,7 @@ The **QuickBooks** section is at the bottom of the Payment Entry. The form heade
 
 | Field | Description |
 |---|---|
-| QuickBooks Sync Status | **Pending** (queued), **Synced**, **Error**, **Voided** (customer payment cancelled) or **Deleted** (bill payment cancelled). |
+| QuickBooks Sync Status | **Pending** (queued), **Synced**, **Error**, **Voided** (customer payment cancelled) or **Deleted** (bill payment cancelled, or its QuickBooks record was deleted in QuickBooks: see [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks)). |
 | QuickBooks Entity | Payment, BillPayment or JournalEntry. |
 | QuickBooks Payment ID | The QuickBooks Payment (Receive). |
 | QuickBooks Bill Payment ID | The QuickBooks Bill Payment (Pay). |
@@ -49,6 +49,22 @@ The **QuickBooks** section is at the bottom of the Payment Entry. The form heade
 :::
 
 Invoices, bills and notes the payment refers to are pushed first if they are not in QuickBooks yet, and so is the customer or supplier.
+
+### Checked before submit
+
+QuickBooks refuses some payments that ERPNext accepts. When QuickBooks is connected, **Submit** stops these Payment Entries with a message, so they never become a Sync Issue:
+
+| Payment Entry | Refused because | Message starts with |
+|---|---|---|
+| Customer or Supplier payment with a bank account that is not in the company currency or the party currency (for example a USD customer paid into `EUR Petty Cash - UTC`) | QuickBooks allows only one foreign currency per transaction (error 6000). | "Customer … uses USD, but EUR Petty Cash - UTC is in EUR" |
+| **Receive** from a Customer into a QuickBooks **Credit Card** account (for example `Mastercard - UTC`, `Visa - UTC`) | QuickBooks can't deposit a customer payment into a credit card account (error 6430). | "Mastercard - UTC is a Credit Card account in QuickBooks" |
+| **Internal Transfer** between two different foreign currencies (for example EUR → GBP) | Only one foreign currency per transfer. | "… is in EUR and … is in GBP" |
+
+The check runs only for the QuickBooks company, on or after the **Sync Start Date**. It reads the account type from **Account Links**, else from the account's parent group (a Bank account under **Current Liabilities** is a credit card). Payment Entries that the pull writes are not checked.
+
+**Example:** customer `Test cus 1` (USD) pays $10. Set **Account Paid To** to `EUR Petty Cash - UTC`, **Save**, then **Submit**.
+
+**Expected result:** Submit stops with "Customer Test cus 1 uses USD, but EUR Petty Cash - UTC is in EUR. QuickBooks accepts only one foreign currency per payment: use an account in USD." Change **Account Paid To** to `Checking - UTC` and submit again: it works.
 
 ## 4. Payment from a customer
 
@@ -152,7 +168,7 @@ Greenleaf Nursery's bill is **$50**.
 Paid from a credit card account (for example `Visa - UTC`, Mode of Payment `Credit Card`), the Bill Payment has type **Credit Card**.
 
 :::caution
-A Bill Payment must come from a QuickBooks **Bank** or **Credit Card** account. Paying a supplier from a cash account fails with a clear Sync Issue; link the ERPNext account to a QuickBooks bank account in **Account Links**.
+A Bill Payment must come from a QuickBooks **Bank** or **Credit Card** account. A supplier payment from `Cash - UTC` (QuickBooks Undeposited Funds) is sent as a journal and a $0 Bill Payment: see [Paying bills from Cash](#paying-bills-from-cash).
 :::
 
 ### Example: supplier advance used later
@@ -166,6 +182,24 @@ A Bill Payment must come from a QuickBooks **Bank** or **Credit Card** account. 
 |---|---|---|
 | After step 1 | Synced, **QuickBooks Journal Entry ID** filled | Journal Entry: debit Accounts Payable $25 (Greenleaf Nursery), credit Checking $25 |
 | After step 2 | Bill outstanding $15 | A **$0 Bill Payment** links the bill ($25) and the journal ($25); bill balance **$15** |
+
+### Paying bills from Cash
+
+QuickBooks pays bills only from a **Bank** or **Credit Card** account. `Cash - UTC` is linked to QuickBooks **Undeposited Funds** (an Other Current Asset account), so a supplier payment from it is sent differently:
+
+| Supplier payment from `Cash - UTC` | In QuickBooks |
+|---|---|
+| Advance (no bill) | JournalEntry: Dr Accounts Payable (supplier), Cr Undeposited Funds |
+| Against bills, or an advance used on a bill later | The same JournalEntry, and a **$0 Bill Payment** that applies it to the bills (it names a bank account, but no money moves in it) |
+| With deductions (write-off, discount) | Not supported yet: a Sync Issue says so |
+
+**Example:** Bill $318 for supplier EDD. Payment Entry: Pay, **Account Paid From** `Cash - UTC`, $318, the bill in **Payment References**. Submit.
+
+**Expected result:** QuickBooks JournalEntry (Dr A/P EDD $318, Cr Undeposited Funds $318) and a $0 Bill Payment that links the bill and the journal. The bill balance is **$0**.
+
+:::tip
+To pay suppliers with real bill payments in cash, create a QuickBooks account **Cash on hand** of type **Bank**, an ERPNext account of type Cash, and link the two in **Quickbooks Setting → Account Links**. Keep `Cash - UTC` linked to Undeposited Funds for customer receipts you bank later.
+:::
 
 ## 6. Cancel and amend
 

@@ -11,6 +11,7 @@ All in `quickbooks_connector/` (Python package of the app).
 | `api.py` | OAuth, `QuickBooksAPI.make_request`, invoice / bill / credit memo / vendor credit push, Sync All, token refresh, Sync Log | `get_authorization_url`, `oauth_callback`, `test_connection`, `refresh_tokens`, `create_qb_invoice_from_sales_invoice`, `create_qb_bill_from_purchase_invoice`, `manual_create_credit_memo`, `manual_create_vendor_credit`, `manual_amend_invoice`, `manual_amend_bill`, `on_cancel_remove_from_qb`, `log_action` |
 | `qb_payment_push.py` | Payment Entry → Payment / BillPayment / JournalEntry | `push`, `push_payment_entry`, `bulk_push_payment_entries`, `push_in_background`, `create`, `update_allocations`, `remove_from_quickbooks`, `kind_of` |
 | `qb_payment_hooks.py` | Payment Entry doc events → background push | `on_payment_entry_submit`, `on_payment_entry_update_after_submit`, `on_payment_entry_cancel` |
+| `qb_payment_checks.py` | Payment Entry before_submit: stops payments QuickBooks refuses (third currency, customer receipt into a credit card account, transfer between two foreign currencies); local data only | `before_submit`, `problems`, `qbo_account_type` |
 | `qb_pull.py` | QuickBooks → ERPNext pull of transactions | `pull_invoices`, `run_pull`, `scheduled_pull`, `start_import`, `run_import`, `import_entities`, `pull_one`, `PullContext`, `number_reused`, `allow_fractions` |
 | `qb_payments.py` | Pull side of Payment / BillPayment | `apply_payment`, `desired_allocations`, `amend_payment`, `cancel_payment` |
 | `qb_credits.py` | Credit / debit notes applied to invoices / bills, both ways | `link_credit_notes`, `already_applied`, `apply_pushed_credit` |
@@ -26,6 +27,7 @@ All in `quickbooks_connector/` (Python package of the app).
 | `qb_bank_transfers.py` | QuickBooks Transfer, CreditCardPayment, sales tax payment → Internal Transfer Payment Entry or Journal Entry | `apply_transfer`, `apply_card_payment`, `sales_tax_payments` |
 | `qb_transfer_push.py` | Internal Transfer Payment Entry → QuickBooks Transfer | `push_transfer`, `amount_fields` |
 | `qb_refund_push.py` | Refund Payment Entry → Check (customer) / Deposit (supplier), $0 links to the notes | `push_refund`, `is_refund` |
+| `qb_deleted.py` | Documents made in ERPNext whose QuickBooks record is deleted there: pull keeps and flags or cancels them (setting); push sends them again | `handle`, `resend_check`, `prepare_resend`, `after_push`, `rescan` |
 | `qb_sales_receipts.py` | QuickBooks SalesReceipt → paid (POS) Sales Invoice | `add_payment`, `mode_of_payment` |
 | `qb_refund_receipts.py` | QuickBooks RefundReceipt → credit note + refund Payment Entry | `make_refund_payment`, `amend`, `cancel_refunds` |
 | `qb_masters.py` | Customer / Supplier / Item linking and creation | `ensure_master`, `find_qb_id`, `qb_name` |

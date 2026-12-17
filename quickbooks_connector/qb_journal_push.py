@@ -71,6 +71,9 @@ def push(journal_entry, api=None):
 		if is_reconciliation_entry(je):
 			result = __sync_credit_link(je, api)
 		else:
+			from quickbooks_connector import qb_deleted
+
+			qb_deleted.resend_check(DOCTYPE, je.name, api)  # a record deleted in QuickBooks is made again
 			result = __push_journal(je, api, settings)
 	except Exception as e:
 		__mark(je, "Error", str(e)[:1000])
@@ -303,6 +306,9 @@ def __saved(je, saved):
 	for key, value in values.items():
 		je.set(key, value)
 	qb_entity_map.record(DOCTYPE, je.name, "JournalEntry", saved, "Push", origin="ERPNext", role="Main")
+	from quickbooks_connector import qb_deleted
+
+	qb_deleted.after_push(DOCTYPE, je.name, "JournalEntry", saved)
 
 
 # ------------------------------------------------------------- links

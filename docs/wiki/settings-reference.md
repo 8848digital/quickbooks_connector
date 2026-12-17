@@ -58,6 +58,7 @@ See [US sales tax](us-sales-tax.md).
 | Last Pull At | Records changed in QuickBooks after this time are pulled next. Empty: from the Sync Start Date, else the last 30 days. Read-only. | – |
 | Sync Start Date | **Import from QuickBooks** imports everything changed since this date. Also where the first pull starts when Last Pull At is empty. | – |
 | Retry Failed Syncs Automatically | Open Sync Issues are retried after 1 min, 5 min, 30 min, 2 h and 6 h; then they wait for a manual **Retry**. | On |
+| When a document made in ERPNext is deleted in QuickBooks | **Keep and flag**: the document stays, with status *Deleted*, a comment and an open Sync Issue; **Push to QuickBooks** sends it again. **Cancel in ERPNext**: the pull cancels it. Documents made in QuickBooks are always cancelled. See [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks). | Keep and flag |
 | Income Account for Pulled Invoices | Income account on pulled invoice lines. Blank: the company's default income account. | – |
 | Parent Group for Pulled Tax Accounts | Tax accounts for QuickBooks tax rates are created under this group. Blank: *Duties and Taxes*. | – |
 | Parent Group for Pulled Expense Accounts | Expense accounts used on QuickBooks bill lines are created under this group. Blank: *Indirect Expenses*. | – |

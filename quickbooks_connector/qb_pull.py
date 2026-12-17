@@ -293,7 +293,10 @@ def scheduled_pull():
 
 def pull_deleted_and_voided(ctx, since):
 	"""CDC returns deleted records (status "Deleted"), which the query can't.
-	Voided invoices are handled here too in case the query missed them."""
+	Voided invoices are handled here too in case the query missed them.
+	A record owned by a document made in ERPNext goes to qb_deleted."""
+	from quickbooks_connector import qb_deleted
+
 	response = ctx.api.make_request(
 		"cdc", params={"entities": ",".join(PULL_ORDER), "changedSince": qbo_datetime(since), "minorversion": MINOR_VERSION}
 	)
@@ -302,6 +305,8 @@ def pull_deleted_and_voided(ctx, since):
 			for entity in PULL_ORDER:
 				for record in records_of(block, entity):
 					deleted = record.get("status") == "Deleted"
+					if deleted and qb_deleted.handle(ctx, entity, record):  # a document made in ERPNext owns it
+						continue
 					if entity in PAYMENT_ENTITIES:
 						if deleted:
 							_cancel_deleted_payment(ctx, entity, record)
@@ -1165,7 +1170,13 @@ def financial_changes(doc, record, spec=None):
 	spec = spec or SPECS["Invoice"]
 	changes = []
 	qbo_lines = []
+	qbo_tax = _money((record.get("TxnTaxDetail") or {}).get("TotalTax"))
+	tax_line = _us_purchase_tax_line(doc, record, spec, qbo_tax)
+	if tax_line:
+		qbo_tax = _money(tax_line.get("Amount"))
 	for line in record.get("Line", []):
+		if line is tax_line:
+			continue
 		kind = line.get("DetailType")
 		if kind in ("SalesItemLineDetail", "ItemBasedExpenseLineDetail"):
 			detail = line[kind]
@@ -1175,7 +1186,7 @@ def financial_changes(doc, record, spec=None):
 	erp_lines = [(_line_key(r.item_code), _money(r.qty), _money(r.amount)) for r in doc.items]
 	if sorted(qbo_lines) != sorted(erp_lines):
 		changes.append("lines")
-	if abs(_money((record.get("TxnTaxDetail") or {}).get("TotalTax")) - _money(doc.total_taxes_and_charges)) > 0.01:
+	if abs(qbo_tax - _money(doc.total_taxes_and_charges)) > 0.01:
 		changes.append("tax")
 	if abs(_money(record.get("TotalAmt")) - _money(doc.grand_total)) > 0.01:
 		changes.append("total")
@@ -1193,6 +1204,29 @@ def financial_changes(doc, record, spec=None):
 	if spec.entity in qb_refund_receipts.REFUND_ENTITIES and qb_refund_receipts.refund_account_changed(doc, record):
 		changes.append("refund account")
 	return changes
+
+
+def _us_purchase_tax_line(doc, record, spec, qbo_tax):
+	"""
+	The "Sales tax" expense line a US bill / vendor credit pushed from
+	ERPNext carries for the document's tax (qb_tax.apply_purchase_tax:
+	QuickBooks bills have no sales tax), or None. The edit check counts it
+	as the tax, not as a line: otherwise any later change of the bill's
+	SyncToken (a payment applied to it) looked like an edit of lines and tax.
+
+	Parameters:
+		doc (Document, required): The ERPNext Purchase Invoice.
+		record (dict, required): The QuickBooks Bill / VendorCredit.
+		spec (Spec, required): The pull spec.
+		qbo_tax (float, required): QuickBooks TotalTax.
+
+	Returns:
+		dict | None: The QuickBooks line.
+	"""
+	if spec.selling or qbo_tax or not _money(doc.total_taxes_and_charges):
+		return None
+	return next((line for line in record.get("Line", []) if line.get("DetailType") == "AccountBasedExpenseLineDetail"
+		and (line.get("Description") or "").strip() == "Sales tax"), None)
 
 
 FRACTION_UOM = "QuickBooks Unit"

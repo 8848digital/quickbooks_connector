@@ -195,6 +195,27 @@ def _record(doctype, name, entity, qbo, direction, origin, status, realm, role=N
 	return row.name
 
 
+def move_rows(doctype, old_name, new_name):
+	"""
+	Point the live rows of a document at its amendment (the pull re-made a
+	payment after its invoice was amended): same QuickBooks records, roles
+	and origin.
+
+	Parameters:
+		doctype (str, required): The ERPNext doctype.
+		old_name (str, required): The cancelled document.
+		new_name (str, required): Its amendment.
+
+	Returns:
+		int: Number of rows moved.
+	"""
+	names = frappe.get_all(DOCTYPE, filters={"reference_doctype": doctype, "reference_name": old_name, "status": "Linked"},
+		pluck="name")
+	for name in names:
+		frappe.db.set_value(DOCTYPE, name, {"reference_name": new_name, "last_synced_at": now_datetime()})
+	return len(names)
+
+
 def set_status(entity, qbo_id, status, realm=None):
 	existing = frappe.db.get_value(DOCTYPE, {"realm_id": realm if realm is not None else realm_id(),
 		"qbo_entity": entity, "qbo_id": str(qbo_id)})

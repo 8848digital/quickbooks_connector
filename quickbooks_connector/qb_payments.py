@@ -619,8 +619,11 @@ def reissue_payments(cancelled, repoint):
 					"allocated_amount": amount})
 		new.insert(ignore_permissions=True)
 		new.submit()
+		# the amendment owns the same QuickBooks records (payment, supplier-advance
+		# journal, deduction journal, $0 links): a later push updates them, not new ones
+		moved = qb_entity_map.move_rows("Payment Entry", pe.name, new.name)
 		qb_id = new.get("quickbooks_payment_id") or new.get("quickbooks_bill_payment_id")
-		if qb_id:
+		if qb_id and not moved:
 			entity = "Payment" if new.get("quickbooks_payment_id") else "BillPayment"
 			qb_entity_map.record("Payment Entry", new.name, entity, qb_id, "Pull")
 		out.append(new)

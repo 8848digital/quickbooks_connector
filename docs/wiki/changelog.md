@@ -2,6 +2,25 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Payment Entry checked before submit (0.4.2)
+
+- **New:** when QuickBooks is connected, **Submit** stops a Payment Entry that QuickBooks would refuse: a customer or supplier payment with a bank account in a third currency (for example a USD customer paid into EUR Petty Cash), a customer payment into a QuickBooks credit card account (Mastercard, Visa), and a transfer between two different foreign currencies. Before, these were submitted and failed later as a Sync Issue (QuickBooks errors 6000 and 6430). See [Payment Entry](payment-entry.md#checked-before-submit).
+
+## 17 Dec 2026: Supplier advance paid from cash (0.4.1)
+
+- **Fixed:** a supplier advance paid from an account that is not a bank or card account in QuickBooks (for example **Cash - UTC**, QuickBooks Undeposited Funds) could not be applied to a bill: the bill stayed due in QuickBooks and a Sync Issue said "QuickBooks can't pay bills from Undeposited Funds". The $0 bill payment that applies the advance moves no money, so it now names a QuickBooks bank account. Click **Update in QuickBooks** on such an advance (or **Retry** on its Sync Issue) to apply it.
+- **Fixed:** a supplier payment against bills from **Cash - UTC** (QuickBooks Undeposited Funds) was refused, because QuickBooks pays bills only from a bank or card account. It now goes to QuickBooks as a JournalEntry (Dr A/P, Cr Undeposited Funds) and a $0 Bill Payment applies it to the bills. Deductions on such a payment are not supported yet (Sync Issue).
+- **Fixed:** a taxed US bill pushed from ERPNext was taken for "edited in QuickBooks (lines, tax)" when a payment or advance was later applied to it, so the pull cancelled and amended the bill and the payments on it. The pull now reads the bill's "Sales tax" line as the tax.
+- **Fixed:** a payment the pull re-makes against an amended invoice now keeps its QuickBooks records (payment, advance journal, $0 links), so its next push updates them instead of making a second payment.
+
+## 17 Dec 2026: Documents deleted in QuickBooks (0.4.0)
+
+- **New:** setting **When a document made in ERPNext is deleted in QuickBooks**: *Keep and flag* (default) keeps the document with status *Deleted*, a comment and an open Sync Issue *Deleted in QuickBooks*; *Cancel in ERPNext* cancels it. Documents made in QuickBooks are cancelled as before.
+- **New:** **Push to QuickBooks** and Sync Issue **Retry** send a document whose QuickBooks record was deleted again, with a new id; deleted deduction journals and $0 links are made again too.
+- **Fixed:** a supplier advance (sent as a QuickBooks JournalEntry) deleted in QuickBooks stayed *Synced* in ERPNext; deletes of every record a document owns in QuickBooks are now found.
+- **Fixed:** **Update in QuickBooks** on a supplier advance whose journal was deleted said "Supplier advance … is not allocated in QuickBooks" instead of sending it again.
+- After the update, run `bench migrate`. For deletes made before the update, see the rescan in [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks).
+
 ## 16 Dec 2026: Bank, cash and card movements both ways
 
 - **New:** QuickBooks **bank deposits** are pulled as Journal Entries (Dr bank, Cr Undeposited Funds for the payments they include, Cr the line's account for other money, cash back on its own line).

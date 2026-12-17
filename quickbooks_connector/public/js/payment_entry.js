@@ -2,7 +2,7 @@ frappe.ui.form.on("Payment Entry", {
     refresh(frm) {
         if (frm.doc.docstatus !== 1) return;
         const linked = frm.doc.quickbooks_payment_id || frm.doc.quickbooks_bill_payment_id || frm.doc.quickbooks_journal_id;
-        const label = linked ? __("Update in QuickBooks") : __("Push to QuickBooks");
+        const label = linked && frm.doc.quickbooks_sync_status !== "Deleted" ? __("Update in QuickBooks") : __("Push to QuickBooks");
         frm.add_custom_button(label, async () => {
             const r = await frappe.call({
                 method: "quickbooks_connector.qb_payment_push.push_payment_entry",
