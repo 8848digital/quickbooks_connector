@@ -24,7 +24,7 @@ These items are **not built yet**. They are planned for the next days of the cur
 
 | Coming next | Today |
 |---|---|
-| Paid (**Is POS**) Sales Invoice → QuickBooks **Sales Receipt** | "Not supported yet" Sync Issue (not sent as an unpaid invoice). |
+| Paid (**Is POS**) **return** → QuickBooks **Refund Receipt** | "Not supported yet" Sync Issue. |
 | Refund allocations changed **after** the refund was sent | Not sent again: cancel and amend the refund. |
 | A **sales tax payment deleted** in QuickBooks | Not reported by QuickBooks: cancel its Journal Entry by hand. |
 | Merging records, sub-customers / jobs, accounts and classes | Not synced. A merge opens a "Not supported yet" Sync Issue. |

@@ -39,6 +39,8 @@ def sync_amended_sales_invoice(doc):
 
     if getattr(doc, "is_return", 0):
         result = manual_create_credit_memo(doc.name)
+    elif _new_record_on_amend(doc):
+        result = _create_again(doc)
     else:
         result = manual_amend_invoice(doc.name)
     if not result.get("success"):
@@ -47,6 +49,42 @@ def sync_amended_sales_invoice(doc):
             {"quickbooks_sync_status": "Error", "quickbooks_sync_error": result.get("error")},
         )
         frappe.log_error("QB Invoice Amend Error", f"{doc.name}: {result.get('error')}")
+
+
+def _new_record_on_amend(doc):
+    """
+    Whether the amendment gets a new QuickBooks record instead of updating
+    the original Invoice: a paid (POS) amendment is a SalesReceipt, and an
+    original SalesReceipt can't be updated as an Invoice. The cancel voided
+    the original.
+
+    Parameters:
+        doc (Document, required): The amended Sales Invoice.
+
+    Returns:
+        bool
+    """
+    from quickbooks_connector import qb_sales_receipt_push
+
+    original = frappe.db.get_value("Sales Invoice", doc.amended_from, "quickbooks_entity")
+    return qb_sales_receipt_push.is_sales_receipt(doc) or original == qb_sales_receipt_push.ENTITY
+
+
+def _create_again(doc):
+    """
+    Push the amendment as a new QuickBooks record.
+
+    Parameters:
+        doc (Document, required): The amended Sales Invoice.
+
+    Returns:
+        dict: success, and error when it failed.
+    """
+    try:
+        create_qb_invoice_from_sales_invoice(frappe.get_doc("Sales Invoice", doc.name))
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+    return {"success": True}
 
 
 def on_sales_invoice_cancel(doc, method=None):

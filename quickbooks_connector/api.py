@@ -12,6 +12,7 @@ import secrets
 from datetime import timedelta
 from frappe.utils import cint, flt
 from quickbooks_connector import qb_address, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_refs, qb_tax
+from quickbooks_connector import qb_sales_receipt_push
 
 # ============ CONSTANTS ============
 DEFAULT_CUSTOMER_TYPE = "Company"
@@ -1331,7 +1332,7 @@ def push_sales_invoice_to_quickbooks(sales_invoice_name: str):
 
         result = create_qb_invoice_from_sales_invoice(si)
 
-        message = f"Invoice synced to QuickBooks. QB Invoice ID: {result.get('qb_invoice_id')}"
+        message = f"Invoice synced to QuickBooks. QB {result.get('entity') or 'Invoice'} ID: {result.get('qb_invoice_id')}"
         if result.get("warning"):
             message += f"<br><br>Warning: {result['warning']}"
 
@@ -1434,6 +1435,7 @@ def _store_sync_token(doctype, name, qbo_entity, entity=None):
 
 QB_ENTITY_ENDPOINT = {
     "Invoice": "invoice",
+    "SalesReceipt": "salesreceipt",
     "CreditMemo": "creditmemo",
     "Bill": "bill",
     "VendorCredit": "vendorcredit",
@@ -1441,9 +1443,12 @@ QB_ENTITY_ENDPOINT = {
 
 # What QuickBooks accepts when the ERPNext document is cancelled. Tested on
 # the US sandbox (docs/TWO_WAY_SYNC_PLAN.md §8): Bill, VendorCredit and
-# CreditMemo reject "void", so they are deleted. Invoices are voided.
+# CreditMemo reject "void", so they are deleted. Invoices are voided, and so
+# are SalesReceipts (QuickBooks API "Void a salesreceipt"; the pull already
+# reads voided SalesReceipts: qb_pull.VOIDABLE_ENTITIES).
 QB_CANCEL_OPERATION = {
     "Invoice": "void",
+    "SalesReceipt": "void",
     "CreditMemo": "delete",
     "Bill": "delete",
     "VendorCredit": "delete",
@@ -1633,12 +1638,15 @@ def create_qb_invoice_from_sales_invoice(si):
     qb_deleted.prepare_resend(si)  # deleted in QuickBooks: the id is cleared and the invoice sent again
     if getattr(si, "quickbooks_id", None):
         return {"qb_invoice_id": si.quickbooks_id, "skipped": True}
+    # a paid (POS) invoice is a SalesReceipt: an Invoice would show it unpaid
+    entity = "SalesReceipt" if qb_sales_receipt_push.is_sales_receipt(si) else "Invoice"
+    endpoint = entity.lower()
     if cint(getattr(si, "is_pos", 0)):
-        # an Invoice would show it unpaid in QuickBooks; SalesReceipt push is on the backlog
-        msg = _("Not supported yet: paid (POS) Sales Invoice to QuickBooks SalesReceipt. Record the sale in "
-            "QuickBooks as a sales receipt, or use an unpaid invoice and a Payment Entry.")
-        _mark_sales_invoice_sync_error(si, msg)
-        frappe.throw(msg)
+        try:
+            qb_sales_receipt_push.check(si)
+        except qb_sales_receipt_push.NotSupported as e:
+            _mark_sales_invoice_sync_error(si, str(e))
+            raise
 
     settings = get_settings()
     api = QuickBooksAPI()
@@ -1732,7 +1740,7 @@ def create_qb_invoice_from_sales_invoice(si):
     except Exception:
         pass
 
-    if si.payment_terms_template:
+    if si.payment_terms_template and entity == "Invoice":
         try:
             terms_response = api.make_request(
                 "query?query=SELECT * FROM Term",
@@ -1766,51 +1774,53 @@ def create_qb_invoice_from_sales_invoice(si):
     # Tax handling per region (UK: GlobalTaxCalculation, US: TxnTaxDetail)
     qb_tax.apply_sales_tax(payload, si, settings)
     qb_currency.apply_to_payload(payload, si)
+    if entity == "SalesReceipt":
+        qb_sales_receipt_push.apply_to_payload(payload, si, api, settings)
 
     # Create invoice in QB (or update the one an earlier, failed push created)
-    _reuse_earlier_push(api, payload, "Sales Invoice", si.name, "Invoice")
-    qb_response = api.make_request("invoice", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
+    _reuse_earlier_push(api, payload, "Sales Invoice", si.name, entity)
+    qb_response = api.make_request(endpoint, method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
-    qb_invoice = qb_response.get("Invoice") or qb_response
+    qb_invoice = qb_response.get(entity) or qb_response
     qb_invoice_id = None
 
     if isinstance(qb_invoice, dict):
         qb_invoice_id = qb_invoice.get("Id")
 
     if not qb_invoice_id:
-        msg = f"QuickBooks invoice creation failed. Response: {frappe.as_json(qb_response)}"
+        msg = f"QuickBooks {entity} creation failed. Response: {frappe.as_json(qb_response)}"
         _mark_sales_invoice_sync_error(si, msg)
         frappe.throw(_(msg))
-    _remember_push("Sales Invoice", si.name, "Invoice", qb_invoice)
+    _remember_push("Sales Invoice", si.name, entity, qb_invoice)
 
     qb_invoice = _complete_us_ast_override(
         payload, qb_invoice, si, settings,
         lambda update: api.make_request(
-            "invoice", method="POST", data=update, params={"minorversion": MINOR_VERSION}
-        ).get("Invoice")
+            endpoint, method="POST", data=update, params={"minorversion": MINOR_VERSION}
+        ).get(entity)
     )
-    tax_warning = _us_sales_tax_warning(qb_invoice, si, settings, "Invoice")
+    tax_warning = _us_sales_tax_warning(qb_invoice, si, settings, entity)
 
     si.db_set("quickbooks_id", qb_invoice_id)
-    si.db_set("quickbooks_entity", "Invoice")
-    _store_sync_token("Sales Invoice", si.name, qb_invoice, "Invoice")
+    si.db_set("quickbooks_entity", entity)
+    _store_sync_token("Sales Invoice", si.name, qb_invoice, entity)
     si.db_set("quickbooks_doc_number", doc_number)
     si.db_set("quickbooks_last_sync", now_datetime())
     si.db_set("quickbooks_sync_status", SYNC_STATUS_WARNING if tax_warning else "Synced")
     si.db_set("quickbooks_sync_error", tax_warning or "")
 
     log_action(
-        "ERPNext Invoice -> QuickBooks Created",
+        f"ERPNext Invoice -> QuickBooks {entity} Created",
         {
             "sales_invoice": si.name,
             "qb_invoice_id": qb_invoice_id,
             "qb_doc_number": doc_number
         },
-        entity_type="Invoice",
+        entity_type=entity,
         entity_id=qb_invoice_id
     )
 
-    result = {"qb_invoice_id": qb_invoice_id}
+    result = {"qb_invoice_id": qb_invoice_id, "entity": entity}
     if tax_warning:
         result["warning"] = tax_warning
     return result
@@ -3655,6 +3665,12 @@ def manual_create_credit_memo(sales_invoice_name):
 
         if not si.is_return:
             return {"success": False, "error": "This is not a return invoice"}
+        if cint(si.get("is_pos")):  # a paid return refunds money: a CreditMemo would leave a customer credit
+            try:
+                qb_sales_receipt_push.check(si)
+            except qb_sales_receipt_push.NotSupported as e:
+                _mark_sales_invoice_sync_error(si, str(e))
+                return {"success": False, "error": str(e)}
         from quickbooks_connector import qb_deleted
 
         qb_deleted.prepare_resend(si)  # deleted in QuickBooks: sent again

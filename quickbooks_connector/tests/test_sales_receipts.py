@@ -94,15 +94,17 @@ class TestPullRouting(unittest.TestCase):
 
 
 class TestPosInvoicePush(unittest.TestCase):
-	def test_paid_pos_invoice_is_not_pushed_as_an_unpaid_invoice(self):
+	def test_pos_invoice_not_fully_paid_is_not_pushed(self):
+		"""A paid POS invoice is a SalesReceipt (test_sales_receipt_push); one with an outstanding amount is
+		refused before any QuickBooks call."""
 		from quickbooks_connector import api
 
-		si = frappe._dict(name="SI-POS", is_pos=1, quickbooks_id=None)
+		si = frappe._dict(name="SI-POS", is_pos=1, quickbooks_id=None, outstanding_amount=10)
 		with mock.patch.object(api, "_mark_sales_invoice_sync_error") as mark, mock.patch.object(api, "QuickBooksAPI") as client, \
 			mock.patch("quickbooks_connector.qb_issues._push_failed") as push_failed:  # no real Sync Issue from a test
 			with self.assertRaises(frappe.ValidationError) as cm:
 				api.create_qb_invoice_from_sales_invoice(si)
-		self.assertIn("Not supported yet: paid (POS) Sales Invoice", str(cm.exception))
+		self.assertIn("Not supported yet: a POS invoice that is not fully paid", str(cm.exception))
 		mark.assert_called_once()
 		client.assert_not_called()
 		push_failed.assert_called_once()

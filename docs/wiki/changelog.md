@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Paid (POS) Sales Invoices go to QuickBooks as sales receipts (0.4.8)
+
+- **New:** a paid (**Is POS**) Sales Invoice made in ERPNext goes to QuickBooks as a **sales receipt**, deposited to the account of its payment rows (`Cash - UTC` → Undeposited Funds). Cancel voids the sales receipt; an amendment makes a new one. Taxes and foreign currency are sent as for invoices. POS returns, POS invoices not fully paid and payments into two accounts open a "Not supported yet" Sync Issue. See [Bank, cash and card movements](bank-cash-and-card-movements.md#5-sales-receipts).
+
 ## 17 Dec 2026: Payment Entries QuickBooks refuses can be submitted (0.4.7)
 
 - **Changed:** **Submit** no longer stops a Payment Entry that QuickBooks refuses (bank account in a third currency, customer payment into a credit card account, transfer between two foreign currencies). On **Save** an orange message tells you why the push will fail. After submit, the push does not call QuickBooks: it fails with a Sync Issue that states the QuickBooks rule and how to fix it. That issue is not retried automatically, and it closes by itself when you cancel the Payment Entry. See [Payment Entry](payment-entry.md#payments-quickbooks-refuses).
