@@ -22,7 +22,7 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 
 | Not built yet | What happens today |
 |---|---|
-| A **paid Purchase Invoice** (**Is Paid**) as a QuickBooks expense | It is sent as an **open Bill**, so QuickBooks shows the supplier as unpaid. Pay the bill in QuickBooks, or record the payment as a Payment Entry instead of ticking **Is Paid**. |
+| A paid (**Is Paid**) **debit note** (money back into the account) | "Not supported yet" Sync Issue. |
 | A paid (**Is POS**) **return** as a QuickBooks refund receipt | "Not supported yet" Sync Issue. |
 | A **write-off** on a paid (POS) Sales Invoice | "Not supported yet" Sync Issue. |
 | Refund allocations changed **after** the refund was sent | Not sent again: cancel and amend the refund. |

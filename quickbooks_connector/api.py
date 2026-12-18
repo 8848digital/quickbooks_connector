@@ -12,6 +12,8 @@ import secrets
 from datetime import timedelta
 from frappe.utils import cint, flt
 from quickbooks_connector import qb_address, qb_classes, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_refs, qb_tax, qb_totals
+from quickbooks_connector import qb_purchase_push
+from quickbooks_connector import qb_push_registry
 from quickbooks_connector import qb_sales_receipt_push
 
 # ============ CONSTANTS ============
@@ -1439,19 +1441,22 @@ QB_ENTITY_ENDPOINT = {
     "CreditMemo": "creditmemo",
     "Bill": "bill",
     "VendorCredit": "vendorcredit",
+    "Purchase": "purchase",
 }
 
 # What QuickBooks accepts when the ERPNext document is cancelled. Tested on
 # the US sandbox (docs/TWO_WAY_SYNC_PLAN.md §8): Bill, VendorCredit and
 # CreditMemo reject "void", so they are deleted. Invoices are voided, and so
 # are SalesReceipts (the pull already reads voided SalesReceipts:
-# qb_pull.VOIDABLE_ENTITIES).
+# qb_pull.VOIDABLE_ENTITIES). A Purchase (paid Purchase Invoice) is deleted,
+# as the Bill it replaces.
 QB_CANCEL_OPERATION = {
     "Invoice": "void",
     "SalesReceipt": "void",
     "CreditMemo": "delete",
     "Bill": "delete",
     "VendorCredit": "delete",
+    "Purchase": "delete",
 }
 
 
@@ -1911,17 +1916,35 @@ def get_qb_expense_account_id(settings):
 
 
 @qb_issues.track_push("Purchase Invoice")
-def create_qb_bill_from_purchase_invoice(pi):
+def create_qb_bill_from_purchase_invoice(pi, update=None):
     """
-    Purchase Invoice -> QuickBooks Bill
-    With UK VAT tax handling
+    Purchase Invoice -> QuickBooks Bill, or a QuickBooks Purchase (expense)
+    when it is paid (Is Paid, qb_purchase_push). With UK VAT tax handling.
+
+    Parameters:
+        pi (Document, required): The Purchase Invoice.
+        update (dict, optional): The QuickBooks record to update (Id,
+            SyncToken) instead of creating one: an amendment whose original
+            still exists (qb_purchase_push.amend).
+
+    Returns:
+        dict: qb_bill_id (the QuickBooks id), entity; skipped when already synced.
     """
 
     from quickbooks_connector import qb_deleted
 
-    qb_deleted.prepare_resend(pi)  # deleted in QuickBooks: the id is cleared and the bill sent again
-    if getattr(pi, "quickbooks_id", None):
-        return {"qb_bill_id": pi.quickbooks_id, "skipped": True}
+    if not update:
+        qb_deleted.prepare_resend(pi)  # deleted in QuickBooks: the id is cleared and the bill sent again
+        if getattr(pi, "quickbooks_id", None):
+            return {"qb_bill_id": pi.quickbooks_id, "skipped": True}
+    # a paid invoice is a Purchase (expense): a Bill would show the supplier unpaid
+    entity = qb_purchase_push.entity_of(pi)
+    if entity == "Purchase":
+        try:
+            qb_purchase_push.check(pi)
+        except qb_purchase_push.NotSupported as e:
+            _mark_purchase_invoice_sync_error(pi, str(e))
+            raise
 
     settings = get_settings()
     api = QuickBooksAPI()
@@ -1977,35 +2000,43 @@ def create_qb_bill_from_purchase_invoice(pi):
     qb_totals.apply_purchase_rounding(payload, pi, settings, api, classes)
     qb_totals.apply_purchase_write_off(payload, pi, settings, api, classes)
     qb_currency.apply_to_payload(payload, pi)
-    qb_classes.apply_header(payload, pi, "Bill", api, classes)
+    qb_classes.apply_header(payload, pi, entity, api, classes)
 
     if pi.name:
-        payload["DocNumber"] = qb_refs.doc_number(pi.name, "Bill", "Purchase Invoice")
+        payload["DocNumber"] = qb_refs.doc_number(pi.name, entity, "Purchase Invoice")
 
     if getattr(pi, "due_date", None):
         payload["DueDate"] = getdate(pi.due_date).strftime('%Y-%m-%d')
+    if entity == "Purchase":
+        qb_purchase_push.apply_to_payload(payload, pi, api, settings)
 
-    frappe.logger().debug(f"Bill Payload: {frappe.as_json(payload)}")
+    frappe.logger().debug(f"{entity} Payload: {frappe.as_json(payload)}")
 
     try:
-        # Create the bill (or update the one an earlier, failed push created)
-        _reuse_earlier_push(api, payload, "Purchase Invoice", pi.name, "Bill")
-        qb_response = api.make_request("bill", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
+        if update:
+            payload.update({"Id": str(update["Id"]), "SyncToken": str(update["SyncToken"])})
+        else:  # create (or update the record an earlier, failed push created)
+            _reuse_earlier_push(api, payload, "Purchase Invoice", pi.name, entity)
+        if entity == "Purchase":  # registered first: the pull must not bring it back as an expense
+            qb_response = {entity: qb_push_registry.post(api, entity, payload, "Purchase Invoice", pi.name,
+                params={"minorversion": MINOR_VERSION})}
+        else:
+            qb_response = api.make_request("bill", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
 
-        qb_bill = qb_response.get("Bill") or qb_response
+        qb_bill = qb_response.get(entity) or qb_response
         qb_bill_id = qb_bill.get("Id") if isinstance(qb_bill, dict) else None
 
         if not qb_bill_id:
-            msg = f"QuickBooks bill creation failed. Response: {frappe.as_json(qb_response)}"
+            msg = f"QuickBooks {entity} creation failed. Response: {frappe.as_json(qb_response)}"
             _mark_purchase_invoice_sync_error(pi, msg)
             frappe.throw(_(msg))
-        _remember_push("Purchase Invoice", pi.name, "Bill", qb_bill)
+        _remember_push("Purchase Invoice", pi.name, entity, qb_bill)
 
-        _mark_purchase_invoice_sync_success(pi, qb_bill_id, pi.name)
-        _store_sync_token("Purchase Invoice", pi.name, qb_bill, "Bill")
+        _mark_purchase_invoice_sync_success(pi, qb_bill_id, pi.name, entity)
+        _store_sync_token("Purchase Invoice", pi.name, qb_bill, entity)
 
         log_action(
-            "ERPNext Purchase Invoice -> QuickBooks Bill Created",
+            f"ERPNext Purchase Invoice -> QuickBooks {entity} {'Updated' if update else 'Created'}",
             {
                 "purchase_invoice": pi.name,
                 "qb_bill_id": qb_bill_id,
@@ -2016,11 +2047,11 @@ def create_qb_bill_from_purchase_invoice(pi):
                 "qb_account_id": qb_account_id,
                 "vendor_qb_id": qb_vendor_id
             },
-            entity_type="Bill",
+            entity_type=entity,
             entity_id=qb_bill_id
         )
 
-        return {"qb_bill_id": qb_bill_id}
+        return {"qb_bill_id": qb_bill_id, "entity": entity}
 
     except requests.exceptions.HTTPError as e:
         error_details = "Unknown error"
@@ -2047,8 +2078,9 @@ def create_qb_bill_from_purchase_invoice(pi):
 
 
 
-def _mark_purchase_invoice_sync_success(pi, qb_bill_id=None, doc_number=None):
-    """Mark purchase invoice as successfully synced - SAFE VERSION"""
+def _mark_purchase_invoice_sync_success(pi, qb_bill_id=None, doc_number=None, entity="Bill"):
+    """Mark purchase invoice as successfully synced - SAFE VERSION.
+    entity: the QuickBooks entity pushed (Bill or Purchase)."""
     try:
         update_fields = {
             "quickbooks_last_sync": now_datetime(),
@@ -2065,7 +2097,7 @@ def _mark_purchase_invoice_sync_success(pi, qb_bill_id=None, doc_number=None):
         
         if qb_bill_id:
             update_fields["quickbooks_id"] = qb_bill_id
-            update_fields["quickbooks_entity"] = "Bill"
+            update_fields["quickbooks_entity"] = entity
         if doc_number:
             update_fields["quickbooks_doc_number"] = doc_number
         
@@ -3794,6 +3826,12 @@ def manual_create_vendor_credit(purchase_invoice_name):
         
         if not pi.is_return:
             return {"success": False, "error": "This is not a return invoice"}
+        if cint(getattr(pi, "is_paid", 0)):  # money back into the account: a VendorCredit would leave a credit open
+            try:
+                qb_purchase_push.check(pi)
+            except qb_purchase_push.NotSupported as e:
+                _mark_purchase_invoice_sync_error(pi, str(e))
+                return {"success": False, "error": str(e)}
         from quickbooks_connector import qb_deleted
 
         qb_deleted.prepare_resend(pi)  # deleted in QuickBooks: sent again
@@ -3996,11 +4034,15 @@ def manual_amend_bill(purchase_invoice_name):
         settings = get_settings()
 
         original_qb_id = frappe.db.get_value("Purchase Invoice", pi.amended_from, "quickbooks_id")
+        original_entity = frappe.db.get_value("Purchase Invoice", pi.amended_from, "quickbooks_entity")
         if not original_qb_id:
             return {"success": False, "error": f"Original invoice '{pi.amended_from}' has no QB ID"}
 
         # Fetch SyncToken ({} when the Bill was deleted)
         api_obj = QuickBooksAPI()
+        if "Purchase" in (original_entity, qb_purchase_push.entity_of(pi)):  # paid: an expense, not a Bill
+            return qb_purchase_push.amend(pi, original_qb_id, original_entity or "Bill", api_obj,
+                create_qb_bill_from_purchase_invoice)
         found = api_obj.make_request(f"bill/{original_qb_id}", params={"minorversion": MINOR_VERSION}, missing_ok=True)
         bill_data = found.get("Bill", {})
         sync_token = bill_data.get("SyncToken")

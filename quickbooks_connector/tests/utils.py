@@ -179,6 +179,10 @@ class Capture:
 			return {"CreditMemo": self._next("creditmemo", {"Id": "200"})}
 		if endpoint == "vendorcredit":
 			return {"VendorCredit": {"Id": "300"}}
+		if endpoint == "purchase":
+			return {"Purchase": self._next("purchase", {"Id": "400", "SyncToken": "0"})}
+		if endpoint.startswith("purchase/"):
+			return {"Purchase": self._next("purchase_get", {})}
 		if endpoint.startswith("invoice/"):
 			return {"Invoice": self._next("invoice_get", {"SyncToken": "4"})}
 		if endpoint.startswith("bill/"):

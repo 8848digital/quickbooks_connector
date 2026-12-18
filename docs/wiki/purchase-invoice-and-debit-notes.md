@@ -1,6 +1,6 @@
 # Purchase Invoice and debit notes
 
-A submitted Purchase Invoice becomes a QuickBooks **Bill**, and a debit note (Purchase Invoice return) becomes a QuickBooks **Vendor Credit**.
+A submitted Purchase Invoice becomes a QuickBooks **Bill**. A **paid** Purchase Invoice (**Is Paid** ticked) becomes a QuickBooks **Expense** (entity *Purchase*), see [section 6](#6-paid-purchase-invoices-is-paid). A debit note (Purchase Invoice return) becomes a QuickBooks **Vendor Credit**.
 
 ## 1. Where to see the sync
 
@@ -74,6 +74,31 @@ After the push the totals are compared; a difference sets **Synced with Warning*
 :::caution
 QuickBooks won't make a vendor inactive while it has an open bill, and ERPNext won't cancel a bill of a disabled supplier. Cancel first, then disable.
 :::
+
+## 6. Paid Purchase Invoices (Is Paid)
+
+A Purchase Invoice with **Is Paid** ticked is paid in the invoice itself, from its **Cash/Bank Account**. A Bill would show the supplier unpaid, so it is sent as a QuickBooks **Expense** (a *Purchase*): the same lines, tax, discount, charges, rounding and write-off as a bill, paid from the QuickBooks account of the **Cash/Bank Account**.
+
+| ERPNext | QuickBooks expense |
+|---|---|
+| Supplier | Payee (vendor) |
+| **Cash/Bank Account** | **Payment account**: the linked QuickBooks account. An ERPNext Cash account goes to **Undeposited Funds**. |
+| Bank account, **Mode of Payment** with "Cheque" or "Check" in its name | Payment type **Check** |
+| Bank account, any other Mode of Payment | Payment type **Cash** |
+| Credit card account | Payment type **Credit Card** |
+| Any other account (Undeposited Funds) | Payment type **Cash** |
+| Remarks | Memo `ERPNext <invoice>: <remarks>` |
+| Currency | The same currency and rate. The payment account must be in the company currency or the invoice currency. |
+
+**Cancel** deletes the expense in QuickBooks, as for a bill. **Amend** creates a new expense (the old one was deleted on cancel). An amendment with **Is Paid** unticked becomes a Bill, and the other way round.
+
+**Example:** a Purchase Invoice for $50 with **Is Paid** ticked, **Cash/Bank Account** `Checking - UTC`, **Mode of Payment** `Cheque`. QuickBooks: an **Expense** (type Check) of $50 from **Checking**, payee the supplier. The supplier has no open bill.
+
+"Not supported yet" Sync Issue, nothing sent:
+- an invoice that is not fully paid (outstanding not 0);
+- no **Cash/Bank Account**;
+- a payment account in a third currency (for example a EUR invoice paid from a GBP account);
+- a paid **return** (**Is Paid** on a debit note: money back into the account). Make the return against an unpaid invoice, or record the refund in QuickBooks.
 
 ## Related topics
 
