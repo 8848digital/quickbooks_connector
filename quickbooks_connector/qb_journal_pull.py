@@ -22,7 +22,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_push_registry
+from quickbooks_connector import qb_classes, qb_push_registry
 
 ENTITY = "JournalEntry"
 DOCTYPE = "Journal Entry"
@@ -63,7 +63,7 @@ def apply_journal(ctx, record):
 		return
 	doc = frappe.get_doc(DOCTYPE, name)
 	candidate = build(ctx, record, amended_from=name)
-	if fingerprint(doc) == fingerprint(candidate):
+	if fingerprint(doc) == fingerprint(candidate) and not qb_classes.changes(doc, record, ctx):
 		doc.db_set("quickbooks_sync_token", token)
 		ctx.note("updated", ENTITY, record, "edited in QuickBooks (not financial): token updated", name, doctype=DOCTYPE)
 		return
@@ -227,7 +227,7 @@ def __row(ctx, detail, amount, currency, company_currency, rate):
 		row.update({"party_type": party_type, "party": party})
 	if frappe.get_cached_value("Account", account, "report_type") == "Profit and Loss":
 		row["cost_center"] = frappe.get_cached_value("Company", ctx.company, "cost_center")
-	return row
+	return qb_classes.apply_to_journal_row(row, detail, ctx)
 
 
 def __party(ctx, detail):

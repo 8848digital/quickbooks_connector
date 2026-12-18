@@ -28,6 +28,7 @@ These items are **not built yet**. They are planned for the next days of the cur
 | Refund allocations changed **after** the refund was sent | Not sent again: cancel and amend the refund. |
 | A **sales tax payment deleted** in QuickBooks | Not reported by QuickBooks: cancel its Journal Entry by hand. |
 | Merging records, sub-customers / jobs, accounts and classes | Not synced. A merge opens a "Not supported yet" Sync Issue. |
+| Classes and locations on bill payments, deposits and transfers | Not sent or read. Customer payments have none in QuickBooks. |
 | **Webhooks** (instant pull instead of every 5 minutes) | Pull every 5 minutes or on the button. |
 
 ## 3. Done in this sprint
@@ -37,6 +38,7 @@ These items are **not built yet**. They are planned for the next days of the cur
 | **Reconciliation both ways**: Payment Reconciliation, credit / debit note allocation, Unreconcile Payment, "Update Outstanding for Self", link changes made in QuickBooks (15 Dec) | [Reconciliation](reconciliation.md) |
 | **Journal Entry** push and pull, and Payment Entries that pay a Journal Entry (15 Dec) | [Journal Entry](journal-entry.md) |
 | **Net balance per party** in the balance check (15 Dec) | [Balance check](balance-check.md) |
+| **Classes and locations** (optional): QuickBooks Class ↔ Cost Center, Location ↔ accounting dimension *QuickBooks Location*, both ways (17 Dec) | [Classes and locations](classes-and-locations.md) |
 | **Customers, suppliers and items both ways**: renames, addresses, contacts, payment terms, item prices, conflicts (16 Dec) | [Customers, suppliers and items](customers-suppliers-and-items.md) |
 | **Bank, cash and card movements**: deposits, transfers both ways, credit card payments, sales receipts, refunds both ways, sales tax payments (16 Dec) | [Bank, cash and card movements](bank-cash-and-card-movements.md) |
 | **Documents deleted in QuickBooks**: a document made in ERPNext is kept and flagged (or cancelled, by setting) and can be sent again (17 Dec) | [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks) |

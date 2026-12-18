@@ -45,7 +45,7 @@ For a demo, keep auto pull **off** and press **Pull from QuickBooks** after each
 4. **Bank movements**: Deposits, Transfers (also sales tax payments), Credit Card Payments. See [Bank, cash and card movements](bank-cash-and-card-movements.md).
 5. **Voids and deletes** since the last pull.
 
-Customers, vendors, items, accounts and tax accounts a document needs are created on the way, or linked when a record with the same name exists.
+Customers, vendors, items, accounts and tax accounts a document needs are created on the way, or linked when a record with the same name exists. With [classes and locations](classes-and-locations.md) on, so are its cost centers and locations.
 
 ## 5. Which period
 

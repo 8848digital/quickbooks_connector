@@ -39,6 +39,7 @@ All in `quickbooks_connector/` (Python package of the app).
 | `qb_accounts.py` | Accounts both ways; payment accounts and methods | `ensure_account`, `qbo_account_for`, `payment_method_for` |
 | `qb_currency.py` | Multi-currency | `party_account`, `apply_to_payload`, `pull_currencies` |
 | `qb_tax.py` | UK VAT and US sales tax payloads | `get_region`, `purchase_line`, `tax_mismatch` |
+| `qb_classes.py` | Classes ↔ cost centers, locations ↔ QuickBooks Location (optional) | `state`, `add_line_class`, `apply_header`, `apply_to_pulled`, `apply_to_journal_row`, `changes` |
 | `qb_address.py` | Addresses, US state codes, countries | `subdivision_code` |
 | `qb_refs.py` | Reference numbers ≤ 21 characters | `doc_number`, `private_note` |
 | `qb_entity_map.py` | Entity Map rows | `record`, `get`, `for_document`, `rows_for_document`, `is_own_push`, `set_status` |
@@ -73,6 +74,7 @@ Payment Entries are pushed by `frappe.enqueue(..., queue="short", enqueue_after_
 |---|---|
 | Quickbooks Setting | Connection, options, Account Links, Account Type Map. One record. |
 | QuickBooks Entity Map | One row per linked record: ERPNext doctype and name, QuickBooks entity and ID, origin (Created In), status, SyncToken, last direction, **Link Role** (Main, Deduction, Advance, Advance Link, Credit Link, Reference Link). |
+| QuickBooks Location | A QuickBooks Location (Department): name, QuickBooks ID, disabled. The values of the accounting dimension **QuickBooks Location**. |
 | QuickBooks Sync Issue | Failures; also the retry queue (`next_retry_at` after 1, 5, 30, 120, 360 minutes). |
 | Quickbooks Sync Log | Every QuickBooks call and its result. |
 | QuickBooks Account Link / QuickBooks Account Type Map | Child tables of the settings. |

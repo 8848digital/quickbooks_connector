@@ -38,6 +38,10 @@
   "column_break_masters",
   "qb_item_income_account",
   "qb_item_expense_account",
+  "section_break_classes",
+  "sync_classes",
+  "column_break_classes",
+  "sync_locations",
   "section_break_pull",
   "enable_auto_pull",
   "last_pull_at",
@@ -274,6 +278,31 @@
    "description": "QuickBooks Account Id set on purchasable items created from ERPNext. Blank: the account bills use."
   },
   {
+   "fieldname": "section_break_classes",
+   "fieldtype": "Section Break",
+   "label": "Classes and Locations",
+   "collapsible": 1,
+   "description": "Off by default. When on, QuickBooks classes and locations go both ways on invoices, credit memos, sales receipts, bills, vendor credits, expenses and journal entries. Turn on class or location tracking in QuickBooks first."
+  },
+  {
+   "default": "0",
+   "fieldname": "sync_classes",
+   "fieldtype": "Check",
+   "label": "Sync Classes (Cost Centers)",
+   "description": "QuickBooks Class ↔ ERPNext Cost Center. The company's default cost center is sent without a class. Needs class tracking on in QuickBooks."
+  },
+  {
+   "fieldname": "column_break_classes",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "sync_locations",
+   "fieldtype": "Check",
+   "label": "Sync Locations",
+   "description": "QuickBooks Location ↔ the accounting dimension \"QuickBooks Location\", created when you turn this on. Needs location tracking on in QuickBooks."
+  },
+  {
    "fieldname": "section_break_pull",
    "fieldtype": "Section Break",
    "label": "QuickBooks → ERPNext Pull"
@@ -444,7 +473,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-16 12:11:28.973208",
+ "modified": "2026-12-17 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

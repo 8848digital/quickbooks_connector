@@ -34,7 +34,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
-from quickbooks_connector import qb_refund_receipts, qb_sales_receipts
+from quickbooks_connector import qb_classes, qb_refund_receipts, qb_sales_receipts
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 PAGE_SIZE = 100
@@ -745,7 +745,7 @@ class PullContext:
 	def on_edit(self, spec, name, record, token):
 		"""The QuickBooks record changed since our last push / pull."""
 		doc = frappe.get_doc(spec.doctype, name)
-		changes = financial_changes(doc, record, spec)
+		changes = financial_changes(doc, record, spec) + qb_classes.changes(doc, record, self)
 		memo = (record.get("CustomerMemo") or {}).get("value") or record.get("PrivateNote") or record.get("Memo")
 		if not changes:
 			values = {"quickbooks_sync_token": token, "quickbooks_last_sync": now_datetime()}
@@ -1006,6 +1006,7 @@ class PullContext:
 			if not spec.selling:
 				row.update({"category": "Total", "add_deduct_tax": "Add"})
 			doc.append("taxes", row)
+		qb_classes.apply_to_pulled(doc, record, self)
 		if spec.entity in qb_sales_receipts.POS_ENTITIES:
 			qb_sales_receipts.add_payment(self, doc, record, currency, sign)
 		return doc
