@@ -44,7 +44,27 @@ Bills and vendor credits carry no line tax codes in the US.
 2. Each rate posts to its own ERPNext tax account, created if missing under **Parent Group for Pulled Tax Accounts** (else *Duties and Taxes*), named with the state, for example `CA - …`.
 3. The ERPNext **Grand Total** equals the QuickBooks total.
 
-## 4. Limits
+## 4. Tax masters from QuickBooks
+
+**Go to:** Quickbooks Setting > **Sync > Sync Tax Masters**
+
+The button reads QuickBooks' tax agencies, tax rates and tax codes in the background, then shows what it did. The same pull also runs with **Enable Auto Pull**, at most once an hour. It goes one way, QuickBooks → ERPNext, and never deletes anything.
+
+| QuickBooks | ERPNext |
+|---|---|
+| Tax rate (for example *California State*, 6.25%) | A **Tax** account under **Parent Group for Pulled Tax Accounts** (else *Duties and Taxes*), with the rate as its default. |
+| Tax code (for example *CA-Contra Costa-Alameda-Oakland*) | A **Sales Taxes and Charges Template** `QBO - <tax code>` with one row per rate, *On Net Total*. A tax code with purchase rates (UK VAT) also gets a **Purchase Taxes and Charges Template**. |
+| Tax agency | Named in each row's description, for example "California State (California Department of Tax and Fee Administration)". |
+
+1. A rate uses the tax account the invoice pull already made: the account with the rate's name, else the one with a state in front (`AZ - Tucson City`). Only a rate with no account gets a new one. The link is kept in the [Entity Map](sync-dashboard-and-sync-issues.md) (QBO Entity *TaxRate*).
+2. A pulled invoice in another state then uses the same account. The pull no longer makes `NV - Tucson City` next to `AZ - Tucson City`. A state account that already exists is still used.
+3. A changed rate updates the account's default rate and the template rows. An inactive tax code disables its template.
+4. Not pulled: zero rates (*NO TAX SALES*) and tax codes with no rates (*TAX*, *NON*, *CustomSalesTax* on AST companies). They are listed as **Skipped**.
+5. A renamed tax code gets a new template; the old one stays. Accounts and templates are never renamed.
+
+Works the same with Automated Sales Tax on or off: the connector reads the lists and never calculates tax.
+
+## 5. Limits
 
 - Non-tax charges in ERPNext's taxes table (freight, handling) are not sent to QuickBooks.
 - In the **UK** region, each line carries a VAT code instead, chosen from the VAT rate. **Default QB Tax Code ID** (12, No VAT) is used when no rate matches.

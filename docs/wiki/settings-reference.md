@@ -69,7 +69,7 @@ Off by default. While both are off nothing changes. See [Classes and locations](
 | Retry Failed Syncs Automatically | Open Sync Issues are retried after 1 min, 5 min, 30 min, 2 h and 6 h; then they wait for a manual **Retry**. | On |
 | When a document made in ERPNext is deleted in QuickBooks | **Keep and flag**: the document stays, with status *Deleted*, a comment and an open Sync Issue; **Push to QuickBooks** sends it again. **Cancel in ERPNext**: the pull cancels it. Documents made in QuickBooks are always cancelled. See [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks). | Keep and flag |
 | Income Account for Pulled Invoices | Income account on pulled invoice lines. Blank: the company's default income account. | – |
-| Parent Group for Pulled Tax Accounts | Tax accounts for QuickBooks tax rates are created under this group. Blank: *Duties and Taxes*. | – |
+| Parent Group for Pulled Tax Accounts | Tax accounts for QuickBooks tax rates are created under this group, by the invoice pull and by **Sync Tax Masters**. Blank: *Duties and Taxes*. | – |
 | Parent Group for Pulled Expense Accounts | Expense accounts used on QuickBooks bill lines are created under this group. Blank: *Indirect Expenses*. | – |
 
 ## 6. Accounts Created by the Pull
@@ -111,6 +111,7 @@ An amended document is always sent, whatever the auto push switches say. Its ori
 | QuickBooks | Connect to QuickBooks / Disconnect QuickBooks / Test Connection / Refresh Tokens / View Company Info / Fetch US Tax Codes / Validate Settings | See [Installation and connecting](installation-and-connecting.md). |
 | Sync | Pull from QuickBooks | Pulls everything changed since **Last Pull At**. See [How pulling works](how-pulling-works.md). |
 | Sync | Import from QuickBooks | Background import of everything changed since **Sync Start Date**. |
+| Sync | Sync Tax Masters | Background pull of QuickBooks tax rates and tax codes into tax accounts and `QBO - <tax code>` templates. See [US sales tax](us-sales-tax.md#4-tax-masters-from-quickbooks). |
 | Sync | Two-way Master Sync | Pulls customers, vendors and items, then creates in QuickBooks the ERPNext ones that are missing. |
 | Sync | Sync All, Sync Customers, Sync Suppliers, Sync Items, Sync Accounts, Sync Payments, Sync Bill Payments | Import from QuickBooks: creates or updates the ERPNext records. |
 | Sync | Sync Dashboard | Opens the [Sync Dashboard](sync-dashboard-and-sync-issues.md). |

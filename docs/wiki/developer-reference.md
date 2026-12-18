@@ -40,6 +40,7 @@ All in `quickbooks_connector/` (Python package of the app).
 | `qb_currency.py` | Multi-currency | `party_account`, `apply_to_payload`, `pull_currencies` |
 | `qb_tax.py` | UK VAT and US sales tax payloads | `get_region`, `purchase_line`, `tax_mismatch` |
 | `qb_classes.py` | Classes ↔ cost centers, locations ↔ QuickBooks Location (optional) | `state`, `add_line_class`, `apply_header`, `apply_to_pulled`, `apply_to_journal_row`, `changes` |
+| `qb_tax_masters.py` | Tax rates and tax codes → tax accounts and templates (one way) | `pull`, `pull_with_pull`, `start_sync`, `mapped_account`, `create_tax_account` |
 | `qb_address.py` | Addresses, US state codes, countries | `subdivision_code` |
 | `qb_refs.py` | Reference numbers ≤ 21 characters | `doc_number`, `private_note` |
 | `qb_entity_map.py` | Entity Map rows | `record`, `get`, `for_document`, `rows_for_document`, `is_own_push`, `set_status` |

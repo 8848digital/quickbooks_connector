@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Tax masters from QuickBooks (0.6.0)
+
+- **New:** button **Sync > Sync Tax Masters** on Quickbooks Setting, and the same pull with **Enable Auto Pull** (at most once an hour). Each QuickBooks tax rate gets a tax account, and each tax code a Sales (and, for purchase rates, Purchase) Taxes and Charges Template `QBO - <tax code>`. It reuses the tax accounts the invoice pull made, links them in the Entity Map (*TaxRate*), and never deletes anything. See [US sales tax](us-sales-tax.md#4-tax-masters-from-quickbooks).
+- **Changed:** a pulled invoice in another state uses the tax account already linked to its tax rate, instead of making a new `<state> - <rate>` account.
+
 ## 17 Dec 2026: Classes and locations (0.5.0)
 
 - **New (optional, off by default):** **Sync Classes (Cost Centers)** and **Sync Locations** in Quickbooks Setting. QuickBooks classes ↔ ERPNext cost centers and QuickBooks locations ↔ the new accounting dimension **QuickBooks Location**, both ways, on invoices, credit notes, sales receipts, bills, debit notes, expenses and Journal Entries. A missing class, cost center or location is created on the other side and linked in the Entity Map. A setting can't be turned on while QuickBooks tracking is off. While both are off, nothing changes. See [Classes and locations](classes-and-locations.md).

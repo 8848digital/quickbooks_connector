@@ -34,7 +34,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_to_date, flt, get_datetime, get_system_timezone, getdate, now_datetime
 
-from quickbooks_connector import qb_classes, qb_refund_receipts, qb_sales_receipts
+from quickbooks_connector import qb_classes, qb_refund_receipts, qb_sales_receipts, qb_tax_masters
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 PAGE_SIZE = 100
@@ -142,6 +142,7 @@ def _run_pull():
 		except Exception as e:
 			frappe.db.rollback()
 			log_action("QuickBooks currency pull failed", {"error": str(e)}, status="Failed")
+		qb_tax_masters.pull_with_pull(ctx)  # at most once an hour; never stops the pull
 		for entity, fn in MASTER_PULL:  # master edits made in QuickBooks (a failure opens a Sync Issue)
 			for record in query_changed(ctx.api, entity, since):
 				pull_master(entity, record, fn)
@@ -201,6 +202,8 @@ def run_import(since=None):
 		try:
 			qb_currency.pull_currencies(ctx)
 			frappe.db.commit()
+			frappe.cache().delete_value(qb_tax_masters.THROTTLE_KEY)
+			qb_tax_masters.pull_with_pull(ctx)
 			for entity, fn in MASTER_PULL:
 				counts = masters.setdefault(entity, {})
 				for record in query_changed(ctx.api, entity, since):
@@ -999,7 +1002,8 @@ class PullContext:
 			rate_name, percent = self.tax_rate(detail)
 			row = {
 				"charge_type": "Actual",
-				"account_head": self.ensure_tax_account(rate_name, percent, record),
+				"account_head": self.ensure_tax_account(rate_name, percent, record,
+					rate_id=(detail.get("TaxRateRef") or {}).get("value")),
 				"description": f"{rate_name} ({flt(percent)}%)",
 				"tax_amount": sign * amount,
 			}
@@ -1085,29 +1089,35 @@ class PullContext:
 		name, value = self._tax_rates.get(rate_id, (ref.get("name") or "Sales tax", None))
 		return name, detail.get("TaxPercent") if detail.get("TaxPercent") is not None else value
 
-	def ensure_tax_account(self, rate_name, percent, record):
+	def ensure_tax_account(self, rate_name, percent, record, rate_id=None):
+		"""
+		Tax account of a tax line: "<state> - <rate>" (the state of the ship-to
+		or bill-to address) when it exists, else the account the Entity Map
+		links to the TaxRate (qb_tax_masters), else a new account, linked to
+		the TaxRate so the next state does not make a second one.
+
+		Parameters:
+			rate_name (str, required): QuickBooks TaxRate name.
+			percent (float, optional): The rate.
+			record (dict, required): The QuickBooks transaction.
+			rate_id (str, optional): QuickBooks TaxRate id.
+
+		Returns:
+			str: The account name.
+		"""
 		state = ((record.get("ShipAddr") or record.get("BillAddr") or {}).get("CountrySubDivisionCode") or "").strip()
 		account_name = f"{state} - {rate_name}" if state and not rate_name.upper().startswith(state.upper()) else rate_name
 		account_name = account_name[:120]
 		existing = frappe.db.get_value("Account", {"company": self.company, "account_name": account_name, "is_group": 0})
 		if existing:
 			return existing
-		parent = self.settings.get("tax_parent_account") or frappe.db.get_value(
-			"Account", {"company": self.company, "is_group": 1, "account_name": "Duties and Taxes"}
-		)
-		if not parent:
-			frappe.throw(_("Set 'Parent Group for Pulled Tax Accounts' in Quickbooks Setting"))
-		account = frappe.get_doc({
-			"doctype": "Account",
-			"account_name": account_name,
-			"parent_account": parent,
-			"company": self.company,
-			"account_type": "Tax",
-			"tax_rate": flt(percent),
-		})
-		account.flags.ignore_permissions = True
-		account.insert()
-		return account.name
+		mapped = qb_tax_masters.mapped_account(rate_id, self.company)
+		if mapped:
+			return mapped
+		account = qb_tax_masters.create_tax_account(self.company, account_name, percent,
+			qb_tax_masters.tax_parent(self.settings, self.company))
+		qb_tax_masters.link_rate(rate_id, account)
+		return account
 
 
 # ------------------------------------------------------------------ helpers
