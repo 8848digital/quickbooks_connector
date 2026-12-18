@@ -245,9 +245,13 @@ class TestUSPayloads(unittest.TestCase):
 			self.assertNotIn("TxnTaxDetail", payload)
 
 	def test_invoice_freight_only_is_untaxed(self):
+		# the freight goes as a non-taxable charge line (#50); no sales tax
 		doc = make_si(0, extra_taxes=[tax_row(0, 15.0, account=FREIGHT_ACCOUNT)])
-		payload = run_builder("invoice", doc, us_settings(us_uses_ast=1))
-		self.assertEqual(payload["Line"], [us_sales_line("NON")])
+		with mock.patch("quickbooks_connector.qb_totals.charge_item", return_value="95"):
+			payload = run_builder("invoice", doc, us_settings(us_uses_ast=1))
+		self.assertEqual(payload["Line"][0], us_sales_line("NON"))
+		self.assertEqual((payload["Line"][1]["Amount"], payload["Line"][1]["SalesItemLineDetail"]["TaxCodeRef"]),
+			(15.0, {"value": "NON"}))
 		self.assertNotIn("TxnTaxDetail", payload)
 
 	def test_credit_memo_ast_on(self):

@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Freight and other charges sent to QuickBooks (0.6.3)
+
+- **Fixed:** rows of the **Taxes and Charges** table that are not sales tax (freight, handling, insurance) were not sent, so QuickBooks showed a lower total (100 + 6 tax + 15 freight: 106 instead of 121). On invoices, sales receipts and credit notes each charge is now a line on a QuickBooks service item **ERPNext charge - <account>** (made when missing, its income account the charge account), not taxable. On bills and debit notes each charge is a line on the charge account; a *Deduct* row is negative and a *Valuation* row is left out. US region only. See [Sales Invoice and credit notes](sales-invoice-and-credit-notes.md).
+
 ## 18 Dec 2026: Invoice discount sent to QuickBooks (0.6.2)
 
 - **Fixed:** the **Additional Discount** of an invoice was not sent, so QuickBooks showed the total before the discount (sandbox: 105.40 instead of 95.40). Invoices, sales receipts and credit notes now get a QuickBooks discount line, with tax worked out after the discount. Bills and debit notes, which take no discount line in QuickBooks, are sent with each line after the discount. Amendments too. US region only; UK is unchanged. See [Sales Invoice and credit notes](sales-invoice-and-credit-notes.md).

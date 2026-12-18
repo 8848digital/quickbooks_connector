@@ -19,6 +19,7 @@ from unittest import mock
 from frappe.utils import flt
 
 from quickbooks_connector import api as qb_api
+from quickbooks_connector import qb_totals
 from quickbooks_connector.tests.utils import FREIGHT_ACCOUNT, TAX_ACCOUNT, Capture, make_pi, make_settings, make_si
 
 US = dict(qb_region="US", us_uses_ast=1, us_sales_tax_code="5")
@@ -109,6 +110,7 @@ class PushBase(unittest.TestCase):
 				{"Id": {ROUND_OFF: "91", WRITE_OFF: "92", FREIGHT_ACCOUNT: "93"}.get(acc, "94")}),
 			"frappe.get_cached_value": dict(side_effect=lambda dt, name, field=None:
 				{"round_off_account": ROUND_OFF, "default_currency": "USD"}.get(field)),
+			"quickbooks_connector.qb_totals.charge_item": dict(return_value="95"),
 		}
 		for target, kwargs in patches.items():
 			p = mock.patch(target, **kwargs)
@@ -212,3 +214,88 @@ class TestDebitNoteTotal(PushBase):
 	def test_discount(self):
 		doc = make_pi(rate=0, is_return=1, **negate(discounted()))
 		self.assertEqual(bill_total(self.push("vendorcredit", doc)), expected(doc))
+
+
+class TestCharges(PushBase):
+	"""Freight and other Taxes-table rows that are not sales tax (#50)."""
+
+	def test_invoice_charge_line(self):
+		doc = make_si(rate=0, **with_freight())
+		payload = self.push("invoice", doc)
+		self.assertEqual(sales_total(payload), expected(doc))  # 121.00
+		self.assertEqual(payload["Line"][-1], {"DetailType": "SalesItemLineDetail", "Amount": 15.0,
+			"Description": FREIGHT_ACCOUNT, "SalesItemLineDetail": {"ItemRef": {"value": "95"}, "Qty": 1,
+			"UnitPrice": 15.0, "TaxCodeRef": {"value": "NON"}}})
+
+	def test_credit_note_and_amended_invoice(self):
+		doc = make_si(rate=0, is_return=1, **negate(with_freight()))
+		self.assertEqual(sales_total(self.push("creditmemo", doc)), expected(doc))
+		doc = make_si(rate=0, amended_from="SINV-0000", **with_freight())
+		self.assertEqual(sales_total(self.push("amend_invoice", doc)), expected(doc))
+
+	def test_bill_account_line(self):
+		doc = make_pi(rate=0, **with_freight())
+		payload = self.push("bill", doc)
+		self.assertEqual(bill_total(payload), expected(doc))
+		self.assertEqual(payload["Line"][-1]["AccountBasedExpenseLineDetail"], {"AccountRef": {"value": "93"}})
+
+	def test_debit_note_and_amended_bill(self):
+		doc = make_pi(rate=0, is_return=1, **negate(with_freight()))
+		self.assertEqual(bill_total(self.push("vendorcredit", doc)), expected(doc))
+		doc = make_pi(rate=0, amended_from="PINV-0000", **with_freight())
+		self.assertEqual(bill_total(self.push("amend_bill", doc)), expected(doc))
+
+	def test_deduct_row_is_negative_and_valuation_row_left_out(self):
+		values = totals([row()], [tax(15.0, account=FREIGHT_ACCOUNT, add_deduct="Deduct"),
+			tax(7.0, account=FREIGHT_ACCOUNT, category="Valuation")])
+		doc = make_pi(rate=0, **values)
+		payload = self.push("bill", doc)
+		self.assertEqual([l["Amount"] for l in payload["Line"]], [100.0, -15.0])
+		self.assertEqual(bill_total(payload), expected(doc))  # 85
+
+	def test_uk_is_unchanged(self):
+		payload = self.push("invoice", make_si(rate=0, **with_freight()), region="UK")
+		self.assertEqual(len(payload["Line"]), 1)
+
+
+class TestChargeItem(unittest.TestCase):
+	"""The QuickBooks Service item for an ERPNext charge account."""
+
+	def api(self, active=None, inactive=None):
+		api = mock.Mock()
+
+		def request(endpoint, method="GET", data=None, params=None):
+			if endpoint == "query":
+				rows = inactive if "Active = false" in params["query"] else active
+				return {"QueryResponse": {"Item": rows} if rows else {}}
+			return {"Item": {"Id": (data or {}).get("Id") or "61", "SyncToken": "1"}}
+
+		api.make_request.side_effect = request
+		return api
+
+	def charge_item(self, api):
+		with mock.patch("frappe.get_cached_value", return_value="Freight: In"), \
+				mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", return_value={"Id": "93"}):
+			return qb_totals.charge_item(api, make_settings(**US), FREIGHT_ACCOUNT)
+
+	def posted(self, api):
+		return [c.kwargs["data"] for c in api.make_request.call_args_list if c.kwargs.get("method") == "POST"]
+
+	def test_found_by_name_and_cached(self):
+		api = self.api(active=[{"Id": "60", "SyncToken": "0"}])
+		self.assertEqual(self.charge_item(api), "60")
+		self.assertEqual(self.charge_item(api), "60")
+		self.assertEqual(api.make_request.call_count, 1)
+		self.assertIn("Name = 'ERPNext charge - Freight- In'", api.make_request.call_args.kwargs["params"]["query"])
+
+	def test_inactive_item_is_made_active(self):
+		api = self.api(inactive=[{"Id": "60", "SyncToken": "4"}])
+		self.assertEqual(self.charge_item(api), "60")
+		self.assertEqual(self.posted(api), [{"Id": "60", "SyncToken": "4", "sparse": True, "Active": True}])
+
+	def test_missing_item_is_created_on_the_charge_account(self):
+		api = self.api()
+		self.assertEqual(self.charge_item(api), "61")
+		created = self.posted(api)[0]
+		self.assertEqual((created["Name"], created["Type"], created["IncomeAccountRef"]),
+			("ERPNext charge - Freight- In", "Service", {"value": "93"}))

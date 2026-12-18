@@ -1785,6 +1785,7 @@ def create_qb_invoice_from_sales_invoice(si):
     # Tax handling per region (UK: GlobalTaxCalculation, US: TxnTaxDetail)
     qb_tax.apply_sales_tax(payload, si, settings)
     qb_totals.apply_sales_discount(payload, si, settings, api)
+    qb_totals.apply_sales_charges(payload, si, settings, api, classes)
     qb_currency.apply_to_payload(payload, si)
     qb_classes.apply_header(payload, si, entity, api, classes)
     if entity == "SalesReceipt":
@@ -1971,6 +1972,7 @@ def create_qb_bill_from_purchase_invoice(pi):
 
     # Tax handling per region (UK: GlobalTaxCalculation, US: extra tax line)
     qb_tax.apply_purchase_tax(payload, pi, settings, qb_account_id)
+    qb_totals.apply_purchase_charges(payload, pi, settings, api, classes)
     qb_currency.apply_to_payload(payload, pi)
     qb_classes.apply_header(payload, pi, "Bill", api, classes)
 
@@ -3728,6 +3730,7 @@ def manual_create_credit_memo(sales_invoice_name):
         }
         qb_tax.apply_sales_tax(payload, si, settings)
         qb_totals.apply_sales_discount(payload, si, settings, api_obj)
+        qb_totals.apply_sales_charges(payload, si, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, si)
         qb_classes.apply_header(payload, si, "CreditMemo", None, classes)
 
@@ -3826,13 +3829,14 @@ def manual_create_vendor_credit(purchase_invoice_name):
             "DocNumber": qb_refs.doc_number(pi.name, "VendorCredit", "Purchase Invoice"),  # QuickBooks number = ERPNext debit note
             "Line": lines,
         }
+        api_obj = QuickBooksAPI()
         qb_tax.apply_purchase_tax(
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
+        qb_totals.apply_purchase_charges(payload, pi, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, pi)
         qb_classes.apply_header(payload, pi, "VendorCredit", None, classes)
 
-        api_obj = QuickBooksAPI()
         _reuse_earlier_push(api_obj, payload, "Purchase Invoice", purchase_invoice_name, "VendorCredit")
         data = api_obj.make_request("vendorcredit", method="POST", data=payload, params={"minorversion": MINOR_VERSION})
         vendor_credit_id = data.get("VendorCredit", {}).get("Id")
@@ -3940,6 +3944,7 @@ def manual_amend_invoice(sales_invoice_name):
             payload, si, settings, qb_tax_code=qb_tax.returned_tax_code(invoice_data)
         )
         qb_totals.apply_sales_discount(payload, si, settings, api_obj)
+        qb_totals.apply_sales_charges(payload, si, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, si)
         qb_classes.apply_header(payload, si, "Invoice", api_obj, classes)
 
@@ -4040,6 +4045,7 @@ def manual_amend_bill(purchase_invoice_name):
         qb_tax.apply_purchase_tax(
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
+        qb_totals.apply_purchase_charges(payload, pi, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, pi)
         qb_classes.apply_header(payload, pi, "Bill", api_obj, classes)
 
