@@ -10,14 +10,22 @@ only: UK payloads stay exactly as they were (tests/test_uk_payload_snapshot).
 |---------------------------------|------------------------------------------------|---------------------------------------|
 | Additional Discount             | DiscountLineDetail, tax after the discount     | lines at net_amount (bills take no    |
 |                                 | (ApplyTaxAfterDiscount)                         | discount line: sandbox error 2020)    |
+| Taxes table rows not on a Tax   | a line on the Service item "ERPNext charge -   | an account line on that account       |
+| account (freight, handling)     | <account>", not taxable                        | (Deduct: negative; Valuation: none)   |
 
 Example: 2 x 50 = 100, discount 10, 6% tax on 90. ERPNext grand total 95.40;
 QuickBooks gets 100 - 10 + 5.40 = 95.40 (sandbox, 18 Dec).
 """
 
+import frappe
+from frappe import _
 from frappe.utils import flt
 
-from quickbooks_connector import qb_tax
+from quickbooks_connector import qb_classes, qb_tax
+from quickbooks_connector.qb_constants import MINOR_VERSION
+
+CHARGE_ITEM_PREFIX = "ERPNext charge - "
+ITEM_NAME_LENGTH = 100  # QuickBooks Item.Name
 
 
 def applies(settings):
@@ -110,3 +118,179 @@ def purchase_amount(row, doc, settings):
 	if applies(settings) and flt(getattr(doc, "discount_amount", 0)) and getattr(row, "net_amount", None) is not None:
 		return flt(row.net_amount, 2)
 	return float(row.amount or 0)
+
+
+def charge_rows(doc):
+	"""
+	Taxes-table rows that are charges, not sales tax: an amount on an
+	account that is not a Tax account. Purchase rows for valuation only
+	(category Valuation) are left out: they don't add to the bill.
+
+	Parameters:
+		doc (Document, required): The Sales or Purchase Invoice.
+
+	Returns:
+		list: The rows.
+	"""
+	rows = []
+	for row in getattr(doc, "taxes", None) or []:
+		if not row.account_head or not flt(row.tax_amount) or getattr(row, "category", None) == "Valuation":
+			continue
+		if frappe.db.get_value("Account", row.account_head, "account_type") != "Tax":
+			rows.append(row)
+	return rows
+
+
+def charge_amount(row, doc):
+	"""
+	What a charge row adds to the QuickBooks document: after the discount,
+	negative for a Deduct row, positive on a return's CreditMemo / VendorCredit.
+
+	Parameters:
+		row (Document, required): The taxes-table row.
+		doc (Document, required): The Sales or Purchase Invoice.
+
+	Returns:
+		float: The amount.
+	"""
+	after = getattr(row, "tax_amount_after_discount_amount", None)
+	amount = flt(row.tax_amount if after is None else after)
+	if getattr(row, "add_deduct_tax", None) == "Deduct":
+		amount = -amount
+	return flt(amount * sign(doc), 2)
+
+
+def charge_item(api, settings, account):
+	"""
+	QuickBooks Service item for the charges booked to an ERPNext account:
+	"ERPNext charge - <account name>". Its income account is always the
+	QuickBooks account mapped from that ERPNext account (Account Links, the
+	Entity Map, the same name, else created), so the QuickBooks P&L books the
+	charge where ERPNext does: an item found with another income account
+	(changed in QuickBooks, or a new mapping) is corrected. Found by name,
+	made active again, or created.
+
+	Parameters:
+		api (QuickBooksAPI, required): QuickBooks client.
+		settings (Document, required): Quickbooks Setting.
+		account (str, required): The ERPNext account.
+
+	Returns:
+		str: The QuickBooks Item Id.
+	"""
+	from quickbooks_connector import qb_accounts
+
+	cache = api.__dict__.setdefault("_charge_items", {})
+	if account in cache:
+		return cache[account]
+	label = frappe.get_cached_value("Account", account, "account_name") or account
+	name = (CHARGE_ITEM_PREFIX + label).replace(":", "-")[:ITEM_NAME_LENGTH]
+	income = {"value": str(qb_accounts.qbo_account_for(api, settings, account, create=True)["Id"])}
+	params = {"minorversion": MINOR_VERSION}
+	query = f"SELECT * FROM Item WHERE Name = '{qb_accounts._quote(name)}'"
+	found = api.make_request("query", params={**params, "query": query}).get("QueryResponse", {}).get("Item")
+	if not found:  # an inactive item keeps its name: make it active again
+		found = api.make_request("query", params={**params, "query": query + " AND Active = false"}).get(
+			"QueryResponse", {}).get("Item")
+		if found:
+			found[0]["Active"] = False
+	if found:
+		item = found[0]
+		if item.get("Active") is False or (item.get("IncomeAccountRef") or {}).get("value") != income["value"]:
+			item = api.make_request("item", method="POST", data={"Id": item["Id"], "SyncToken": item["SyncToken"],
+				"sparse": True, "Active": True, "IncomeAccountRef": income}, params=params)["Item"]
+	else:
+		item = api.make_request("item", method="POST", data={"Name": name, "Type": "Service",
+			"Description": _("Charges booked in ERPNext to {0}").format(account), "IncomeAccountRef": income},
+			params=params)["Item"]
+	cache[account] = str(item["Id"])
+	return cache[account]
+
+
+def apply_sales_charges(payload, doc, settings, api, classes):
+	"""
+	Add one line per charge row to an Invoice / SalesReceipt / CreditMemo
+	payload, on its charge item; not taxable (the tax stays ERPNext's).
+
+	Parameters:
+		payload (dict, required): The payload; changed in place.
+		doc (Document, required): The Sales Invoice.
+		settings (Document, required): Quickbooks Setting.
+		api (QuickBooksAPI, required): QuickBooks client.
+		classes (frappe._dict, required): qb_classes.state().
+
+	Returns:
+		dict: The payload.
+	"""
+	if not applies(settings):
+		return payload
+	for row in charge_rows(doc):
+		amount = charge_amount(row, doc)
+		line = {"DetailType": "SalesItemLineDetail", "Amount": amount, "Description": row.description or row.account_head,
+			"SalesItemLineDetail": {"ItemRef": {"value": charge_item(api, settings, row.account_head)}, "Qty": 1,
+				"UnitPrice": amount, "TaxCodeRef": {"value": qb_tax.US_NON_TAXABLE}}}
+		_add_line(payload, line, row, api, classes)
+	return payload
+
+
+def apply_purchase_charges(payload, doc, settings, api, classes):
+	"""
+	Add one account line per charge row to a Bill / VendorCredit payload,
+	on the QuickBooks account of the row's account.
+
+	Parameters:
+		payload (dict, required): The payload; changed in place.
+		doc (Document, required): The Purchase Invoice.
+		settings (Document, required): Quickbooks Setting.
+		api (QuickBooksAPI, required): QuickBooks client.
+		classes (frappe._dict, required): qb_classes.state().
+
+	Returns:
+		dict: The payload.
+	"""
+	if not applies(settings):
+		return payload
+	for row in charge_rows(doc):
+		_add_line(payload, account_line(api, settings, row.account_head, charge_amount(row, doc),
+			row.description or row.account_head), row, api, classes)
+	return payload
+
+
+def account_line(api, settings, account, amount, description):
+	"""
+	A Bill / VendorCredit line on the QuickBooks account of an ERPNext account.
+
+	Parameters:
+		api (QuickBooksAPI, required): QuickBooks client.
+		settings (Document, required): Quickbooks Setting.
+		account (str, required): The ERPNext account.
+		amount (float, required): The amount (may be negative).
+		description (str, required): The line description.
+
+	Returns:
+		dict: The line.
+	"""
+	from quickbooks_connector import qb_accounts
+
+	qbo = qb_accounts.qbo_account_for(api, settings, account, create=True)
+	return {"DetailType": "AccountBasedExpenseLineDetail", "Amount": amount, "Description": description,
+		"AccountBasedExpenseLineDetail": {"AccountRef": {"value": str(qbo["Id"])}}}
+
+
+def _add_line(payload, line, row, api, classes):
+	"""
+	Append a line, with the row's class when classes are synced.
+
+	Parameters:
+		payload (dict, required): The payload; changed in place.
+		line (dict, required): The QuickBooks line.
+		row (Document, required): The ERPNext row (cost_center).
+		api (QuickBooksAPI, required): QuickBooks client.
+		classes (frappe._dict, required): qb_classes.state().
+
+	Returns:
+		None
+	"""
+	if classes and (classes.get("classes") or classes.get("locations")) and hasattr(row, "get"):
+		line = qb_classes.add_line_class(line, row, api, classes)
+	payload["Line"].append(line)
