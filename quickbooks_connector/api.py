@@ -1975,6 +1975,7 @@ def create_qb_bill_from_purchase_invoice(pi):
     qb_tax.apply_purchase_tax(payload, pi, settings, qb_account_id)
     qb_totals.apply_purchase_charges(payload, pi, settings, api, classes)
     qb_totals.apply_purchase_rounding(payload, pi, settings, api, classes)
+    qb_totals.apply_purchase_write_off(payload, pi, settings, api, classes)
     qb_currency.apply_to_payload(payload, pi)
     qb_classes.apply_header(payload, pi, "Bill", api, classes)
 
@@ -3838,6 +3839,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
         )
         qb_totals.apply_purchase_charges(payload, pi, settings, api_obj, classes)
         qb_totals.apply_purchase_rounding(payload, pi, settings, api_obj, classes)
+        qb_totals.apply_purchase_write_off(payload, pi, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, pi)
         qb_classes.apply_header(payload, pi, "VendorCredit", None, classes)
 
@@ -4052,6 +4054,7 @@ def manual_amend_bill(purchase_invoice_name):
         )
         qb_totals.apply_purchase_charges(payload, pi, settings, api_obj, classes)
         qb_totals.apply_purchase_rounding(payload, pi, settings, api_obj, classes)
+        qb_totals.apply_purchase_write_off(payload, pi, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, pi)
         qb_classes.apply_header(payload, pi, "Bill", api_obj, classes)
 

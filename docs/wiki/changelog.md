@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Purchase Invoice write-off sent to QuickBooks (0.6.5)
+
+- **Fixed:** the **Write Off Amount** of a Purchase Invoice lowers what ERPNext owes the supplier, but the QuickBooks bill kept the full amount (grand total 100, write-off 6: ERPNext owes 94, QuickBooks 100). The bill, and a debit note, now get a negative line on the write-off account (the invoice's, else the company's), so the QuickBooks balance equals the ERPNext outstanding. A write-off on a paid (POS) Sales Invoice still opens a "Not supported yet" Sync Issue. US region only.
+
 ## 18 Dec 2026: Rounding adjustment sent to QuickBooks (0.6.4)
 
 - **Fixed:** the **Rounding Adjustment** was not sent. With rounded totals on and a currency that rounds to whole units (CAD, GBP, INR), the party owed the rounded total in ERPNext but the exact total in QuickBooks. The adjustment is now a line on the company's **Round Off** account (a line on its *ERPNext charge* item for invoices, sales receipts and credit notes; an account line for bills and debit notes). It can be negative. USD and EUR round to the cent, so they have no adjustment. US region only.
