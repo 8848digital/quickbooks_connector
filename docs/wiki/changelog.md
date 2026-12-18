@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Invoice discount sent to QuickBooks (0.6.2)
+
+- **Fixed:** the **Additional Discount** of an invoice was not sent, so QuickBooks showed the total before the discount (sandbox: 105.40 instead of 95.40). Invoices, sales receipts and credit notes now get a QuickBooks discount line, with tax worked out after the discount. Bills and debit notes, which take no discount line in QuickBooks, are sent with each line after the discount. Amendments too. US region only; UK is unchanged. See [Sales Invoice and credit notes](sales-invoice-and-credit-notes.md).
+
 ## 17 Dec 2026: Go-live runbook (0.6.1)
 
 - **New (docs):** `docs/GO_LIVE_RUNBOOK.md`: Intuit production keys and client access, chart-of-accounts mapping (Account Links, account type groups, Petty Cash to a QuickBooks bank-type cash account, Undeposited Funds for receipts only, classes decision), the go-live value of every setting, the first import with a dry run on a staging copy and the reconcile, the cut-over day with its rollback, and the daily checks after go-live. See [Initial setup and first import](initial-setup-and-first-import.md).
