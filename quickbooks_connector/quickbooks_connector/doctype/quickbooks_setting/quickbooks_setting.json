@@ -47,7 +47,7 @@
   "last_pull_at",
   "sync_start_date",
   "auto_retry_failed",
-  "deleted_in_quickbooks_action",
+  "deleted_or_voided_in_quickbooks_action",
   "column_break_pull",
   "default_income_account",
   "tax_parent_account",
@@ -336,11 +336,11 @@
   },
   {
    "default": "Keep and flag",
-   "fieldname": "deleted_in_quickbooks_action",
+   "fieldname": "deleted_or_voided_in_quickbooks_action",
    "fieldtype": "Select",
-   "label": "When a document made in ERPNext is deleted in QuickBooks",
+   "label": "When a document made in ERPNext is deleted or voided in QuickBooks",
    "options": "Keep and flag\nCancel in ERPNext",
-   "description": "Keep and flag: the document stays, gets status Deleted, a comment and an open Sync Issue; Push to QuickBooks sends it again. Cancel in ERPNext: the pull cancels it. Documents made in QuickBooks are always cancelled when deleted there."
+   "description": "Keep and flag: the document stays, gets status Deleted or Voided in QuickBooks, a comment and an open Sync Issue; Push to QuickBooks sends it again as a new QuickBooks record. Cancel in ERPNext: the pull cancels it. Documents made in QuickBooks are always cancelled when deleted or voided there."
   },
   {
    "fieldname": "column_break_pull",
@@ -473,7 +473,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-17 18:30:00.000000",
+ "modified": "2026-12-18 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

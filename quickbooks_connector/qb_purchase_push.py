@@ -157,9 +157,13 @@ def amend(pi, original_id, original_entity, api, create):
 	Returns:
 		dict: success, message and the QuickBooks id, or success False and the error.
 	"""
+	from quickbooks_connector import qb_deleted
+
 	entity = entity_of(pi)
 	found = api.make_request(f"{original_entity.lower()}/{original_id}", params={"minorversion": MINOR_VERSION},
 		missing_ok=True).get(original_entity) or {}
+	if found and qb_deleted.removed_in_quickbooks("Purchase Invoice", pi.amended_from):
+		found = {}  # voided in QuickBooks: not reused, a new record is made
 	if found and original_entity != entity:
 		return {"success": False, "error": _("QuickBooks {0} {1} of {2} still exists, and this amendment is a {3}. "
 			"Delete the {0} in QuickBooks, then click Push to QuickBooks.").format(

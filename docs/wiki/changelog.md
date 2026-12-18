@@ -2,6 +2,12 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Voided in QuickBooks follows the delete setting (0.8.0)
+
+- **Changed:** a document made in ERPNext and **voided** in QuickBooks is now handled like one deleted there. The setting is renamed **When a document made in ERPNext is deleted or voided in QuickBooks**; the value chosen before is kept. With *Keep and flag* (default) the document stays submitted with status *Voided in QuickBooks*, a comment and an open Sync Issue *Voided in QuickBooks*; **Push to QuickBooks** sends it again as a **new** QuickBooks record (a voided record can't be reused); cancelling it in ERPNext closes the issue. With *Cancel in ERPNext* it is cancelled. This covers every record QuickBooks can void: invoices, sales receipts, refund receipts, payments, bill payments, checks, expenses and journal entries. Before, a void always cancelled the document. See [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-or-voided-in-quickbooks).
+- **Unchanged:** a document made in QuickBooks and voided there is cancelled, as before. The connector's own voids (cancel in ERPNext voids the invoice; a cancelled payment is voided or set to $0) are not flagged.
+- After the update, run `bench migrate` (new status and Sync Issue type).
+
 ## 18 Dec 2026: Amendments never drop a line (0.7.3)
 
 - **Fixed:** the amendment of a Sales Invoice left out a line whose item was not in QuickBooks (with **Create missing masters in QuickBooks** off), so the QuickBooks invoice was short. The amendment now handles items as a new invoice does: a missing item is created in QuickBooks first; if it can't be, nothing is sent and the error names the item.
@@ -100,7 +106,7 @@ What changed in the connector, newest first.
 - **New:** **Push to QuickBooks** and Sync Issue **Retry** send a document whose QuickBooks record was deleted again, with a new id; deleted deduction journals and $0 links are made again too.
 - **Fixed:** a supplier advance (sent as a QuickBooks JournalEntry) deleted in QuickBooks stayed *Synced* in ERPNext; deletes of every record a document owns in QuickBooks are now found.
 - **Fixed:** **Update in QuickBooks** on a supplier advance whose journal was deleted said "Supplier advance … is not allocated in QuickBooks" instead of sending it again.
-- After the update, run `bench migrate`. For deletes made before the update, see the rescan in [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks).
+- After the update, run `bench migrate`. For deletes made before the update, see the rescan in [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-or-voided-in-quickbooks).
 
 ## 16 Dec 2026: Bank, cash and card movements both ways
 

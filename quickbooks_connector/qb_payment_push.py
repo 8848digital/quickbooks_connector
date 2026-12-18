@@ -25,7 +25,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime
 
-from quickbooks_connector import qb_entity_map, qb_issues, qb_push_registry, qb_refs
+from quickbooks_connector import qb_deleted, qb_entity_map, qb_issues, qb_push_registry, qb_refs
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 DOCTYPE = "Payment Entry"
@@ -157,7 +157,7 @@ def push(payment_entry, api=None):
 		if qb_refund_push.is_refund(pe):
 			return qb_refund_push.push_refund(pe, api, settings)
 		row = main_row(pe.name)
-		if row and row.status != qb_deleted.GONE:
+		if row and row.status not in qb_deleted.REMOVED:
 			_resend_deduction(pe, api, settings)
 			result = update_allocations(pe, api, settings)
 		else:
@@ -387,7 +387,7 @@ def amended_original(pe):
 		return None
 	row = frappe.db.get_value(qb_entity_map.DOCTYPE, {"reference_doctype": DOCTYPE, "reference_name": pe.amended_from,
 		"qbo_entity": "Payment", "link_role": ["in", ["Main", "", None]]}, ["qbo_id", "status"], as_dict=True)
-	if row and row.status != "Deleted in QuickBooks":
+	if row and row.status not in qb_deleted.REMOVED:  # deleted or voided in QuickBooks: a new one is made
 		return row.qbo_id
 	return None
 
@@ -730,6 +730,9 @@ def remove_from_quickbooks(pe, api=None):
 	qb_push_lock.hold(DOCTYPE, pe.name, fresh=False)
 	rows = qb_entity_map.rows_for_document(DOCTYPE, pe.name, latest=True)
 	known = {(r.qbo_entity, str(r.qbo_id)) for r in rows}
+	# deleted or voided in QuickBooks already: nothing to remove (a voided payment can't be voided again)
+	known |= {(r.qbo_entity, str(r.qbo_id)) for r in qb_entity_map.rows_for_document(DOCTYPE, pe.name, status=None)
+		if r.status in qb_deleted.REMOVED}
 	for field, entity in (("quickbooks_payment_id", "Payment"), ("quickbooks_bill_payment_id", "BillPayment"),
 			("quickbooks_journal_id", "JournalEntry")):
 		if pe.get(field) and (entity, str(pe.get(field))) not in known:
@@ -746,6 +749,8 @@ def remove_from_quickbooks(pe, api=None):
 		if role in ("Deduction", "Advance") and main_failed:
 			continue  # still applied by the payment: removing it would change the payment
 		try:
+			# the pull must not take our own void / $0 / delete for one made in QuickBooks
+			qb_push_registry.remember_deleted(row.qbo_entity, row.qbo_id, DOCTYPE, pe.name)
 			how = _remove(api, pe, row.qbo_entity, row.qbo_id, role)
 		except Exception as e:
 			frappe.clear_messages()
@@ -952,7 +957,7 @@ def _resend_deduction(pe, api, settings):
 	from quickbooks_connector import qb_deleted, qb_masters
 
 	row = qb_entity_map.for_document(DOCTYPE, pe.name, role="Deduction")
-	if not row or row.status != qb_deleted.GONE or not deductions(pe):
+	if not row or row.status not in qb_deleted.REMOVED or not deductions(pe):
 		return
 	kind = kind_of(pe)
 	party_id = qb_masters.ensure_master(KINDS[kind]["party_doctype"], pe.party, api)
@@ -961,8 +966,8 @@ def _resend_deduction(pe, api, settings):
 	qb_entity_map.record(DOCTYPE, pe.name, "JournalEntry", deduction["record"], "Push", origin="ERPNext", role="Deduction")
 	frappe.db.set_value(DOCTYPE, pe.name, "quickbooks_journal_id", str(deduction["Id"]), update_modified=False)
 	pe.set("quickbooks_journal_id", str(deduction["Id"]))
-	message = _("QuickBooks JournalEntry {0} (deductions) was deleted in QuickBooks; sent again as JournalEntry {1}.").format(
-		row.qbo_id, deduction["Id"])
+	message = _("QuickBooks JournalEntry {0} (deductions) was {1} in QuickBooks; sent again as JournalEntry {2}.").format(
+		row.qbo_id, _(qb_deleted.KINDS[row.status].verb), deduction["Id"])
 	pe.add_comment("Comment", message)
 	qb_deleted.close_issue(DOCTYPE, pe.name, message)
 

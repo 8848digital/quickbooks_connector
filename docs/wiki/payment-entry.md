@@ -24,7 +24,7 @@ The **QuickBooks** section is at the bottom of the Payment Entry. The form heade
 
 | Field | Description |
 |---|---|
-| QuickBooks Sync Status | **Pending** (queued), **Synced**, **Error**, **Voided** (customer payment cancelled) or **Deleted** (bill payment cancelled, or its QuickBooks record was deleted in QuickBooks: see [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks)). |
+| QuickBooks Sync Status | **Pending** (queued), **Synced**, **Error**, **Voided** (customer payment cancelled) **Deleted** (bill payment cancelled, or its QuickBooks record was deleted in QuickBooks) or **Voided in QuickBooks** (its QuickBooks record was voided in QuickBooks): see [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-or-voided-in-quickbooks)). |
 | QuickBooks Entity | Payment, BillPayment or JournalEntry. |
 | QuickBooks Payment ID | The QuickBooks Payment (Receive). |
 | QuickBooks Bill Payment ID | The QuickBooks Bill Payment (Pay). |

@@ -45,7 +45,7 @@ def push_transfer(pe, api, settings):
 	from quickbooks_connector import qb_deleted
 
 	row = push.main_row(pe.name)
-	if row and row.status != qb_deleted.GONE:  # a record deleted in QuickBooks is made again
+	if row and row.status not in qb_deleted.REMOVED:  # deleted or voided in QuickBooks: made again
 		return {"status": "skipped", "entity": row.qbo_entity, "qb_id": row.qbo_id,
 			"message": _("Already in QuickBooks as {0} {1}").format(row.qbo_entity, row.qbo_id)}
 	payload = transfer_payload(pe, api, settings)
