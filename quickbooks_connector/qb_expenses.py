@@ -85,7 +85,9 @@ def apply_purchase(ctx, record):
 def pushed_refund(record):
 	"""
 	Why a QuickBooks Purchase must not be pulled: a Check pushed for an
-	ERPNext refund Payment Entry (qb_refund_push), or None.
+	ERPNext refund Payment Entry (qb_refund_push), or an expense pushed for
+	a paid Purchase Invoice (qb_purchase_push) whose link is still being
+	saved; or None.
 
 	Parameters:
 		record (dict, required): The QuickBooks Purchase.
@@ -98,7 +100,7 @@ def pushed_refund(record):
 	row = qb_entity_map.get(ENTITY, record["Id"])
 	if row and row.reference_doctype == "Payment Entry":
 		return _("linked to Payment Entry {0}").format(row.reference_name)
-	origin = qb_push_registry.pushed_from_erpnext(ENTITY, record, ("Payment Entry",))
+	origin = qb_push_registry.pushed_from_erpnext(ENTITY, record, ("Payment Entry", "Purchase Invoice"))
 	if origin and not row:
 		return _("pushed from ERPNext {0} {1} (push still saving its link)").format(*origin)
 	return None

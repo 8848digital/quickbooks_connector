@@ -414,7 +414,7 @@ def _add_line(payload, line, row, api, classes):
 
 CHECKED = {
 	"Sales Invoice": ("Invoice", "SalesReceipt", "CreditMemo"),
-	"Purchase Invoice": ("Bill", "VendorCredit"),
+	"Purchase Invoice": ("Bill", "VendorCredit", "Purchase"),
 	"Payment Entry": ("Payment", "BillPayment", "JournalEntry"),
 	"Journal Entry": ("JournalEntry",),
 }

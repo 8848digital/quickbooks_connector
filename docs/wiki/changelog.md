@@ -2,10 +2,16 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Paid Purchase Invoices sent as QuickBooks expenses (0.7.2)
+
+- **Fixed:** a paid Purchase Invoice (**Is Paid**) was sent as an **open Bill**, so QuickBooks showed the supplier unpaid. It is now a QuickBooks **Expense** (*Purchase*) paid from the QuickBooks account of its **Cash/Bank Account** (Check, Cash or Credit Card), with the same lines, tax, charges and write-off as a bill. Cancel deletes it; amend creates it again. The pull doesn't bring it back, and the total check covers it. A paid debit note, an invoice not fully paid and a payment account in a third currency open a "Not supported yet" Sync Issue. See [Purchase Invoice and debit notes](purchase-invoice-and-debit-notes.md#6-paid-purchase-invoices-is-paid).
+- **Fixed:** cancelling a Purchase Invoice pulled from a QuickBooks expense failed with a Sync Issue; it now deletes the expense in QuickBooks, as for a bill.
+- **Repair:** `quickbooks_connector.repairs.issue_55_paid_bills.run` lists paid Purchase Invoices already sent as bills (dry run by default). With approval it deletes each bill and sends the invoice again as an expense. A bill with a payment applied in QuickBooks is skipped.
+
 ## 18 Dec 2026: Docs: stock decision, glossary, $0 bill payment (0.7.1)
 
 - **New (docs):** [Glossary](glossary.md) and [How the $0 bill payment works](zero-dollar-bill-payment.md). The go-live runbook records the stock decision: ERPNext owns stock, QuickBooks items stay Non-Inventory, cost of goods sold and inventory value are not synced, and each QuickBooks Inventory item needs a decision at go-live.
-- **Changed (docs):** [Limitations and roadmap](limitations-and-roadmap.md) lists what is not built yet without dates (what was built is here in the changelog), including paid Purchase Invoices (**Is Paid**), which are still sent as open bills. [Overview](overview.md) adds classes and locations, tax masters and the total check.
+- **Changed (docs):** [Limitations and roadmap](limitations-and-roadmap.md) lists what is not built yet without dates (what was built is here in the changelog), [Overview](overview.md) adds classes and locations, tax masters and the total check.
 
 ## 18 Dec 2026: Total check after every push (0.7.0)
 
@@ -22,7 +28,7 @@ What changed in the connector, newest first.
 
 ## 18 Dec 2026: Freight and other charges sent to QuickBooks (0.6.3)
 
-- **Fixed:** rows of the **Taxes and Charges** table that are not sales tax (freight, handling, insurance) were not sent, so QuickBooks showed a lower total (100 + 6 tax + 15 freight: 106 instead of 121). On invoices, sales receipts and credit notes each charge is now a line on a QuickBooks service item **ERPNext charge - <account>** (made when missing, its income account the charge account), not taxable. On bills and debit notes each charge is a line on the charge account; a *Deduct* row is negative and a *Valuation* row is left out. US region only. See [Sales Invoice and credit notes](sales-invoice-and-credit-notes.md).
+- **Fixed:** rows of the **Taxes and Charges** table that are not sales tax (freight, handling, insurance) were not sent, so QuickBooks showed a lower total (100 + 6 tax + 15 freight: 106 instead of 121). On invoices, sales receipts and credit notes each charge is now a line on a QuickBooks service item **ERPNext charge - <account>** (made when missing), not taxable. Its income account is always the QuickBooks account linked to the charge account, and is corrected when it differs, so the QuickBooks profit and loss shows the charge where ERPNext does. On bills and debit notes each charge is a line on the charge account; a *Deduct* row is negative and a *Valuation* row is left out. US region only. See [Sales Invoice and credit notes](sales-invoice-and-credit-notes.md).
 
 ## 18 Dec 2026: Invoice discount sent to QuickBooks (0.6.2)
 

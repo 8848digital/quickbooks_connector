@@ -29,6 +29,7 @@ All in `quickbooks_connector/` (Python package of the app).
 | `qb_refund_push.py` | Refund Payment Entry → Check (customer) / Deposit (supplier), $0 links to the notes | `push_refund`, `is_refund` |
 | `qb_deleted.py` | Documents made in ERPNext whose QuickBooks record is deleted there: pull keeps and flags or cancels them (setting); push sends them again | `handle`, `resend_check`, `prepare_resend`, `after_push`, `rescan` |
 | `qb_sales_receipts.py` | QuickBooks SalesReceipt → paid (POS) Sales Invoice | `add_payment`, `mode_of_payment` |
+| `qb_purchase_push.py` | Paid Purchase Invoice (Is Paid) → QuickBooks Purchase: checks (fully paid, a Cash/Bank Account, no return, currency), the payload changes on top of the bill payload (`api.create_qb_bill_from_purchase_invoice`), payment type, amend | `is_purchase`, `check`, `apply_to_payload`, `amend` |
 | `qb_sales_receipt_push.py` | Paid (POS) Sales Invoice → QuickBooks SalesReceipt: checks (one account, fully paid, no return, currency) and the payload changes on top of the invoice payload (`api.create_qb_invoice_from_sales_invoice`) | `is_sales_receipt`, `check`, `apply_to_payload` |
 | `qb_refund_receipts.py` | QuickBooks RefundReceipt → credit note + refund Payment Entry | `make_refund_payment`, `amend`, `cancel_refunds` |
 | `qb_masters.py` | Customer / Supplier / Item linking and creation | `ensure_master`, `find_qb_id`, `qb_name` |

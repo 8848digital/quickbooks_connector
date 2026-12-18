@@ -17,7 +17,7 @@ What the QuickBooks Online Accounting API supports that the connector does not u
 - [ ] **1099 vendors** (US): the Vendor 1099 flag ↔ a Supplier field.
 - [ ] **Budgets**: QuickBooks budgets are read-only in the API → ERPNext Budget (one way).
 - [ ] **Recurring transactions**: QuickBooks recurring invoice / bill templates (create, read, delete) ↔ ERPNext Auto Repeat.
-- [ ] **Paid Purchase Invoice (Is Paid)** → QuickBooks expense (`Purchase`). Today it goes as an open Bill.
+- [x] **Paid Purchase Invoice (Is Paid)** → QuickBooks expense (`Purchase`) (#55).
 
 **Other documents**
 - [ ] **Estimates** ↔ ERPNext Quotation.

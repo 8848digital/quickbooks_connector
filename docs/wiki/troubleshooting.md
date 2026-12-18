@@ -29,7 +29,7 @@ Symptoms you may see, why they happen, and how to fix them. Most problems also s
 | Error mentions a closed accounting period | The posting date is in a period closed in QuickBooks or ERPNext. | Open the period, or use a date in an open period, then **Retry**. |
 | Invoice status **Synced with Warning** | QuickBooks' sales tax differs from ERPNext's. | Compare the tax on both invoices. See [US sales tax](us-sales-tax.md). |
 | **Synced with Warning** and a Sync Issue "Total check: QuickBooks … total is …, ERPNext total is …" | The QuickBooks record's total differs from ERPNext's, for example a UK invoice with a discount, or an item line QuickBooks changed. | Compare both documents, fix the wrong one (amend in ERPNext, or edit in QuickBooks), then **Mark Resolved**. |
-| A bill for a **paid** Purchase Invoice (**Is Paid**) is open in QuickBooks | Paid Purchase Invoices are sent as bills ([not built yet](limitations-and-roadmap.md#2-not-built-yet)). | Pay the bill in QuickBooks, or use a Payment Entry instead of **Is Paid**. |
+| A bill for a **paid** Purchase Invoice (**Is Paid**) is open in QuickBooks | It was pushed before version 0.7.2, which sends paid invoices as expenses. | Ask the administrator to run the #55 repair (it deletes the bill and sends the invoice as an expense). A bill with a payment applied in QuickBooks is left for you to fix by hand. |
 
 ## 3. Credits and balances
 
