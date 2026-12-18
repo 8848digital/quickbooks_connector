@@ -78,7 +78,7 @@ An issue also closes by itself when the same record syncs successfully later, fo
 2. Create and submit a Sales Invoice for it.
 3. Open the Sync Dashboard.
 
-**Expected result:** an open issue "Duplicate Name Exists", Direction Push.
+**Expected result:** an open issue, Error Type *Validation*, Direction Push: "Cannot create Customer 'Greenleaf Nursery' in QuickBooks: the name is already used by another QuickBooks customer, vendor or employee. Rename the Customer in ERPNext or the record in QuickBooks."
 
 4. Change the customer's **Customer Name** to `Greenleaf Nursery Customer` and save.
 5. Open the Sync Issue and click **Retry**.

@@ -2,6 +2,12 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Demo practice guide and reset script (0.8.1)
+
+- **Added:** `docs/DEMO_PRACTICE_GUIDE.html` and `.md`, a run sheet for rehearsing and giving the demo: one company's story in cues (where, do, expect in both systems, what to say), a run code in every name, tick boxes per run, a 45- and a 20-minute order, troubleshooting, likely questions. Every cue was run on the sandbox; results in `docs/DEMO_PREP_RESULTS.md`.
+- **Added:** `quickbooks_connector.repairs.demo_reset.run` removes one run's records from both systems. Dry run by default: it lists the plan and proves the cancel order in ERPNext, then rolls back. See [End-to-end example](end-to-end-example.md).
+- **Docs:** the duplicate-name error is now quoted as shown ("… the name is already used by another QuickBooks customer, vendor or employee").
+
 ## 18 Dec 2026: Voided in QuickBooks follows the delete setting (0.8.0)
 
 - **Changed:** a document made in ERPNext and **voided** in QuickBooks is now handled like one deleted there. The setting is renamed **When a document made in ERPNext is deleted or voided in QuickBooks**; the value chosen before is kept. With *Keep and flag* (default) the document stays submitted with status *Voided in QuickBooks*, a comment and an open Sync Issue *Voided in QuickBooks*; **Push to QuickBooks** sends it again as a **new** QuickBooks record (a voided record can't be reused); cancelling it in ERPNext closes the issue. With *Cancel in ERPNext* it is cancelled. This covers every record QuickBooks can void: invoices, sales receipts, refund receipts, payments, bill payments, checks, expenses and journal entries. Before, a void always cancelled the document. See [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-or-voided-in-quickbooks).
