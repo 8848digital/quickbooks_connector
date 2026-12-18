@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Amendments never drop a line (0.7.3)
+
+- **Fixed:** the amendment of a Sales Invoice left out a line whose item was not in QuickBooks (with **Create missing masters in QuickBooks** off), so the QuickBooks invoice was short. The amendment now handles items as a new invoice does: a missing item is created in QuickBooks first; if it can't be, nothing is sent and the error names the item.
+- **Fixed:** the amendment of a Purchase Invoice left out rows of 0 or less (for example a negative adjustment row). Every row is now sent, as for a new bill.
+
 ## 18 Dec 2026: Paid Purchase Invoices sent as QuickBooks expenses (0.7.2)
 
 - **Fixed:** a paid Purchase Invoice (**Is Paid**) was sent as an **open Bill**, so QuickBooks showed the supplier unpaid. It is now a QuickBooks **Expense** (*Purchase*) paid from the QuickBooks account of its **Cash/Bank Account** (Check, Cash or Credit Card), with the same lines, tax, charges and write-off as a bill. Cancel deletes it; amend creates it again. The pull doesn't bring it back, and the total check covers it. A paid debit note, an invoice not fully paid and a payment account in a third currency open a "Not supported yet" Sync Issue. See [Purchase Invoice and debit notes](purchase-invoice-and-debit-notes.md#6-paid-purchase-invoices-is-paid).
