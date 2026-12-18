@@ -90,6 +90,10 @@ bench --site <your site> execute quickbooks_connector.reconcile.run
 
 2. Open **Sync > Sync Dashboard** and handle any open issues.
 
+:::note
+For the client's real QuickBooks company, follow the go-live runbook (`docs/GO_LIVE_RUNBOOK.md` in the repository): prerequisites, account mapping, the value of each setting, a dry run on a staging copy, the cut-over day and its rollback.
+:::
+
 ## Related topics
 
 - [Settings reference](settings-reference.md)

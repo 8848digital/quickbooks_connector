@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 17 Dec 2026: Go-live runbook (0.6.1)
+
+- **New (docs):** `docs/GO_LIVE_RUNBOOK.md`: Intuit production keys and client access, chart-of-accounts mapping (Account Links, account type groups, Petty Cash to a QuickBooks bank-type cash account, Undeposited Funds for receipts only, classes decision), the go-live value of every setting, the first import with a dry run on a staging copy and the reconcile, the cut-over day with its rollback, and the daily checks after go-live. See [Initial setup and first import](initial-setup-and-first-import.md).
+
 ## 17 Dec 2026: Tax masters from QuickBooks (0.6.0)
 
 - **New:** button **Sync > Sync Tax Masters** on Quickbooks Setting, and the same pull with **Enable Auto Pull** (at most once an hour). Each QuickBooks tax rate gets a tax account, and each tax code a Sales (and, for purchase rates, Purchase) Taxes and Charges Template `QBO - <tax code>`. It reuses the tax accounts the invoice pull made, links them in the Entity Map (*TaxRate*), and never deletes anything. See [US sales tax](us-sales-tax.md#4-tax-masters-from-quickbooks).
