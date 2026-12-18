@@ -97,7 +97,7 @@ Step by step, with the expected result of each step: [Installation and connectin
 - **One company each.** One ERPNext company syncs with one QuickBooks company.
 - **UK region.** Discount, freight and other charges, rounding and write-off lines are not sent yet. The document still syncs, and the total check marks it **Synced with Warning**.
 - **Payments into a non-bank account.** A QuickBooks payment deposited to an account that is not a bank, cash or card account is not synced. A Sync Issue asks you to correct the account in QuickBooks; the next pull then brings it in.
-- **Deleted in QuickBooks.** A document created in ERPNext and deleted in QuickBooks is kept and flagged for review (a Sync Issue), not cancelled. You can change this in Quickbooks Setting (**When a document made in ERPNext is deleted in QuickBooks**). A **void** in QuickBooks cancels the ERPNext document.
+- **Deleted or voided in QuickBooks.** A document created in ERPNext and deleted or voided in QuickBooks is kept and flagged for review (a Sync Issue), not cancelled; **Push to QuickBooks** sends it again as a new QuickBooks record. You can change this in Quickbooks Setting (**When a document made in ERPNext is deleted or voided in QuickBooks**). A document created in QuickBooks and deleted or voided there is cancelled in ERPNext.
 - **Not supported yet.** Paid (POS) returns, a write-off on a paid sales invoice, paid debit notes, merged records, sub-customers and sub-accounts. Each one opens a "Not supported yet" Sync Issue.
 - **No instant updates.** The pull runs every 5 minutes; QuickBooks webhooks are not used yet.
 
