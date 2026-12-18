@@ -29,7 +29,7 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | A **sales tax payment deleted** in QuickBooks | QuickBooks doesn't report it: cancel its Journal Entry by hand. |
 | Merging records, sub-customers / jobs, sub-accounts | Not synced. A merge opens a "Not supported yet" Sync Issue. |
 | Classes and locations on bill payments, deposits and transfers | Not sent or read. Customer payments have none in QuickBooks. |
-| Discount, charges, rounding and write-off lines in the **UK** region | Not sent; the [total check](sync-dashboard-and-sync-issues.md#error-types) shows the difference. |
+| Discount, charges, rounding and write-off lines in the **UK** region | Not sent. The document still syncs, but shows **Synced with Warning** and a **Total Mismatch** Sync Issue with the difference ([total check](sync-dashboard-and-sync-issues.md#error-types)). Correct the QuickBooks document by hand. |
 | Stock quantities, cost of goods sold, inventory value | Not synced: ERPNext owns stock (decision in the go-live runbook). |
 | **Webhooks** (an instant pull) | Pull every 5 minutes or on the button. |
 
