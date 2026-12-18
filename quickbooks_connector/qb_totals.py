@@ -14,6 +14,8 @@ only: UK payloads stay exactly as they were (tests/test_uk_payload_snapshot).
 | account (freight, handling)     | <account>", not taxable                        | (Deduct: negative; Valuation: none)   |
 | Rounding Adjustment             | a line on "ERPNext charge - <Round Off>"       | an account line on the Round Off      |
 |                                 | (may be negative)                              | account (may be negative)             |
+| Write Off Amount (Purchase      | -                                              | a negative account line on the write- |
+| Invoice)                        |                                                | off account: balance = outstanding    |
 
 Example: 2 x 50 = 100, discount 10, 6% tax on 90. ERPNext grand total 95.40;
 QuickBooks gets 100 - 10 + 5.40 = 95.40 (sandbox, 18 Dec).
@@ -323,6 +325,36 @@ def apply_purchase_rounding(payload, doc, settings, api, classes):
 	account, amount = rounding(doc) if applies(settings) else (None, 0)
 	if amount:
 		payload["Line"].append(account_line(api, settings, account, amount, _("Rounding adjustment")))
+	return payload
+
+
+def apply_purchase_write_off(payload, doc, settings, api, classes):
+	"""
+	Add a Purchase Invoice's Write Off Amount to a Bill / VendorCredit
+	payload: a negative account line on the write-off account, so the
+	QuickBooks balance equals the ERPNext outstanding.
+
+	Example: grand total 100, write-off 6: lines 100 and -6, Bill 94
+	(sandbox P6).
+
+	Parameters:
+		payload (dict, required): The payload; changed in place.
+		doc (Document, required): The Purchase Invoice.
+		settings (Document, required): Quickbooks Setting.
+		api (QuickBooksAPI, required): QuickBooks client.
+		classes (frappe._dict, required): qb_classes.state().
+
+	Returns:
+		dict: The payload.
+	"""
+	amount = flt(-flt(getattr(doc, "write_off_amount", 0)) * sign(doc), 2) if applies(settings) else 0
+	if not amount:
+		return payload
+	account = getattr(doc, "write_off_account", None) or frappe.get_cached_value("Company", doc.company,
+		"write_off_account")
+	if not account:
+		frappe.throw(_("Set the Write Off Account of {0}: its write-off is booked there (missing mapping)").format(doc.name))
+	payload["Line"].append(account_line(api, settings, account, amount, _("Write-off")))
 	return payload
 
 

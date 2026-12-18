@@ -349,3 +349,34 @@ class TestRounding(PushBase):
 			with self.assertRaises(frappe.ValidationError) as caught:
 				qb_totals.rounding(SimpleNamespace(rounding_adjustment=0.26, is_return=0, company="Test Co", name="SINV-1"))
 		self.assertIn("missing mapping", str(caught.exception))
+
+
+class TestWriteOff(PushBase):
+	"""A Purchase Invoice write-off: the Bill balance equals the ERPNext outstanding (#52)."""
+
+	def written_off(self):
+		return totals([row()], [tax(6.0, rate=6)], write_off=6.0)
+
+	def test_bill(self):
+		doc = make_pi(rate=0, **self.written_off())
+		payload = self.push("bill", doc)
+		self.assertEqual(bill_total(payload), expected(doc))  # 100, sandbox P6
+		self.assertEqual((payload["Line"][-1]["Amount"], payload["Line"][-1]["AccountBasedExpenseLineDetail"]),
+			(-6.0, {"AccountRef": {"value": "92"}}))
+
+	def test_amended_bill(self):
+		doc = make_pi(rate=0, amended_from="PINV-0000", **self.written_off())
+		self.assertEqual(bill_total(self.push("amend_bill", doc)), expected(doc))
+
+	def test_debit_note(self):
+		values = negate(self.written_off())
+		values["write_off_amount"] = -6.0
+		doc = make_pi(rate=0, is_return=1, **values)
+		self.assertEqual(bill_total(self.push("vendorcredit", doc)), expected(doc))  # 100
+
+	def test_company_write_off_account_when_the_invoice_has_none(self):
+		doc = make_pi(rate=0, **self.written_off())
+		doc.write_off_account = None
+		with mock.patch("frappe.get_cached_value", return_value=WRITE_OFF):
+			payload = self.push("bill", doc)
+		self.assertEqual(payload["Line"][-1]["AccountBasedExpenseLineDetail"], {"AccountRef": {"value": "92"}})
