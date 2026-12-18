@@ -16,6 +16,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import frappe
 from frappe.utils import flt
 
 from quickbooks_connector import api as qb_api
@@ -307,3 +308,44 @@ class TestChargeItem(unittest.TestCase):
 		created = self.posted(api)[0]
 		self.assertEqual((created["Name"], created["Type"], created["IncomeAccountRef"]),
 			("ERPNext charge - Freight- In", "Service", {"value": "93"}))
+
+
+class TestRounding(PushBase):
+	"""The Rounding Adjustment, on the company's Round Off account (#51)."""
+
+	def test_invoice_rounding_line(self):
+		doc = make_si(rate=0, **rounded())
+		payload = self.push("invoice", doc)
+		self.assertEqual(sales_total(payload), expected(doc))  # 106.00
+		self.assertEqual((payload["Line"][-1]["Amount"], payload["Line"][-1]["Description"]), (0.26, "Rounding adjustment"))
+
+	def test_rounding_down_is_a_negative_line(self):
+		values = totals([row(qty=1, rate=100.0)], [tax(6.4, rate=6.4)], rounding=-0.4)  # 106.40 -> 106.00
+		doc = make_si(rate=0, **values)
+		payload = self.push("invoice", doc)
+		self.assertEqual(payload["Line"][-1]["Amount"], -0.4)  # sandbox P3: a negative line is accepted
+		self.assertEqual(sales_total(payload), 106.0)
+
+	def test_credit_note(self):
+		doc = make_si(rate=0, is_return=1, **negate(rounded()))
+		self.assertEqual(sales_total(self.push("creditmemo", doc)), expected(doc))
+
+	def test_bill_and_debit_note(self):
+		doc = make_pi(rate=0, **rounded())
+		payload = self.push("bill", doc)
+		self.assertEqual(bill_total(payload), expected(doc))
+		self.assertEqual(payload["Line"][-1]["AccountBasedExpenseLineDetail"], {"AccountRef": {"value": "91"}})
+		doc = make_pi(rate=0, is_return=1, **negate(rounded()))
+		self.assertEqual(bill_total(self.push("vendorcredit", doc)), expected(doc))
+
+	def test_amendments(self):
+		doc = make_si(rate=0, amended_from="SINV-0000", **rounded())
+		self.assertEqual(sales_total(self.push("amend_invoice", doc)), expected(doc))
+		doc = make_pi(rate=0, amended_from="PINV-0000", **rounded())
+		self.assertEqual(bill_total(self.push("amend_bill", doc)), expected(doc))
+
+	def test_no_round_off_account_is_a_missing_mapping(self):
+		with mock.patch("frappe.get_cached_value", return_value=None):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				qb_totals.rounding(SimpleNamespace(rounding_adjustment=0.26, is_return=0, company="Test Co", name="SINV-1"))
+		self.assertIn("missing mapping", str(caught.exception))
