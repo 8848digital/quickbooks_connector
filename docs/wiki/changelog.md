@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Rounding adjustment sent to QuickBooks (0.6.4)
+
+- **Fixed:** the **Rounding Adjustment** was not sent. With rounded totals on and a currency that rounds to whole units (CAD, GBP, INR), the party owed the rounded total in ERPNext but the exact total in QuickBooks. The adjustment is now a line on the company's **Round Off** account (a line on its *ERPNext charge* item for invoices, sales receipts and credit notes; an account line for bills and debit notes). It can be negative. USD and EUR round to the cent, so they have no adjustment. US region only.
+
 ## 18 Dec 2026: Freight and other charges sent to QuickBooks (0.6.3)
 
 - **Fixed:** rows of the **Taxes and Charges** table that are not sales tax (freight, handling, insurance) were not sent, so QuickBooks showed a lower total (100 + 6 tax + 15 freight: 106 instead of 121). On invoices, sales receipts and credit notes each charge is now a line on a QuickBooks service item **ERPNext charge - <account>** (made when missing, its income account the charge account), not taxable. On bills and debit notes each charge is a line on the charge account; a *Deduct* row is negative and a *Valuation* row is left out. US region only. See [Sales Invoice and credit notes](sales-invoice-and-credit-notes.md).

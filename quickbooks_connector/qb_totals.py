@@ -12,6 +12,8 @@ only: UK payloads stay exactly as they were (tests/test_uk_payload_snapshot).
 |                                 | (ApplyTaxAfterDiscount)                         | discount line: sandbox error 2020)    |
 | Taxes table rows not on a Tax   | a line on the Service item "ERPNext charge -   | an account line on that account       |
 | account (freight, handling)     | <account>", not taxable                        | (Deduct: negative; Valuation: none)   |
+| Rounding Adjustment             | a line on "ERPNext charge - <Round Off>"       | an account line on the Round Off      |
+|                                 | (may be negative)                              | account (may be negative)             |
 
 Example: 2 x 50 = 100, discount 10, 6% tax on 90. ERPNext grand total 95.40;
 QuickBooks gets 100 - 10 + 5.40 = 95.40 (sandbox, 18 Dec).
@@ -253,6 +255,74 @@ def apply_purchase_charges(payload, doc, settings, api, classes):
 	for row in charge_rows(doc):
 		_add_line(payload, account_line(api, settings, row.account_head, charge_amount(row, doc),
 			row.description or row.account_head), row, api, classes)
+	return payload
+
+
+def rounding(doc):
+	"""
+	The Rounding Adjustment as the QuickBooks document needs it, and the
+	company's Round Off account it is booked to.
+
+	Example: 105.74 rounded to 106.00: (Round Off account, 0.26).
+
+	Parameters:
+		doc (Document, required): The Sales or Purchase Invoice.
+
+	Returns:
+		tuple: (account, amount); amount 0 when there is no rounding.
+	"""
+	amount = flt(flt(getattr(doc, "rounding_adjustment", 0)) * sign(doc), 2)
+	if not amount:
+		return None, 0.0
+	account = frappe.get_cached_value("Company", doc.company, "round_off_account")
+	if not account:
+		frappe.throw(_("Set the Round Off Account of company {0}: the rounding adjustment of {1} is booked there "
+			"(missing mapping)").format(doc.company, doc.name))
+	return account, amount
+
+
+def apply_sales_rounding(payload, doc, settings, api, classes):
+	"""
+	Add the Rounding Adjustment to an Invoice / SalesReceipt / CreditMemo
+	payload: a non-taxable line on the Round Off account's charge item.
+
+	Parameters:
+		payload (dict, required): The payload; changed in place.
+		doc (Document, required): The Sales Invoice.
+		settings (Document, required): Quickbooks Setting.
+		api (QuickBooksAPI, required): QuickBooks client.
+		classes (frappe._dict, required): qb_classes.state().
+
+	Returns:
+		dict: The payload.
+	"""
+	account, amount = rounding(doc) if applies(settings) else (None, 0)
+	if amount:
+		payload["Line"].append({"DetailType": "SalesItemLineDetail", "Amount": amount,
+			"Description": _("Rounding adjustment"), "SalesItemLineDetail": {
+				"ItemRef": {"value": charge_item(api, settings, account)}, "Qty": 1, "UnitPrice": amount,
+				"TaxCodeRef": {"value": qb_tax.US_NON_TAXABLE}}})
+	return payload
+
+
+def apply_purchase_rounding(payload, doc, settings, api, classes):
+	"""
+	Add the Rounding Adjustment to a Bill / VendorCredit payload: an account
+	line on the Round Off account.
+
+	Parameters:
+		payload (dict, required): The payload; changed in place.
+		doc (Document, required): The Purchase Invoice.
+		settings (Document, required): Quickbooks Setting.
+		api (QuickBooksAPI, required): QuickBooks client.
+		classes (frappe._dict, required): qb_classes.state().
+
+	Returns:
+		dict: The payload.
+	"""
+	account, amount = rounding(doc) if applies(settings) else (None, 0)
+	if amount:
+		payload["Line"].append(account_line(api, settings, account, amount, _("Rounding adjustment")))
 	return payload
 
 

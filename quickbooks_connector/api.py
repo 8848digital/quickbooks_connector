@@ -1786,6 +1786,7 @@ def create_qb_invoice_from_sales_invoice(si):
     qb_tax.apply_sales_tax(payload, si, settings)
     qb_totals.apply_sales_discount(payload, si, settings, api)
     qb_totals.apply_sales_charges(payload, si, settings, api, classes)
+    qb_totals.apply_sales_rounding(payload, si, settings, api, classes)
     qb_currency.apply_to_payload(payload, si)
     qb_classes.apply_header(payload, si, entity, api, classes)
     if entity == "SalesReceipt":
@@ -1973,6 +1974,7 @@ def create_qb_bill_from_purchase_invoice(pi):
     # Tax handling per region (UK: GlobalTaxCalculation, US: extra tax line)
     qb_tax.apply_purchase_tax(payload, pi, settings, qb_account_id)
     qb_totals.apply_purchase_charges(payload, pi, settings, api, classes)
+    qb_totals.apply_purchase_rounding(payload, pi, settings, api, classes)
     qb_currency.apply_to_payload(payload, pi)
     qb_classes.apply_header(payload, pi, "Bill", api, classes)
 
@@ -3731,6 +3733,7 @@ def manual_create_credit_memo(sales_invoice_name):
         qb_tax.apply_sales_tax(payload, si, settings)
         qb_totals.apply_sales_discount(payload, si, settings, api_obj)
         qb_totals.apply_sales_charges(payload, si, settings, api_obj, classes)
+        qb_totals.apply_sales_rounding(payload, si, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, si)
         qb_classes.apply_header(payload, si, "CreditMemo", None, classes)
 
@@ -3834,6 +3837,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
         qb_totals.apply_purchase_charges(payload, pi, settings, api_obj, classes)
+        qb_totals.apply_purchase_rounding(payload, pi, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, pi)
         qb_classes.apply_header(payload, pi, "VendorCredit", None, classes)
 
@@ -3945,6 +3949,7 @@ def manual_amend_invoice(sales_invoice_name):
         )
         qb_totals.apply_sales_discount(payload, si, settings, api_obj)
         qb_totals.apply_sales_charges(payload, si, settings, api_obj, classes)
+        qb_totals.apply_sales_rounding(payload, si, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, si)
         qb_classes.apply_header(payload, si, "Invoice", api_obj, classes)
 
@@ -4046,6 +4051,7 @@ def manual_amend_bill(purchase_invoice_name):
             payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
         )
         qb_totals.apply_purchase_charges(payload, pi, settings, api_obj, classes)
+        qb_totals.apply_purchase_rounding(payload, pi, settings, api_obj, classes)
         qb_currency.apply_to_payload(payload, pi)
         qb_classes.apply_header(payload, pi, "Bill", api_obj, classes)
 
