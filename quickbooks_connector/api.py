@@ -11,7 +11,7 @@ from urllib.parse import urlencode, quote
 import secrets
 from datetime import timedelta
 from frappe.utils import cint, flt
-from quickbooks_connector import qb_address, qb_classes, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_refs, qb_tax
+from quickbooks_connector import qb_address, qb_classes, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_refs, qb_tax, qb_totals
 from quickbooks_connector import qb_sales_receipt_push
 
 # ============ CONSTANTS ============
@@ -1784,6 +1784,7 @@ def create_qb_invoice_from_sales_invoice(si):
 
     # Tax handling per region (UK: GlobalTaxCalculation, US: TxnTaxDetail)
     qb_tax.apply_sales_tax(payload, si, settings)
+    qb_totals.apply_sales_discount(payload, si, settings, api)
     qb_currency.apply_to_payload(payload, si)
     qb_classes.apply_header(payload, si, entity, api, classes)
     if entity == "SalesReceipt":
@@ -1950,7 +1951,7 @@ def create_qb_bill_from_purchase_invoice(pi):
     lines = []
     for idx, row in enumerate(pi.items):
         # item line when the row's item is in QuickBooks, else account line
-        line = qb_tax.purchase_line(row, qb_account_id, tax_code_id, float(row.amount or 0),
+        line = qb_tax.purchase_line(row, qb_account_id, tax_code_id, qb_totals.purchase_amount(row, pi, settings),
             f"{row.item_code}: {row.description or row.item_name or ''}", _purchase_item_id(row))
         lines.append(qb_classes.add_line_class(line, row, api, classes))
 
@@ -3700,6 +3701,7 @@ def manual_create_credit_memo(sales_invoice_name):
 
         tax_code_id = qb_tax.sales_line_tax_code(si, settings)
         classes = qb_classes.state(settings)
+        api_obj = QuickBooksAPI()
 
         lines = []
         for row in si.items:
@@ -3725,10 +3727,10 @@ def manual_create_credit_memo(sales_invoice_name):
             "Line": lines,
         }
         qb_tax.apply_sales_tax(payload, si, settings)
+        qb_totals.apply_sales_discount(payload, si, settings, api_obj)
         qb_currency.apply_to_payload(payload, si)
         qb_classes.apply_header(payload, si, "CreditMemo", None, classes)
 
-        api_obj = QuickBooksAPI()
         _reuse_earlier_push(api_obj, payload, "Sales Invoice", sales_invoice_name, "CreditMemo")
         credit_memo = api_obj.make_request("creditmemo", method="POST", data=payload, params={"minorversion": MINOR_VERSION}).get("CreditMemo", {})
         credit_memo_id = credit_memo.get("Id")
@@ -3809,7 +3811,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
         classes = qb_classes.state(settings)
         lines = []
         for row in pi.items:
-            amount = abs(float(row.amount or 0))
+            amount = abs(qb_totals.purchase_amount(row, pi, settings))
             if amount <= 0:
                 continue
             lines.append(qb_classes.add_line_class(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount,
@@ -3937,6 +3939,7 @@ def manual_amend_invoice(sales_invoice_name):
         qb_tax.apply_sales_tax(
             payload, si, settings, qb_tax_code=qb_tax.returned_tax_code(invoice_data)
         )
+        qb_totals.apply_sales_discount(payload, si, settings, api_obj)
         qb_currency.apply_to_payload(payload, si)
         qb_classes.apply_header(payload, si, "Invoice", api_obj, classes)
 
@@ -4021,7 +4024,7 @@ def manual_amend_bill(purchase_invoice_name):
         classes = qb_classes.state(settings)
         lines = []
         for row in pi.items:
-            amount = float(row.amount or 0)
+            amount = qb_totals.purchase_amount(row, pi, settings)
             if amount <= 0:
                 continue
             lines.append(qb_classes.add_line_class(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount,
