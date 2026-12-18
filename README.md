@@ -3,11 +3,11 @@
 
 # QuickBooks Connector for ERPNext
 
-QuickBooks Connector for ERPNext — keeps ERPNext and QuickBooks Online (US and UK) in sync, both ways.
+Keeps ERPNext and QuickBooks Online in sync, both ways.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](license.txt)
-[![Frappe v15](https://img.shields.io/badge/Frappe-v15-blue.svg)](https://github.com/frappe/frappe)
-[![ERPNext v15](https://img.shields.io/badge/ERPNext-v15-blue.svg)](https://github.com/frappe/erpnext)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](license.txt)
+[![Frappe v15](https://img.shields.io/badge/Frappe-v15-blue.svg)](https://github.com/frappe/frappe/tree/version-15)
+[![ERPNext v15](https://img.shields.io/badge/ERPNext-v15-blue.svg)](https://github.com/frappe/erpnext/tree/version-15)
 
 ## What it does
 
@@ -40,7 +40,7 @@ Details for every record: [Overview](docs/wiki/overview.md).
 
 ## Key features
 
-- **US and UK companies.** US sales tax, including QuickBooks Automated Sales Tax, and UK VAT codes.
+- **US companies.** Built and tested for US companies, including US sales tax and QuickBooks Automated Sales Tax. UK VAT is supported from the original connector; the newer features are not fully tested for UK.
 - **Multi-currency.** Foreign-currency invoices, bills, payments and journals keep their currency and exchange rate.
 - **Edits, voids and deletes are followed** in both directions. A change to the amounts in QuickBooks cancels the ERPNext document and creates an amended one.
 - **Conflicts handled.** When a customer, supplier or item changes in both systems, the system that created it wins, and both versions are kept for review.
@@ -54,7 +54,7 @@ Details for every record: [Overview](docs/wiki/overview.md).
 | What | Version / notes |
 |---|---|
 | Frappe Framework and ERPNext | v15 |
-| QuickBooks Online | A US or UK company. Classes and locations need a plan that has them (Plus or Advanced). |
+| QuickBooks Online | A US company: built and tested. A UK company: VAT is supported from the original connector; the newer features are not fully tested for UK. Classes and locations need a plan that has them (Plus or Advanced). |
 | Intuit developer app | A free app at [developer.intuit.com](https://developer.intuit.com/) for **QuickBooks Online Accounting**, with its Client ID and Client Secret. |
 | Bench services | Background workers and the scheduler must run: payments, auto pull, retries and token refresh run in the background. |
 
@@ -96,6 +96,8 @@ Step by step, with the expected result of each step: [Installation and connectin
 - **Stock stays in ERPNext.** Stock quantities, cost of goods sold and inventory value are not synced.
 - **One company each.** One ERPNext company syncs with one QuickBooks company.
 - **UK region.** Discount, freight and other charges, rounding and write-off lines are not sent yet. The document still syncs, and the total check marks it **Synced with Warning**.
+- **Payments into a non-bank account.** A QuickBooks payment deposited to an account that is not a bank, cash or card account is not synced. A Sync Issue asks you to correct the account in QuickBooks; the next pull then brings it in.
+- **Deleted in QuickBooks.** A document created in ERPNext and deleted in QuickBooks is kept and flagged for review (a Sync Issue), not cancelled. You can change this in Quickbooks Setting (**When a document made in ERPNext is deleted in QuickBooks**). A **void** in QuickBooks cancels the ERPNext document.
 - **Not supported yet.** Paid (POS) returns, a write-off on a paid sales invoice, paid debit notes, merged records, sub-customers and sub-accounts. Each one opens a "Not supported yet" Sync Issue.
 - **No instant updates.** The pull runs every 5 minutes; QuickBooks webhooks are not used yet.
 
