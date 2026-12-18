@@ -2,7 +2,7 @@
  "actions": [],
  "autoname": "hash",
  "creation": "2026-12-01 18:39:25.868696",
- "modified": "2026-12-17 18:30:00.000000",
+ "modified": "2026-12-18 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "doctype": "DocType",
@@ -60,7 +60,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Linked\nCancelled\nDeleted in QuickBooks",
+   "options": "Linked\nCancelled\nDeleted in QuickBooks\nVoided in QuickBooks",
    "default": "Linked",
    "in_list_view": 1,
    "in_standard_filter": 1

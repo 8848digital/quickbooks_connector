@@ -8,7 +8,7 @@ frappe.ui.form.on("Journal Entry", {
 	 */
 	refresh(frm) {
 		if (frm.doc.docstatus !== 1 || ["Purchase", "CreditApplication"].includes(frm.doc.quickbooks_entity)) return;
-		const label = frm.doc.quickbooks_id && frm.doc.quickbooks_sync_status !== "Deleted" ? __("Update in QuickBooks") : __("Push to QuickBooks");
+		const label = frm.doc.quickbooks_id && !["Deleted", "Voided in QuickBooks"].includes(frm.doc.quickbooks_sync_status) ? __("Update in QuickBooks") : __("Push to QuickBooks");
 		frm.add_custom_button(
 			label,
 			async () => {
@@ -29,7 +29,7 @@ frappe.ui.form.on("Journal Entry", {
 			__("QuickBooks")
 		);
 		if (frm.doc.quickbooks_sync_status) {
-			const colour = { Synced: "green", "Synced with Warning": "orange", Pending: "orange", Error: "red", Deleted: "grey", Skipped: "grey" }[frm.doc.quickbooks_sync_status] || "blue";
+			const colour = { Synced: "green", "Synced with Warning": "orange", Pending: "orange", Error: "red", Deleted: "grey", "Voided in QuickBooks": "grey", Skipped: "grey" }[frm.doc.quickbooks_sync_status] || "blue";
 			frm.dashboard.add_indicator(__("QuickBooks: {0}", [__(frm.doc.quickbooks_sync_status)]), colour);
 		}
 	},

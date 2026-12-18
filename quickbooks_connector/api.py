@@ -1542,9 +1542,11 @@ def on_cancel_remove_from_qb(doc):
         return
     from quickbooks_connector import qb_deleted
 
-    if qb_deleted.own_record_gone(doc):  # deleted in QuickBooks already: nothing to remove
+    if qb_deleted.own_record_gone(doc):  # deleted or voided in QuickBooks already: nothing to remove
         return
     entity = qb_entity_of(doc)
+    # the pull must not take our own void / delete for one made in QuickBooks (not committed yet)
+    qb_push_registry.remember_deleted(entity, doc.quickbooks_id, doc.doctype, doc.name)
     try:
         operation = remove_qb_transaction(
             QuickBooksAPI(), entity, doc.quickbooks_id,

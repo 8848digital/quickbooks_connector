@@ -194,7 +194,7 @@ Every field of **Quickbooks Setting** with its go-live value. "Keep" means: leav
 | Last Pull At | Read-only. Empty before the import | – |
 | Sync Start Date | First day of the history to bring in (4.1) | ☐ |
 | Retry Failed Syncs Automatically | **On** (keep) | ☐ |
-| When a document made in ERPNext is deleted in QuickBooks | **Keep and flag** (keep) | ☐ |
+| When a document made in ERPNext is deleted or voided in QuickBooks | **Keep and flag** (keep) | ☐ |
 | Income Account for Pulled Invoices | See 2.4 | ☐ |
 | Parent Group for Pulled Tax Accounts / Expense Accounts | See 2.2 | ☐ |
 

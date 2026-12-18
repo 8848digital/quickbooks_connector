@@ -69,7 +69,7 @@ def push_refund(pe, api, settings):
 	from quickbooks_connector import qb_deleted
 
 	row = push.main_row(pe.name)
-	if row and row.status != qb_deleted.GONE:  # a record deleted in QuickBooks is made again
+	if row and row.status not in qb_deleted.REMOVED:  # deleted or voided in QuickBooks: made again
 		relinked = resend_link(pe, api, settings, row)
 		if relinked:
 			return relinked
@@ -121,7 +121,7 @@ def resend_link(pe, api, settings, row):
 	from quickbooks_connector import qb_payment_push as push
 
 	old = qb_entity_map.for_document(DOCTYPE, pe.name, role="Credit Link")
-	if old and old.status != qb_deleted.GONE:
+	if old and old.status not in qb_deleted.REMOVED:
 		return None
 	if not old and row.origin != "ERPNext":  # a refund pulled from QuickBooks keeps its own links
 		return None

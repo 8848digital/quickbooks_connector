@@ -27,7 +27,7 @@ All in `quickbooks_connector/` (Python package of the app).
 | `qb_bank_transfers.py` | QuickBooks Transfer, CreditCardPayment, sales tax payment → Internal Transfer Payment Entry or Journal Entry | `apply_transfer`, `apply_card_payment`, `sales_tax_payments` |
 | `qb_transfer_push.py` | Internal Transfer Payment Entry → QuickBooks Transfer | `push_transfer`, `amount_fields` |
 | `qb_refund_push.py` | Refund Payment Entry → Check (customer) / Deposit (supplier), $0 links to the notes | `push_refund`, `is_refund` |
-| `qb_deleted.py` | Documents made in ERPNext whose QuickBooks record is deleted there: pull keeps and flags or cancels them (setting); push sends them again | `handle`, `resend_check`, `prepare_resend`, `after_push`, `rescan` |
+| `qb_deleted.py` | Documents made in ERPNext whose QuickBooks record is deleted or voided there: pull keeps and flags or cancels them (setting); push sends them again as new records | `handle`, `handle_void`, `is_voided`, `resend_check`, `prepare_resend`, `after_push`, `rescan` |
 | `qb_sales_receipts.py` | QuickBooks SalesReceipt → paid (POS) Sales Invoice | `add_payment`, `mode_of_payment` |
 | `qb_purchase_push.py` | Paid Purchase Invoice (Is Paid) → QuickBooks Purchase: checks (fully paid, a Cash/Bank Account, no return, currency), the payload changes on top of the bill payload (`api.create_qb_bill_from_purchase_invoice`), payment type, amend | `is_purchase`, `check`, `apply_to_payload`, `amend` |
 | `qb_sales_receipt_push.py` | Paid (POS) Sales Invoice → QuickBooks SalesReceipt: checks (one account, fully paid, no return, currency) and the payload changes on top of the invoice payload (`api.create_qb_invoice_from_sales_invoice`) | `is_sales_receipt`, `check`, `apply_to_payload` |

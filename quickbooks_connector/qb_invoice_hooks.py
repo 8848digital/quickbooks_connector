@@ -54,9 +54,9 @@ def sync_amended_sales_invoice(doc):
 def _new_record_on_amend(doc):
     """
     Whether the amendment gets a new QuickBooks record instead of updating
-    the original Invoice: a paid (POS) amendment is a SalesReceipt, and an
-    original SalesReceipt can't be updated as an Invoice. The cancel voided
-    the original.
+    the original Invoice: a paid (POS) amendment is a SalesReceipt, an
+    original SalesReceipt can't be updated as an Invoice (the cancel voided
+    it), and an original deleted or voided in QuickBooks is not reused.
 
     Parameters:
         doc (Document, required): The amended Sales Invoice.
@@ -64,10 +64,11 @@ def _new_record_on_amend(doc):
     Returns:
         bool
     """
-    from quickbooks_connector import qb_sales_receipt_push
+    from quickbooks_connector import qb_deleted, qb_sales_receipt_push
 
     original = frappe.db.get_value("Sales Invoice", doc.amended_from, "quickbooks_entity")
-    return qb_sales_receipt_push.is_sales_receipt(doc) or original == qb_sales_receipt_push.ENTITY
+    return (qb_sales_receipt_push.is_sales_receipt(doc) or original == qb_sales_receipt_push.ENTITY
+        or qb_deleted.removed_in_quickbooks("Sales Invoice", doc.amended_from))
 
 
 def _create_again(doc):

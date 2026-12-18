@@ -19,7 +19,9 @@ run_pull() reads records changed since `last_pull_at` and, per record:
   items, accounts and tax rows it needs;
 - in ERPNext, new SyncToken: memo-only change → remarks updated; financial
   change → cancel + amend + submit, or a Comment when it has payments;
-- deleted (CDC) or voided (invoices): cancels the ERPNext document.
+- deleted (CDC) or voided (invoices): cancels the ERPNext document. A
+  document made in ERPNext follows the setting "When a document made in
+  ERPNext is deleted or voided in QuickBooks" instead (qb_deleted).
 
 Each record runs in its own savepoint, so one failure never stops the
 others, and the cursor never moves past a failed record. While a pull runs,
@@ -72,7 +74,8 @@ SPECS = {
 # documents first, payments last (they allocate to the documents)
 PULL_ORDER = ("Invoice", "CreditMemo", "Bill", "VendorCredit", "Purchase", "SalesReceipt", "RefundReceipt", "JournalEntry",
 	"Payment", "BillPayment", "Deposit", "Transfer", "CreditCardPayment")
-# entities QuickBooks can void (TotalAmt 0, note "Voided"): a void cancels like a delete
+# entities QuickBooks can void (TotalAmt 0, note "Voided"): a void of a document made in QuickBooks
+# cancels like a delete (one made in ERPNext: qb_deleted.handle_void, any entity)
 VOIDABLE_ENTITIES = ("Invoice", "SalesReceipt", "RefundReceipt")
 # QuickBooks bank records -> the function that pulls them (qb_bank_journals.apply):
 # deletes cancel through qb_bank_journals.cancel_deleted
@@ -297,7 +300,8 @@ def scheduled_pull():
 def pull_deleted_and_voided(ctx, since):
 	"""CDC returns deleted records (status "Deleted"), which the query can't.
 	Voided invoices are handled here too in case the query missed them.
-	A record owned by a document made in ERPNext goes to qb_deleted."""
+	A deleted or voided record owned by a document made in ERPNext goes to
+	qb_deleted."""
 	from quickbooks_connector import qb_deleted
 
 	response = ctx.api.make_request(
@@ -309,6 +313,8 @@ def pull_deleted_and_voided(ctx, since):
 				for record in records_of(block, entity):
 					deleted = record.get("status") == "Deleted"
 					if deleted and qb_deleted.handle(ctx, entity, record):  # a document made in ERPNext owns it
+						continue
+					if not deleted and qb_deleted.handle_void(ctx, entity, record):  # voided: same setting
 						continue
 					if entity in PAYMENT_ENTITIES:
 						if deleted:
@@ -692,6 +698,11 @@ class PullContext:
 			operation="Update", status="Partial", error_type=error_type)
 
 	def apply(self, entity, record):
+		from quickbooks_connector import qb_deleted
+
+		# a document made in ERPNext and voided in QuickBooks follows the "deleted or voided" setting
+		if qb_deleted.handle_void(self, entity, record, savepoint=False):
+			return
 		if entity in BANK_ENTITIES:
 			return frappe.get_attr(BANK_ENTITIES[entity])(self, record)
 		if entity == "Purchase":
