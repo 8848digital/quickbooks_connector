@@ -124,7 +124,8 @@ def _upsert(p):
 		"last_seen": now,
 		"attempts": attempts,
 		"next_retry_at": add_to_date(now, minutes=BACKOFF_MINUTES[attempts - 1])
-			if attempts <= len(BACKOFF_MINUTES) and retries_automatically(p["message"]) else None,
+			if attempts <= len(BACKOFF_MINUTES) and retries_automatically(p["message"])
+			and not (p["direction"] == "Push" and error_type == "Total Mismatch") else None,
 	}
 	for field, key in (("details", None), ("operation", "operation"), ("qbo_doc_number", "doc_number"),
 			("qbo_entity", "entity"), ("qbo_id", "qbo_id"), ("reference_doctype", "reference_doctype"),
@@ -263,6 +264,7 @@ def track_push(doctype, entity_of=None):
 				result = fn(*args, **kwargs)
 			except Exception as e:
 				if depth == 0:
+					_totals().forget_pushed()
 					_push_failed(doctype, name, str(e), fn.__name__)
 				raise
 			finally:
@@ -270,14 +272,30 @@ def track_push(doctype, entity_of=None):
 			if depth == 0:
 				failed = isinstance(result, dict) and (result.get("success") is False or result.get("status") == "failed")
 				if failed:
+					_totals().forget_pushed()
 					_push_failed(doctype, name, result.get("error") or result.get("reason") or "Push failed", fn.__name__)
 				elif not (isinstance(result, dict) and result.get("status") == "skipped"):
 					resolve("Push", reference_doctype=doctype, reference_name=name)
+					_totals().check_pushed()  # after resolve: a total difference opens its own issue
+				else:
+					_totals().forget_pushed()
 			return result
 
 		return wrapper
 
 	return decorator
+
+
+def _totals():
+	"""
+	The qb_totals module (imported late: it imports this module's callers).
+
+	Returns:
+		module: quickbooks_connector.qb_totals.
+	"""
+	from quickbooks_connector import qb_totals
+
+	return qb_totals
 
 
 def _push_failed(doctype, name, message, operation):

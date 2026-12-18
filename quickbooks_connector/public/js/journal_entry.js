@@ -29,7 +29,7 @@ frappe.ui.form.on("Journal Entry", {
 			__("QuickBooks")
 		);
 		if (frm.doc.quickbooks_sync_status) {
-			const colour = { Synced: "green", Pending: "orange", Error: "red", Deleted: "grey", Skipped: "grey" }[frm.doc.quickbooks_sync_status] || "blue";
+			const colour = { Synced: "green", "Synced with Warning": "orange", Pending: "orange", Error: "red", Deleted: "grey", Skipped: "grey" }[frm.doc.quickbooks_sync_status] || "blue";
 			frm.dashboard.add_indicator(__("QuickBooks: {0}", [__(frm.doc.quickbooks_sync_status)]), colour);
 		}
 	},
