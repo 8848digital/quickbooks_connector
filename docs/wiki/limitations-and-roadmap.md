@@ -9,7 +9,7 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | A **Bill**, **Vendor Credit**, **Credit Memo**, **Bill Payment** or **Transfer** can't be voided. | Cancelling in ERPNext **deletes** it in QuickBooks, after recording what it was in a comment and the Sync Log. |
 | A customer **Payment** can't be voided through the connection. | It is **set to $0**, which frees the invoices the same way. |
 | A customer or vendor can't be made inactive while it has an open balance. | The other changes are saved; a Sync Issue explains why it stays active. |
-| A customer and a vendor can't share a name. | The push fails with "Duplicate Name Exists"; rename and Retry. |
+| A customer and a vendor can't share a name. | The push fails with "… the name is already used by another QuickBooks customer, vendor or employee"; rename and Retry. |
 | A transfer between two **different foreign currencies** (EUR → GBP) is refused. (USD ↔ EUR is accepted when sent in EUR.) | The push stops with "QuickBooks doesn't allow transfers between currencies — use a Journal Entry". |
 | The **sales tax payment** API is "not supported for this region" (US). | Sales tax payments are found in the Transaction List report and pulled as Journal Entries. |
 | A **refund receipt** needs item lines. | A refund pushed from ERPNext is a **Check** (customer) or **Deposit** (supplier), linked to its credit or debit note. |

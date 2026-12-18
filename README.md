@@ -112,6 +112,7 @@ Full list, and the QuickBooks settings we recommend: [Limitations and roadmap](d
 | [Balance check](docs/wiki/balance-check.md) | Comparing balances in both systems |
 | [Troubleshooting](docs/wiki/troubleshooting.md) | Common problems and their fixes |
 | [Go-live runbook](docs/GO_LIVE_RUNBOOK.md) | Connecting a real company: checklist, cut-over and rollback |
+| [Demo practice guide](docs/DEMO_PRACTICE_GUIDE.md) ([HTML run sheet](docs/DEMO_PRACTICE_GUIDE.html)) | Rehearsing and giving the demo; reset between runs with `quickbooks_connector.repairs.demo_reset` |
 | [Developer reference](docs/wiki/developer-reference.md) | Modules, hooks, scheduled jobs, DocTypes and tests |
 | [Changelog](docs/wiki/changelog.md) | What changed, version by version |
 

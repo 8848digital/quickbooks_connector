@@ -33,7 +33,7 @@ This needs **Create Missing Masters in QuickBooks on Push** to be on (the defaul
 
 Name rules QuickBooks imposes:
 
-- **Customers and vendors share one list of names.** A customer and a vendor can't both be called `Greenleaf Nursery`. The push fails with "Duplicate Name Exists" and opens a Sync Issue.
+- **Customers and vendors share one list of names.** A customer and a vendor can't both be called `Greenleaf Nursery`. The push fails with "Cannot create Customer '…' in QuickBooks: the name is already used by another QuickBooks customer, vendor or employee" and opens a Sync Issue of type *Validation*.
 - A `:` is replaced with `-` (QuickBooks reads `a:b` as "item b under item a").
 - Names are cut to **100 characters**.
 
