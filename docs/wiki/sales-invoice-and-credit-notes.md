@@ -41,7 +41,29 @@ There are three ways:
 | Number | ACC-SINV-2026-00140 | Invoice no. ACC-SINV-2026-00140 |
 | Status | QuickBooks Sync Status **Synced**, QuickBooks Invoice ID filled | Open, balance $108.25 |
 
-> 📷 Screenshot: the submitted Sales Invoice with QuickBooks Sync Status "Synced" at the top.
+### Discount, charges and rounding (US)
+
+The QuickBooks invoice shows the same total as ERPNext. What ERPNext adds below the items is sent as extra lines:
+
+| ERPNext | QuickBooks invoice |
+|---|---|
+| **Additional Discount** | A discount line; tax is worked out after the discount. |
+| A row in **Sales Taxes and Charges** that is not sales tax (freight, handling) | A line on the service item **ERPNext charge - <account>** (made the first time, its income account the charge account), not taxable. |
+| **Rounding Adjustment** (only for currencies that round to whole units, such as CAD or GBP) | A line on **ERPNext charge - Round Off**. It can be negative. |
+
+**Example:** Item 2 × 50 = 100, **Additional Discount** 10, freight 15 (account *Freight and Forwarding Charges*), sales tax 6% on 90 = 5.40.
+
+| | ERPNext | QuickBooks |
+|---|---|---|
+| Lines | Item 100, discount −10 | Item 100, discount 10, *ERPNext charge - Freight and Forwarding Charges* 15 |
+| Tax | 5.40 | 5.40 |
+| Total | $110.40 | $110.40 |
+
+Sales receipts and credit notes get the same lines. In the UK region these lines are not sent yet; the total check shows the difference.
+
+### Total check
+
+After the push, the total QuickBooks saved is compared with the ERPNext rounded (else grand) total, to the cent. A difference sets **Synced with Warning** and opens a Sync Issue *Total Mismatch* with both totals. See [Sync Dashboard and Sync Issues](sync-dashboard-and-sync-issues.md#error-types).
 
 ## 3. Cancel an invoice
 

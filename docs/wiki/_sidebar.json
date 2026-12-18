@@ -9,6 +9,7 @@
       "slug": "getting-started",
       "pages": [
         "overview.md",
+        "glossary.md",
         "installation-and-connecting.md",
         "settings-reference.md",
         "initial-setup-and-first-import.md"
@@ -42,6 +43,7 @@
       "pages": [
         "bank-cash-and-card-movements.md",
         "reconciliation.md",
+        "zero-dollar-bill-payment.md",
         "multi-currency.md",
         "us-sales-tax.md",
         "classes-and-locations.md"

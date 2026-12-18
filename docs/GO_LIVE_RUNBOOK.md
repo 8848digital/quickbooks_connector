@@ -119,6 +119,27 @@ Check: `bench --site <site> execute quickbooks_connector.reconcile.run` lists ea
 | Client doesn't use QuickBooks classes or locations | Leave **Sync Classes** and **Sync Locations** off. Every document uses the company's default cost center. |
 | Client uses classes (and / or locations) | Turn tracking on in QuickBooks, then tick the setting(s) **before** the first import, so imported documents get their cost centers and locations. Turned on later, only new documents get them. |
 
+### 2.6 Stock and inventory: decided
+
+**Decision (18 Dec 2026): ERPNext owns stock.**
+
+| What | How it works |
+|---|---|
+| Items made in ERPNext | Go to QuickBooks as **Non-Inventory** (stock items) or **Service** items. QuickBooks keeps no quantities for them. |
+| Stock movements | Delivery Notes, Purchase Receipts, Stock Entries and Stock Reconciliations stay in ERPNext. They are not sent. |
+| Cost of goods sold and inventory value | **Not synced.** ERPNext books them; QuickBooks shows the sale and the purchase only. The weekly Trial Balance check (6.1) shows this as a known difference on the stock and cost-of-goods-sold accounts. |
+| Pulled invoices and bills | Never move stock in ERPNext (*Update Stock* is off). |
+
+**At go-live, check the client's QuickBooks for Inventory items** (*Sales > Products and services*, type *Inventory*). For each, the accountant decides with the consultant:
+
+| Choice | Then |
+|---|---|
+| Keep it as a QuickBooks Inventory item | QuickBooks keeps its own quantity and cost of goods sold for it; ERPNext doesn't. Note it as a known difference. |
+| Change it to Non-Inventory in QuickBooks | Recommended when ERPNext is the stock system. QuickBooks asks how to handle the current quantity: the accountant books it. |
+| Stop using it | Make it inactive in QuickBooks; use the ERPNext item. |
+
+Record the decision on the sign-off sheet.
+
 ---
 
 ## 3. Settings checklist
@@ -338,6 +359,7 @@ The access token refreshes every hour by itself. Intuit's refresh token expires 
 | Conflict | A customer, supplier or item changed in both systems | Check **Details**, correct the record, **Mark Resolved** |
 | Deleted in QuickBooks | A document made in ERPNext was deleted in QuickBooks | **Retry** sends it again; or cancel it in ERPNext |
 | Synced with Warning (sales tax) | QuickBooks calculated another tax than ERPNext | Compare the two invoices; check the customer's address and the tax template |
+| "Total check: QuickBooks … total is …, ERPNext total is …" (Total Mismatch) | The QuickBooks record's total differs from the ERPNext total after a push | Compare both documents, correct the one that is wrong, then **Mark Resolved**. Not retried automatically |
 
 More in the wiki: *Sync Dashboard and Sync Issues*, *Troubleshooting*, *Balance check*.
 
@@ -351,6 +373,7 @@ More in the wiki: *Sync Dashboard and Sync Issues*, *Troubleshooting*, *Balance 
 | QuickBooks company name / Realm ID | | |
 | Sync Start Date | | |
 | Classes / locations decision | | |
+| QuickBooks Inventory items: decision per item (2.6) | | |
 | Backup file names (step 2) | | |
 | Import counts (Sync Log) | | |
 | Reconcile summary after import | | |

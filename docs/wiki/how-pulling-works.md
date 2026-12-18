@@ -11,8 +11,6 @@ The pull brings records created, changed, voided or deleted in QuickBooks into E
 
 **Expected result:** a window "Pull from QuickBooks" with "Created *n*, updated *n*, skipped *n*, failed *n*" and a table: **Result**, **QB Number**, **QuickBooks**, **ERPNext Document** (with a link) and **Reason**.
 
-> 📷 Screenshot: the "Pull from QuickBooks" result window with Created and Skipped rows.
-
 The **Sync now** button on the Sync Dashboard does the same.
 
 ## 2. Pull automatically

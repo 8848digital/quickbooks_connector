@@ -16,8 +16,6 @@ Every record that fails to sync opens a **Sync Issue** with a plain reason. The 
 
 Buttons at the top: **Sync now** (pulls from QuickBooks), **Retry all failed**. The menu has **All Sync Issues**, **Entity Map**, **Sync Log** and **Quickbooks Setting**.
 
-> 📷 Screenshot: the QuickBooks Sync Dashboard with the cards and the open issues table.
-
 ## 2. The Sync Issue form
 
 **Go to:** QuickBooks Integration > Sync Issues
@@ -42,7 +40,7 @@ Buttons at the top: **Sync now** (pulls from QuickBooks), **Retry all failed**. 
 | Closed Period | The date is in a closed accounting period. | Open the period or change the date, then Retry. |
 | Missing Mapping | An account, item, customer or setting is missing. | Create or map it, then Retry. |
 | Validation | QuickBooks or ERPNext refused the data, for example a duplicate name or "Not supported yet". | Fix the data, then Retry; or Ignore. |
-| Total Mismatch | Totals or tax differ between the two systems. | Check both documents. |
+| Total Mismatch | The total QuickBooks saved differs from the ERPNext total. A push is checked every time: the message gives both totals ("Total check: QuickBooks Invoice 1079 total is 105.40, ERPNext total is 95.40"), and the document shows **Synced with Warning**. | Compare both documents and correct the wrong one, then **Mark Resolved**. A push total difference is not retried automatically. |
 | API Error | QuickBooks didn't answer or returned an error. | Usually fixed by the automatic retry. |
 | Stale Object | The record changed in QuickBooks meanwhile. | Retried automatically. |
 | Has Payments | An edit in QuickBooks needs a manual amend in ERPNext. | Amend the document by hand. |

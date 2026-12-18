@@ -91,8 +91,6 @@ Sunrise Landscaping has an invoice for **$108.25** (HOSE-01 $100 + 8.25% tax) an
 
 One Payment Entry can pay **several invoices**, with a different amount on each. QuickBooks gets one Payment with one line per invoice.
 
-> 📷 Screenshot: the submitted Payment Entry with the QuickBooks section (Sync Status Synced, QuickBooks Payment ID).
-
 ### Example: customer advance used later
 
 Sunrise Landscaping pays $100 in cash before you invoice.
