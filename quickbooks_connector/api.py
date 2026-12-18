@@ -3949,7 +3949,8 @@ def manual_amend_invoice(sales_invoice_name):
         if not sync_token:
             return {"success": False, "error": f"No SyncToken for QB Invoice: {original_qb_id}. Invoice may be voided."}
 
-        qb_masters.ensure_sales_masters(si)
+        # as the first push: missing customer / items are created in QuickBooks first
+        _ensure_masters(qb_masters.ensure_sales_masters, si, _mark_sales_invoice_sync_error)
         qb_customer_id = frappe.db.get_value("Customer", si.customer, "quickbooks_id")
         if not qb_customer_id:
             return {"success": False, "error": f"Customer '{si.customer}' missing QB ID"}
@@ -3960,8 +3961,11 @@ def manual_amend_invoice(sales_invoice_name):
         lines = []
         for row in si.items:
             qb_item_id = frappe.db.get_value("Item", row.item_code, "quickbooks_id")
-            if not qb_item_id:
-                continue
+            if not qb_item_id:  # never drop a line: the QuickBooks invoice would be short
+                msg = (f"Item '{row.item_code}' missing QuickBooks ID, so the amendment was not sent. Push the item "
+                    "(or turn on Create missing masters in QuickBooks), then click Update in QuickBooks.")
+                _mark_sales_invoice_sync_error(si, msg)
+                return {"success": False, "error": msg}
             lines.append(qb_classes.add_line_class({
                 "DetailType": "SalesItemLineDetail",
                 "Amount": float(row.amount),
@@ -4060,7 +4064,7 @@ def manual_amend_bill(purchase_invoice_name):
         if not sync_token:
             return {"success": False, "error": f"No SyncToken for QB Bill: {original_qb_id}"}
 
-        qb_masters.ensure_purchase_masters(pi)
+        _ensure_masters(qb_masters.ensure_purchase_masters, pi, _mark_purchase_invoice_sync_error)
         qb_vendor_id = frappe.db.get_value("Supplier", pi.supplier, "quickbooks_id")
         if not qb_vendor_id:
             return {"success": False, "error": f"Supplier '{pi.supplier}' missing QB ID"}
@@ -4077,12 +4081,13 @@ def manual_amend_bill(purchase_invoice_name):
 
         classes = qb_classes.state(settings)
         lines = []
-        for row in pi.items:
-            amount = qb_totals.purchase_amount(row, pi, settings)
-            if amount <= 0:
-                continue
-            lines.append(qb_classes.add_line_class(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id, amount,
-                str(row.item_code), _purchase_item_id(row)), row, api_obj, classes))
+        for row in pi.items:  # every row, as the first push (a negative or zero row too)
+            lines.append(qb_classes.add_line_class(qb_tax.purchase_line(row, str(qb_account_id), tax_code_id,
+                qb_totals.purchase_amount(row, pi, settings), str(row.item_code), _purchase_item_id(row)),
+                row, api_obj, classes))
+
+        if not lines:
+            return {"success": False, "error": "Purchase Invoice has no items. Cannot sync."}
 
         payload = {
             "Id": str(original_qb_id),

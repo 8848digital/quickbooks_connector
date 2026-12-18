@@ -87,6 +87,8 @@ After the push, the total QuickBooks saved is compared with the ERPNext rounded 
 
 :::note
 An amendment of an invoice that is in QuickBooks is always sent, even when auto push is off. If it failed, use **QuickBooks > Update QB Invoice** on the amendment.
+
+Every line is sent. An item that is not in QuickBooks yet is created there first, as for a new invoice. If it can't be created (for example **Create missing masters in QuickBooks** is off), the amendment is not sent and **QuickBooks Sync Error** names the item: push the item, then click **Update QB Invoice**.
 :::
 
 ## 5. Credit notes
