@@ -163,9 +163,12 @@ def charge_amount(row, doc):
 def charge_item(api, settings, account):
 	"""
 	QuickBooks Service item for the charges booked to an ERPNext account:
-	"ERPNext charge - <account name>", its income account the QuickBooks
-	account of that account (created when missing). Found by name, made
-	active again, or created.
+	"ERPNext charge - <account name>". Its income account is always the
+	QuickBooks account mapped from that ERPNext account (Account Links, the
+	Entity Map, the same name, else created), so the QuickBooks P&L books the
+	charge where ERPNext does: an item found with another income account
+	(changed in QuickBooks, or a new mapping) is corrected. Found by name,
+	made active again, or created.
 
 	Parameters:
 		api (QuickBooksAPI, required): QuickBooks client.
@@ -182,6 +185,7 @@ def charge_item(api, settings, account):
 		return cache[account]
 	label = frappe.get_cached_value("Account", account, "account_name") or account
 	name = (CHARGE_ITEM_PREFIX + label).replace(":", "-")[:ITEM_NAME_LENGTH]
+	income = {"value": str(qb_accounts.qbo_account_for(api, settings, account, create=True)["Id"])}
 	params = {"minorversion": MINOR_VERSION}
 	query = f"SELECT * FROM Item WHERE Name = '{qb_accounts._quote(name)}'"
 	found = api.make_request("query", params={**params, "query": query}).get("QueryResponse", {}).get("Item")
@@ -189,14 +193,17 @@ def charge_item(api, settings, account):
 		found = api.make_request("query", params={**params, "query": query + " AND Active = false"}).get(
 			"QueryResponse", {}).get("Item")
 		if found:
-			found = [api.make_request("item", method="POST", data={"Id": found[0]["Id"], "SyncToken": found[0]["SyncToken"],
-				"sparse": True, "Active": True}, params=params)["Item"]]
-	if not found:
-		income = qb_accounts.qbo_account_for(api, settings, account, create=True)
-		found = [api.make_request("item", method="POST", data={"Name": name, "Type": "Service",
-			"Description": _("Charges booked in ERPNext to {0}").format(account),
-			"IncomeAccountRef": {"value": str(income["Id"])}}, params=params)["Item"]]
-	cache[account] = str(found[0]["Id"])
+			found[0]["Active"] = False
+	if found:
+		item = found[0]
+		if item.get("Active") is False or (item.get("IncomeAccountRef") or {}).get("value") != income["value"]:
+			item = api.make_request("item", method="POST", data={"Id": item["Id"], "SyncToken": item["SyncToken"],
+				"sparse": True, "Active": True, "IncomeAccountRef": income}, params=params)["Item"]
+	else:
+		item = api.make_request("item", method="POST", data={"Name": name, "Type": "Service",
+			"Description": _("Charges booked in ERPNext to {0}").format(account), "IncomeAccountRef": income},
+			params=params)["Item"]
+	cache[account] = str(item["Id"])
 	return cache[account]
 
 

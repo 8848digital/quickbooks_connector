@@ -282,16 +282,24 @@ class TestChargeItem(unittest.TestCase):
 		return [c.kwargs["data"] for c in api.make_request.call_args_list if c.kwargs.get("method") == "POST"]
 
 	def test_found_by_name_and_cached(self):
-		api = self.api(active=[{"Id": "60", "SyncToken": "0"}])
+		api = self.api(active=[{"Id": "60", "SyncToken": "0", "IncomeAccountRef": {"value": "93"}}])
 		self.assertEqual(self.charge_item(api), "60")
 		self.assertEqual(self.charge_item(api), "60")
 		self.assertEqual(api.make_request.call_count, 1)
 		self.assertIn("Name = 'ERPNext charge - Freight- In'", api.make_request.call_args.kwargs["params"]["query"])
 
-	def test_inactive_item_is_made_active(self):
-		api = self.api(inactive=[{"Id": "60", "SyncToken": "4"}])
+	def test_other_income_account_is_corrected(self):
+		# changed in QuickBooks, or the ERPNext account now maps elsewhere: the P&L must follow ERPNext
+		api = self.api(active=[{"Id": "60", "SyncToken": "2", "IncomeAccountRef": {"value": "8"}}])
 		self.assertEqual(self.charge_item(api), "60")
-		self.assertEqual(self.posted(api), [{"Id": "60", "SyncToken": "4", "sparse": True, "Active": True}])
+		self.assertEqual(self.posted(api), [{"Id": "60", "SyncToken": "2", "sparse": True, "Active": True,
+			"IncomeAccountRef": {"value": "93"}}])
+
+	def test_inactive_item_is_made_active(self):
+		api = self.api(inactive=[{"Id": "60", "SyncToken": "4", "IncomeAccountRef": {"value": "93"}}])
+		self.assertEqual(self.charge_item(api), "60")
+		self.assertEqual(self.posted(api), [{"Id": "60", "SyncToken": "4", "sparse": True, "Active": True,
+			"IncomeAccountRef": {"value": "93"}}])
 
 	def test_missing_item_is_created_on_the_charge_account(self):
 		api = self.api()
