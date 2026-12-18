@@ -9,9 +9,9 @@ The QuickBooks Connector keeps ERPNext and QuickBooks Online in step, so your ac
 | Customer | ✅ Created when first needed; name (also **Rename**), contact, billing and shipping address, payment terms and Disabled sent when they change | ✅ Created when a pulled document needs it; edits (name, addresses, contact, terms, Active) pulled | A customer and a vendor can't share a name in QuickBooks. Changed in both: the creator wins (Conflict issue) |
 | Supplier | ✅ Same as Customer | ✅ Same as Customer | |
 | Item | ✅ Created when first needed; Item Code (also **Rename**), description, selling price, cost and Disabled sent when they change | ✅ Created when a pulled document needs it; name, description, sales price and Active pulled | |
-| Sales Invoice | ✅ Invoice (submit, amend, cancel) | ✅ Invoice (new, edit, void, delete) | |
+| Sales Invoice | ✅ Invoice (submit, amend, cancel) | ✅ Invoice (new, edit, void, delete) | Discount, freight and other charges, and rounding are sent as extra lines (US) |
 | Credit note (Sales Invoice return) | ✅ Credit Memo | ✅ Credit Memo | Credits applied in QuickBooks are linked in ERPNext |
-| Purchase Invoice | ✅ Bill | ✅ Bill | |
+| Purchase Invoice | ✅ Bill | ✅ Bill | Discount, charges, rounding and write-off included (US) |
 | Debit note (Purchase Invoice return) | ✅ Vendor Credit | ✅ Vendor Credit | |
 | Payment Entry, customer (Receive) | ✅ Payment | ✅ Payment | Advances, deductions and credit notes included |
 | Payment Entry, supplier (Pay) | ✅ Bill Payment (check or credit card) | ✅ Bill Payment | A supplier advance goes as a Journal Entry |
@@ -23,6 +23,8 @@ The QuickBooks Connector keeps ERPNext and QuickBooks Online in step, so your ac
 | Refunds (Pay to a Customer, Receive from a Supplier) | ✅ Check / Deposit, linked to the credit or debit note | ✅ Refund receipt → credit note + refund Payment Entry | See [Bank, cash and card movements](bank-cash-and-card-movements.md) |
 | Bank deposit, sales tax payment | – | ✅ Journal Entry | |
 | Sales receipt | ✅ Paid Sales Invoice (Is POS): submit, cancel (void), amend | ✅ Paid Sales Invoice (Is POS) | See [Bank, cash and card movements](bank-cash-and-card-movements.md#5-sales-receipts) |
+| Classes and locations (optional, off by default) | ✅ Cost center → class, **QuickBooks Location** → location | ✅ Class → cost center, location → **QuickBooks Location** | See [Classes and locations](classes-and-locations.md) |
+| Tax rates and tax codes (US) | – | ✅ **Sync Tax Masters**: a tax account per rate, a `QBO - <tax code>` template per code | See [US sales tax](us-sales-tax.md#4-tax-masters-from-quickbooks) |
 
 ## 2. How it works
 
@@ -44,6 +46,7 @@ flowchart LR
 2. **Pull.** QuickBooks records created or changed since the last pull are brought into ERPNext, when you press **Pull from QuickBooks** or every 5 minutes if auto pull is on.
 3. **No loops.** A pulled document is never pushed back, and a pushed record is never pulled back as a new document.
 4. **Every failure is kept.** A record that can't sync opens a Sync Issue with a plain reason. It is retried automatically, and you can retry it by hand.
+5. **Totals are checked.** After every push, the total QuickBooks saved is compared with the ERPNext total. A difference shows **Synced with Warning** and a Sync Issue with both totals.
 
 ## 3. Key terms
 
@@ -55,6 +58,9 @@ flowchart LR
 | Sync Issue | A record that failed to sync, with the reason and the retry schedule (**QuickBooks Sync Issue**). |
 | SyncToken | QuickBooks' version number for a record. It goes up every time the record changes. The connector stores it to tell "changed in QuickBooks" from "the same record we sent". |
 | Sync Log | The history of every call to QuickBooks (**Quickbooks Sync Log**). |
+| $0 link | A QuickBooks payment of $0 that only connects a credit (a credit memo, an advance, a journal) to an invoice or bill. See [How the $0 bill payment works](zero-dollar-bill-payment.md). |
+
+More terms: [Glossary](glossary.md).
 
 :::note
 The connector works with **one ERPNext company** and **one QuickBooks company**, both set in Quickbooks Setting. Documents of other companies are not synced.

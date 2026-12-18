@@ -56,8 +56,6 @@ The redirect URI in Intuit and the **Redirect URI** field in ERPNext must be exa
 - **ERPNext:** **Is Connected** is ticked. **Realm ID (Company ID)**, **QuickBooks Company Name** and **Token Expiry** are filled.
 - **QuickBooks:** your app is listed under the company's connected apps.
 
-> 📷 Screenshot: Quickbooks Setting after connecting, with the green "Connected" indicator and the QuickBooks button menu open.
-
 ## 5. Test the connection
 
 1. Click **QuickBooks > Test Connection**.

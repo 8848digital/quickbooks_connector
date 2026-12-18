@@ -15,39 +15,29 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | A **refund receipt** needs item lines. | A refund pushed from ERPNext is a **Check** (customer) or **Deposit** (supplier), linked to its credit or debit note. |
 | Reference numbers longer than **21 characters** are refused. | Longer numbers are shortened automatically. |
 | Multicurrency can't be turned off once on. | Test on a sandbox first. |
+| A **Bill** or **Vendor Credit** has no discount line. | Each line is sent after the invoice discount. |
+| An invoice line always needs an item. | Freight and other charges go on a service item **ERPNext charge - <account>**, made when first needed. |
 
-## 2. Coming next
+## 2. Not built yet
 
-:::note
-These items are **not built yet**. They are planned for the next days of the current sprint.
-:::
-
-| Coming next | Today |
+| Not built yet | What happens today |
 |---|---|
-| Paid (**Is POS**) **return** → QuickBooks **Refund Receipt** | "Not supported yet" Sync Issue. |
+| A **paid Purchase Invoice** (**Is Paid**) as a QuickBooks expense | It is sent as an **open Bill**, so QuickBooks shows the supplier as unpaid. Pay the bill in QuickBooks, or record the payment as a Payment Entry instead of ticking **Is Paid**. |
+| A paid (**Is POS**) **return** as a QuickBooks refund receipt | "Not supported yet" Sync Issue. |
+| A **write-off** on a paid (POS) Sales Invoice | "Not supported yet" Sync Issue. |
 | Refund allocations changed **after** the refund was sent | Not sent again: cancel and amend the refund. |
-| A **sales tax payment deleted** in QuickBooks | Not reported by QuickBooks: cancel its Journal Entry by hand. |
-| Merging records, sub-customers / jobs, accounts and classes | Not synced. A merge opens a "Not supported yet" Sync Issue. |
+| A **sales tax payment deleted** in QuickBooks | QuickBooks doesn't report it: cancel its Journal Entry by hand. |
+| Merging records, sub-customers / jobs, sub-accounts | Not synced. A merge opens a "Not supported yet" Sync Issue. |
 | Classes and locations on bill payments, deposits and transfers | Not sent or read. Customer payments have none in QuickBooks. |
-| **Webhooks** (instant pull instead of every 5 minutes) | Pull every 5 minutes or on the button. |
+| Discount, charges, rounding and write-off lines in the **UK** region | Not sent; the [total check](sync-dashboard-and-sync-issues.md#error-types) shows the difference. |
+| Stock quantities, cost of goods sold, inventory value | Not synced: ERPNext owns stock (decision in the go-live runbook). |
+| **Webhooks** (an instant pull) | Pull every 5 minutes or on the button. |
 
-## 3. Done in this sprint
+Journal Entries: rows in two different foreign currencies are not sent (QuickBooks refuses them), nor parties other than Customer and Supplier (a Sync Issue says so).
 
-| Built | Where to read |
-|---|---|
-| **Reconciliation both ways**: Payment Reconciliation, credit / debit note allocation, Unreconcile Payment, "Update Outstanding for Self", link changes made in QuickBooks (15 Dec) | [Reconciliation](reconciliation.md) |
-| **Journal Entry** push and pull, and Payment Entries that pay a Journal Entry (15 Dec) | [Journal Entry](journal-entry.md) |
-| **Net balance per party** in the balance check (15 Dec) | [Balance check](balance-check.md) |
-| **Tax masters from QuickBooks**: tax rates → tax accounts, tax codes → `QBO - <tax code>` templates, one way (17 Dec) | [US sales tax](us-sales-tax.md#4-tax-masters-from-quickbooks) |
-| **Classes and locations** (optional): QuickBooks Class ↔ Cost Center, Location ↔ accounting dimension *QuickBooks Location*, both ways (17 Dec) | [Classes and locations](classes-and-locations.md) |
-| **Customers, suppliers and items both ways**: renames, addresses, contacts, payment terms, item prices, conflicts (16 Dec) | [Customers, suppliers and items](customers-suppliers-and-items.md) |
-| **Bank, cash and card movements**: deposits, transfers both ways, credit card payments, sales receipts, refunds both ways, sales tax payments (16 Dec) | [Bank, cash and card movements](bank-cash-and-card-movements.md) |
-| **Documents deleted in QuickBooks**: a document made in ERPNext is kept and flagged (or cancelled, by setting) and can be sent again (17 Dec) | [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-in-quickbooks) |
-| **Bank / card account of pulled payments** from the QuickBooks account; one push per document at a time; no duplicate documents when two pulls meet; ignored Sync Issues stay ignored; credit entries cancelled with their QuickBooks payment; pulled journals never deleted in QuickBooks (15 Dec) | [Payments from QuickBooks](payments-from-quickbooks.md), [Payment Entry](payment-entry.md), [Sync Dashboard and Sync Issues](sync-dashboard-and-sync-issues.md), [Journal Entry](journal-entry.md) |
+What was built, and when: see the [Changelog](changelog.md).
 
-Still not synced for Journal Entries: rows in two different foreign currencies (the company currency plus one foreign currency is sent), and parties other than Customer and Supplier (a Sync Issue says so).
-
-## 4. Recommended QuickBooks settings
+## 3. Recommended QuickBooks settings
 
 | QuickBooks setting | Recommended | Why |
 |---|---|---|

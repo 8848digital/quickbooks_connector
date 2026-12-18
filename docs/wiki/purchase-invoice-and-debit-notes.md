@@ -4,7 +4,7 @@ A submitted Purchase Invoice becomes a QuickBooks **Bill**, and a debit note (Pu
 
 ## 1. Where to see the sync
 
-The QuickBooks fields are at the top of the Purchase Invoice form: **QuickBooks Sync Status** (Pending, Synced, Error, Voided, Deleted), **QuickBooks Sync Error**, **QuickBooks Bill ID**, **QuickBooks Entity** (Bill, VendorCredit or Purchase), **QuickBooks Doc Number** and **QuickBooks Last Sync**.
+The QuickBooks fields are at the top of the Purchase Invoice form: **QuickBooks Sync Status** (Pending, Synced, Synced with Warning, Error, Voided, Deleted), **QuickBooks Sync Error**, **QuickBooks Bill ID**, **QuickBooks Entity** (Bill, VendorCredit or Purchase), **QuickBooks Doc Number** and **QuickBooks Last Sync**.
 
 In the **Purchase Invoice list**, the status indicator stays ERPNext's own (Paid, Unpaid, Overdue…), or **Sync Error** when the push failed. **QuickBooks Sync Status** is a list column and a filter.
 
@@ -22,6 +22,21 @@ In the **Purchase Invoice list**, the status indicator stays ERPNext's own (Paid
 |---|---|
 | Item that is in QuickBooks **and** has an expense account there | Item line (the item, quantity and price) |
 | Any other row | Account line on the expense account |
+
+### Discount, charges, rounding and write-off (US)
+
+The QuickBooks bill's balance equals what ERPNext owes the supplier:
+
+| ERPNext | QuickBooks bill |
+|---|---|
+| **Additional Discount** | Each line is sent after the discount (QuickBooks bills have no discount line). |
+| A row in **Purchase Taxes and Charges** that is not sales tax (freight) | An account line on that row's account. A *Deduct* row is negative; a *Valuation* row is not sent (it doesn't add to the bill). |
+| **Rounding Adjustment** | An account line on the company's **Round Off** account. |
+| **Write Off Amount** | A negative account line on the write-off account. |
+
+**Example:** Items 100, freight 15, **Write Off Amount** 5. ERPNext grand total 115, outstanding 110. QuickBooks bill: lines 100, 15 and −5, balance **$110**.
+
+After the push the totals are compared; a difference sets **Synced with Warning** and opens a *Total Mismatch* Sync Issue.
 
 ### Example
 

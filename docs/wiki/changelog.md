@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Docs: stock decision, glossary, $0 bill payment (0.7.1)
+
+- **New (docs):** [Glossary](glossary.md) and [How the $0 bill payment works](zero-dollar-bill-payment.md). The go-live runbook records the stock decision: ERPNext owns stock, QuickBooks items stay Non-Inventory, cost of goods sold and inventory value are not synced, and each QuickBooks Inventory item needs a decision at go-live.
+- **Changed (docs):** [Limitations and roadmap](limitations-and-roadmap.md) lists what is not built yet without dates (what was built is here in the changelog), including paid Purchase Invoices (**Is Paid**), which are still sent as open bills. [Overview](overview.md) adds classes and locations, tax masters and the total check.
+
 ## 18 Dec 2026: Total check after every push (0.7.0)
 
 - **New:** after every push, the total QuickBooks saved is compared with the ERPNext total, to the cent: Sales Invoices (rounded, else grand total), Purchase Invoices (less the write-off), Payment Entries (amount in the party currency) and Journal Entries in the company currency. On a difference the document shows **Synced with Warning** and a Sync Issue of type **Total Mismatch** gives both totals. It is not retried automatically; review the document in QuickBooks, then **Mark Resolved**. All regions. See [Sync Dashboard and Sync Issues](sync-dashboard-and-sync-issues.md).
