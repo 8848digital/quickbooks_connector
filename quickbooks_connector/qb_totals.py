@@ -19,6 +19,20 @@ only: UK payloads stay exactly as they were (tests/test_uk_payload_snapshot).
 
 Example: 2 x 50 = 100, discount 10, 6% tax on 90. ERPNext grand total 95.40;
 QuickBooks gets 100 - 10 + 5.40 = 95.40 (sandbox, 18 Dec).
+
+Total check, every region: after a successful push (qb_issues.track_push),
+the QuickBooks TotalAmt of each record pushed (qb_entity_map.record ->
+note_pushed) is compared with the ERPNext total, in cents. A difference:
+sync status "Synced with Warning" and a Total Mismatch Sync Issue with both
+totals, not retried (a person reviews it).
+
+| ERPNext document | QuickBooks record (role Main)        | ERPNext total compared                    |
+|------------------|--------------------------------------|-------------------------------------------|
+| Sales Invoice    | Invoice, SalesReceipt, CreditMemo     | rounded total, else grand total           |
+| Purchase Invoice | Bill, VendorCredit                    | rounded / grand total less the write-off  |
+| Payment Entry    | Payment, BillPayment, JournalEntry    | the amount in the party currency          |
+|                  | (supplier advance)                    |                                           |
+| Journal Entry    | JournalEntry in the company currency  | total debit                               |
 """
 
 import frappe
@@ -396,3 +410,155 @@ def _add_line(payload, line, row, api, classes):
 	if classes and (classes.get("classes") or classes.get("locations")) and hasattr(row, "get"):
 		line = qb_classes.add_line_class(line, row, api, classes)
 	payload["Line"].append(line)
+
+
+CHECKED = {
+	"Sales Invoice": ("Invoice", "SalesReceipt", "CreditMemo"),
+	"Purchase Invoice": ("Bill", "VendorCredit"),
+	"Payment Entry": ("Payment", "BillPayment", "JournalEntry"),
+	"Journal Entry": ("JournalEntry",),
+}
+WARNING = "Synced with Warning"
+
+
+def note_pushed(doctype, name, entity, role, qbo):
+	"""
+	Keep the last version of a pushed QuickBooks record for check_pushed().
+	Called by qb_entity_map.record for every record a push links.
+
+	Parameters:
+		doctype (str, required): The ERPNext DocType.
+		name (str, required): The ERPNext document.
+		entity (str, required): The QuickBooks entity.
+		role (str, optional): The Entity Map role; links and deductions are not checked.
+		qbo (dict, required): The QuickBooks record as saved.
+
+	Returns:
+		None
+	"""
+	if role not in (None, "Main") or entity not in CHECKED.get(doctype, ()) or not isinstance(qbo, dict) \
+			or qbo.get("TotalAmt") is None:
+		return
+	pushed = getattr(frappe.local, "qb_pushed_totals", None)
+	if pushed is None:
+		pushed = frappe.local.qb_pushed_totals = {}
+	pushed[(doctype, name, entity)] = qbo
+
+
+def forget_pushed():
+	"""
+	Drop the records kept for the total check (the push failed).
+
+	Returns:
+		None
+	"""
+	frappe.local.qb_pushed_totals = {}
+
+
+def check_pushed():
+	"""
+	Compare every record kept since the push started with its ERPNext
+	total; warn on a difference. Never raises: the push itself succeeded.
+
+	Returns:
+		list: (doctype, name, message) of the differences found.
+	"""
+	pushed = getattr(frappe.local, "qb_pushed_totals", None) or {}
+	frappe.local.qb_pushed_totals = {}
+	found = []
+	for (doctype, name, entity), qbo in pushed.items():
+		try:
+			message = mismatch(frappe.get_doc(doctype, name), entity, qbo)
+			if message:
+				warn(doctype, name, entity, qbo, message)
+				found.append((doctype, name, message))
+		except Exception as e:
+			frappe.log_error("QuickBooks total check", f"{doctype} {name} / {entity} {qbo.get('Id')}: {e}")
+	return found
+
+
+def expected_total(doc, entity, qbo):
+	"""
+	The ERPNext total the QuickBooks record must show, positive.
+
+	Parameters:
+		doc (Document, required): The ERPNext document.
+		entity (str, required): The QuickBooks entity.
+		qbo (dict, required): The QuickBooks record.
+
+	Returns:
+		float: The total, or None when this record is not checked.
+	"""
+	if doc.doctype == "Sales Invoice":
+		return abs(flt(flt(doc.get("rounded_total")) or flt(doc.get("grand_total")), 2))
+	if doc.doctype == "Purchase Invoice":
+		total = flt(doc.get("rounded_total")) or flt(doc.get("grand_total"))
+		return abs(flt(total - flt(doc.get("write_off_amount")), 2))
+	if doc.doctype == "Payment Entry":
+		from quickbooks_connector import qb_payment_push
+
+		kind = "receive" if doc.get("payment_type") == "Receive" else "pay"
+		return abs(flt(qb_payment_push.party_currency_and_rate(doc, kind)[2], 2))
+	if doc.doctype == "Journal Entry":
+		home = frappe.get_cached_value("Company", doc.company, "default_currency")
+		if ((qbo.get("CurrencyRef") or {}).get("value") or home) != home:
+			return None  # sent in the foreign currency: its rows were converted (qb_journal_push)
+		return abs(flt(doc.get("total_debit"), 2))
+	return None
+
+
+def mismatch(doc, entity, qbo):
+	"""
+	The warning text when the QuickBooks total differs from the ERPNext
+	total by a cent or more, else None.
+
+	Example: "Total check: QuickBooks Invoice 1079 total is 105.40, ERPNext
+	total is 95.40 (difference 10.00) ..."
+
+	Parameters:
+		doc (Document, required): The ERPNext document.
+		entity (str, required): The QuickBooks entity.
+		qbo (dict, required): The QuickBooks record.
+
+	Returns:
+		str: The warning, or None.
+	"""
+	expected = expected_total(doc, entity, qbo)
+	if expected is None:
+		return None
+	actual = abs(flt(qbo.get("TotalAmt"), 2))
+	difference = flt(actual - expected, 2)
+	if not difference:
+		return None
+	return _("Total check: QuickBooks {0} {1} total is {2}, ERPNext total is {3} (difference {4}). The document is "
+		"synced; review it in QuickBooks.").format(entity, qbo.get("Id"), f"{actual:.2f}", f"{expected:.2f}",
+		f"{difference:.2f}")
+
+
+def warn(doctype, name, entity, qbo, message):
+	"""
+	Mark the document Synced with Warning and open a Total Mismatch Sync
+	Issue with both totals.
+
+	Parameters:
+		doctype (str, required): The ERPNext DocType.
+		name (str, required): The ERPNext document.
+		entity (str, required): The QuickBooks entity.
+		qbo (dict, required): The QuickBooks record.
+		message (str, required): The warning from mismatch().
+
+	Returns:
+		None
+	"""
+	from quickbooks_connector import qb_issues
+
+	error = frappe.db.get_value(doctype, name, "quickbooks_sync_error") or ""
+	if error and "Total check:" not in error:  # keep the US sales tax warning
+		message_on_doc = f"{error}\n{message}"
+	else:
+		message_on_doc = message
+	frappe.db.set_value(doctype, name, {"quickbooks_sync_status": WARNING, "quickbooks_sync_error": message_on_doc},
+		update_modified=False)
+	qb_issues.record_failure("Push", message, entity=entity, qbo_id=qbo.get("Id"), doc_number=qbo.get("DocNumber"),
+		reference_doctype=doctype, reference_name=name, operation="total check", status="Partial",
+		error_type="Total Mismatch")

@@ -156,6 +156,9 @@ def record(doctype, name, entity, qbo, direction, origin=None, status="Linked", 
 		_record(doctype, name, entity, qbo, direction, origin, status, realm, role)
 		if direction == "Push" and status == "Linked":
 			_keep_on_rollback((doctype, name, entity, qbo, direction, origin, status, realm, role))
+			from quickbooks_connector import qb_totals
+
+			qb_totals.note_pushed(doctype, name, entity, role, qbo)  # compared when the push ends (track_push)
 	except Exception as e:
 		try:
 			frappe.log_error("QuickBooks Entity Map", f"{doctype} {name} / {entity} {qbo if not isinstance(qbo, dict) else qbo.get('Id')}: {e}")

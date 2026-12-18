@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 18 Dec 2026: Total check after every push (0.7.0)
+
+- **New:** after every push, the total QuickBooks saved is compared with the ERPNext total, to the cent: Sales Invoices (rounded, else grand total), Purchase Invoices (less the write-off), Payment Entries (amount in the party currency) and Journal Entries in the company currency. On a difference the document shows **Synced with Warning** and a Sync Issue of type **Total Mismatch** gives both totals. It is not retried automatically; review the document in QuickBooks, then **Mark Resolved**. All regions. See [Sync Dashboard and Sync Issues](sync-dashboard-and-sync-issues.md).
+- **Changed:** Purchase Invoice, Payment Entry and Journal Entry can show the sync status **Synced with Warning** (migrate needed).
+
 ## 18 Dec 2026: Purchase Invoice write-off sent to QuickBooks (0.6.5)
 
 - **Fixed:** the **Write Off Amount** of a Purchase Invoice lowers what ERPNext owes the supplier, but the QuickBooks bill kept the full amount (grand total 100, write-off 6: ERPNext owes 94, QuickBooks 100). The bill, and a debit note, now get a negative line on the write-off account (the invoice's, else the company's), so the QuickBooks balance equals the ERPNext outstanding. A write-off on a paid (POS) Sales Invoice still opens a "Not supported yet" Sync Issue. US region only.
