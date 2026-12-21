@@ -444,7 +444,7 @@ Pick a run code: **P1**, **P2**, **P3** for practice, **DEMO** on the day. Every
 
 More in the wiki page [Troubleshooting](wiki/troubleshooting.md).
 
-## Likely CEO questions
+## Likely questions
 
 **How fast is the sync?** ERPNext → QuickBooks: on submit, in a few seconds (a background job). QuickBooks → ERPNext: every 5 minutes with auto pull, or at once with Sync now. Instant pull by webhooks is on the roadmap.
 
