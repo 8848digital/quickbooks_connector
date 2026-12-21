@@ -181,3 +181,47 @@ class TestNoAutomaticRetry(unittest.TestCase):
 
 	def test_pull_total_mismatch_keeps_its_retry(self):
 		self.assertIsNotNone(self.upsert("Pull")["next_retry_at"])
+
+
+def journal(*lines):
+	"""A QuickBooks JournalEntry as read back: TotalAmt 0, (posting type, amount) lines."""
+	return [{"DetailType": "JournalEntryLineDetail", "Amount": amount,
+		"JournalEntryLineDetail": {"PostingType": posting}} for posting, amount in lines]
+
+
+class TestJournalTotal(Base):
+	"""Issue #71: QuickBooks returns TotalAmt 0 for every JournalEntry."""
+
+	def setUp(self):
+		super().setUp()
+		self.docs[("Journal Entry", "JV-1")] = frappe._dict(doctype="Journal Entry", name="JV-1", company="Test Co",
+			total_debit=300)
+		self.docs[("Payment Entry", "PE-1")] = frappe._dict(doctype="Payment Entry", name="PE-1", payment_type="Pay",
+			paid_to_account_currency="USD", target_exchange_rate=1, received_amount=30)
+
+	def test_journal_entry_matching_debit_lines_is_not_flagged(self):
+		pushed("Journal Entry", "JV-1", "JournalEntry", total=0, Line=journal(("Debit", 300), ("Credit", 300)))
+		self.assertEqual(qb_totals.check_pushed(), [])
+		self.record_failure.assert_not_called()
+
+	def test_supplier_advance_and_cash_payment_journals_are_not_flagged(self):
+		pushed("Payment Entry", "PE-1", "JournalEntry", total=0, Line=journal(("Debit", 30), ("Credit", 30)))
+		self.assertEqual(qb_totals.check_pushed(), [])
+		self.docs[("Payment Entry", "PE-1")].received_amount = 20
+		pushed("Payment Entry", "PE-1", "JournalEntry", total=0, Line=journal(("Credit", 20), ("Debit", 20)))
+		self.assertEqual(qb_totals.check_pushed(), [])
+		self.record_failure.assert_not_called()
+
+	def test_split_debit_lines_are_added(self):
+		pushed("Journal Entry", "JV-1", "JournalEntry", total=0,
+			Line=journal(("Debit", 200), ("Debit", 100), ("Credit", 300)))
+		self.assertEqual(qb_totals.check_pushed(), [])
+
+	def test_a_real_journal_difference_is_still_flagged(self):
+		pushed("Journal Entry", "JV-1", "JournalEntry", total=0, Line=journal(("Debit", 250), ("Credit", 250)))
+		found = qb_totals.check_pushed()
+		self.assertEqual(len(found), 1)
+		self.assertIn("JournalEntry 1079 total is 250.00, ERPNext total is 300.00 (difference -50.00)", found[0][2])
+
+	def test_other_entities_still_use_total_amt(self):
+		self.assertEqual(qb_totals.actual_total("Invoice", {"TotalAmt": 95.4, "Line": journal(("Debit", 1))}), 95.4)

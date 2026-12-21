@@ -22,7 +22,9 @@ QuickBooks gets 100 - 10 + 5.40 = 95.40 (sandbox, 18 Dec).
 
 Total check, every region: after a successful push (qb_issues.track_push),
 the QuickBooks TotalAmt of each record pushed (qb_entity_map.record ->
-note_pushed) is compared with the ERPNext total, in cents. A difference:
+note_pushed) is compared with the ERPNext total, in cents. A JournalEntry
+always comes back with TotalAmt 0, so its total is the sum of its debit
+lines (in the journal currency). A difference:
 sync status "Synced with Warning" and a Total Mismatch Sync Issue with both
 totals, not retried (a person reviews it).
 
@@ -526,13 +528,33 @@ def mismatch(doc, entity, qbo):
 	expected = expected_total(doc, entity, qbo)
 	if expected is None:
 		return None
-	actual = abs(flt(qbo.get("TotalAmt"), 2))
+	actual = actual_total(entity, qbo)
 	difference = flt(actual - expected, 2)
 	if not difference:
 		return None
 	return _("Total check: QuickBooks {0} {1} total is {2}, ERPNext total is {3} (difference {4}). The document is "
 		"synced; review it in QuickBooks.").format(entity, qbo.get("Id"), f"{actual:.2f}", f"{expected:.2f}",
 		f"{difference:.2f}")
+
+
+def actual_total(entity, qbo):
+	"""
+	The total of the QuickBooks record, positive. QuickBooks returns
+	TotalAmt 0 for every JournalEntry (sandbox, 18 Dec), so a journal's total
+	is the sum of its debit lines, in the journal currency.
+
+	Parameters:
+		entity (str, required): The QuickBooks entity.
+		qbo (dict, required): The QuickBooks record.
+
+	Returns:
+		float: The total.
+	"""
+	if entity != "JournalEntry":
+		return abs(flt(qbo.get("TotalAmt"), 2))
+	debit = sum(flt(line.get("Amount")) for line in qbo.get("Line") or []
+		if (line.get("JournalEntryLineDetail") or {}).get("PostingType") == "Debit")
+	return abs(flt(debit, 2))
 
 
 def warn(doctype, name, entity, qbo, message):

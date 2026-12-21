@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 21 Dec 2026: No false Total Mismatch on journals (0.8.2)
+
+- **Fixed:** every Journal Entry pushed to QuickBooks, and every Payment Entry sent as a QuickBooks journal (supplier advance, supplier payment from Cash), was marked **Synced with Warning** with a false **Total Mismatch** Sync Issue ("QuickBooks JournalEntry … total is 0.00"). QuickBooks always reports a journal's TotalAmt as 0, so the total check now adds up the journal's debit lines instead. A real difference is still flagged. (#71)
+- Total Mismatch issues already open for journals are not closed automatically: check each one and **Mark Resolved**.
+
 ## 18 Dec 2026: Demo practice guide and reset script (0.8.1)
 
 - **Added:** `docs/DEMO_PRACTICE_GUIDE.html` and `.md`, a run sheet for rehearsing and giving the demo: one company's story in cues (where, do, expect in both systems, what to say), a run code in every name, tick boxes per run, a 45- and a 20-minute order, troubleshooting, likely questions. Every cue was run on the sandbox; results in `docs/DEMO_PREP_RESULTS.md`.
