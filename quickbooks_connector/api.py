@@ -1918,13 +1918,22 @@ def _qbo_item_expense_account(item_id):
     return cache[item_id]
 
 
+# Stock and clearing accounts: rows on them are sent as before (ERPNext owns stock).
+STOCK_ACCOUNT_TYPES = ("Stock Received But Not Billed", "Asset Received But Not Billed", "Stock")
+STOCK_COMPANY_ACCOUNTS = ("stock_received_but_not_billed", "default_inventory_account", "asset_received_but_not_billed")
+
+
 def _row_expense_account_id(row, api, settings):
     """
-    QuickBooks account of the row's Expense Account, when that is a P&L
-    (Expense) account; else None and the line keeps the default account.
-    Balance-sheet accounts on a row (Stock Received But Not Billed, an asset
-    account) are left alone: Purchase Receipts are not synced, so a line on
-    them would leave a balance in QuickBooks that never clears.
+    QuickBooks account of the row's Expense Account, or None and the line
+    is sent as before. Stock and clearing accounts (account type Stock,
+    Stock / Asset Received But Not Billed, and the company's inventory and
+    received-but-not-billed accounts) are left alone: ERPNext owns stock and
+    Purchase Receipts are not synced. Every other account follows the row,
+    assets included, so an asset is never booked as an expense.
+
+    Example: a laptop on "Office Equipment - UTC" -> that account's
+    QuickBooks id; a stock item on "Stock Received But Not Billed - UTC" -> None.
 
     Parameters:
         row (Document, required): Purchase Invoice / Purchase Order item row.
@@ -1937,9 +1946,26 @@ def _row_expense_account_id(row, api, settings):
     from quickbooks_connector import qb_accounts
 
     account = row.get("expense_account") if hasattr(row, "get") else getattr(row, "expense_account", None)
-    if not account or frappe.get_cached_value("Account", account, "root_type") != "Expense":
+    if not account or _is_stock_account(account, settings.company):
         return None
     return str(qb_accounts.qbo_account_for(api, settings, account, create=True)["Id"])
+
+
+def _is_stock_account(account, company):
+    """
+    Whether an account is a stock or clearing account whose purchase rows
+    are sent as before.
+
+    Parameters:
+        account (str, required): ERPNext account.
+        company (str, required): The company linked to QuickBooks.
+
+    Returns:
+        bool: True for a stock / clearing account.
+    """
+    if frappe.get_cached_value("Account", account, "account_type") in STOCK_ACCOUNT_TYPES:
+        return True
+    return any(frappe.get_cached_value("Company", company, field) == account for field in STOCK_COMPANY_ACCOUNTS)
 
 
 def _purchase_row_line(row, default_account_id, tax_code, amount, description, api, settings):
@@ -1947,12 +1973,13 @@ def _purchase_row_line(row, default_account_id, tax_code, amount, description, a
     The Bill / VendorCredit / Expense / PurchaseOrder line of an item row,
     booked to the same account as in ERPNext.
 
-    - The row's Expense Account (a P&L account) is mapped to QuickBooks. An
-      item line is kept only when the QuickBooks item books to that account
-      (QuickBooks takes an item line's account from the item, not the line).
-    - Otherwise an account line on the row's account, with qty x rate in the
-      description.
-    - Rows without a P&L account keep the item line, else default_account_id.
+    - The row's Expense Account is mapped to QuickBooks. An item line is kept
+      only when the QuickBooks item books to that account (QuickBooks takes
+      an item line's account from the item, not the line).
+    - Otherwise an account line on the row's account (an asset account too),
+      with qty x rate in the description.
+    - Rows on a stock / clearing account, or without an account, keep the
+      item line, else default_account_id.
 
     Example: item Pump booked in QuickBooks to Cost of Goods Sold, row on
     Repairs - UTC -> account line on Repairs, "Pump: Garden pump (4 x 10.00)".

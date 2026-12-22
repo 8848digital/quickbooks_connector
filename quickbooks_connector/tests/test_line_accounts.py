@@ -12,9 +12,19 @@ import frappe
 
 from quickbooks_connector import api
 
-ROOT_TYPES = {"Repairs - UTC": "Expense", "Cost of Goods Sold - UTC": "Expense",
-	"Stock Received But Not Billed - UTC": "Liability"}
-QBO_ACCOUNTS = {"Repairs - UTC": "90", "Cost of Goods Sold - UTC": "80"}
+ACCOUNT_TYPES = {"Repairs - UTC": "Expense Account", "Cost of Goods Sold - UTC": "Cost of Goods Sold",
+	"Stock Received But Not Billed - UTC": "Stock Received But Not Billed", "Stores - UTC": "Stock",
+	"Asset Received But Not Billed - UTC": "Asset Received But Not Billed", "Office Equipment - UTC": "Fixed Asset",
+	"Prepaid Expenses - UTC": None, "Inventory - UTC": None}
+COMPANY = {"stock_received_but_not_billed": "Stock Received But Not Billed - UTC",
+	"default_inventory_account": "Inventory - UTC", "asset_received_but_not_billed": "Asset Received But Not Billed - UTC"}
+QBO_ACCOUNTS = {"Repairs - UTC": "90", "Cost of Goods Sold - UTC": "80", "Office Equipment - UTC": "95",
+	"Prepaid Expenses - UTC": "96"}
+
+
+def cached_value(doctype, name, field):
+	"""Account types and the company's stock accounts."""
+	return ACCOUNT_TYPES.get(name) if doctype == "Account" else COMPANY.get(field)
 
 
 def row(account, item_code="Pump", **extra):
@@ -32,7 +42,7 @@ class TestRowAccount(unittest.TestCase):
 		patches = [
 			mock.patch.object(api, "_purchase_item_id", side_effect=lambda r: self.item_ids.get(r.item_code)),
 			mock.patch.object(api, "_qbo_item_expense_account", side_effect=lambda item_id: {"11": "80"}.get(item_id)),
-			mock.patch.object(frappe, "get_cached_value", side_effect=lambda dt, name, field: ROOT_TYPES.get(name)),
+			mock.patch.object(frappe, "get_cached_value", side_effect=cached_value),
 			mock.patch("quickbooks_connector.qb_accounts.qbo_account_for",
 				side_effect=lambda a, s, account, create=False: {"Id": QBO_ACCOUNTS[account]}),
 		]
@@ -61,11 +71,28 @@ class TestRowAccount(unittest.TestCase):
 		self.assertEqual(line["AccountBasedExpenseLineDetail"]["AccountRef"], {"value": "90"})
 		self.assertEqual(line["Description"], "Pump: Garden pump")  # no item line was replaced
 
-	def test_balance_sheet_account_keeps_todays_line(self):
-		line = self.line(row("Stock Received But Not Billed - UTC"))
-		self.assertEqual(line["DetailType"], "ItemBasedExpenseLineDetail")
-		line = self.line(row("Stock Received But Not Billed - UTC", item_code="Fountain"))
-		self.assertEqual(line["AccountBasedExpenseLineDetail"]["AccountRef"], {"value": "7"})
+	def test_stock_and_clearing_rows_are_sent_as_before(self):
+		for account in ("Stock Received But Not Billed - UTC", "Stores - UTC", "Asset Received But Not Billed - UTC",
+				"Inventory - UTC"):
+			with self.subTest(account=account):
+				line = self.line(row(account))
+				self.assertEqual(line["DetailType"], "ItemBasedExpenseLineDetail")  # the item line, as before
+				self.assertEqual(line["ItemBasedExpenseLineDetail"]["ItemRef"], {"value": "11"})
+				line = self.line(row(account, item_code="Fountain"))
+				self.assertEqual(line["AccountBasedExpenseLineDetail"]["AccountRef"], {"value": "7"})  # the default
+
+	def test_fixed_asset_row_goes_on_the_asset_account(self):
+		line = self.line(row("Office Equipment - UTC", item_code="Laptop", item_name="Laptop", description="14 inch",
+			qty=1, rate=900))
+		self.assertEqual(line["DetailType"], "AccountBasedExpenseLineDetail")
+		self.assertEqual(line["AccountBasedExpenseLineDetail"]["AccountRef"], {"value": "95"})
+		line = self.line(row("Office Equipment - UTC"))  # an item QuickBooks books to Cost of Goods Sold
+		self.assertEqual((line["AccountBasedExpenseLineDetail"]["AccountRef"], line["Description"]),
+			({"value": "95"}, "Pump: Garden pump (4 x 10.00)"))
+
+	def test_prepaid_row_goes_on_the_prepaid_account(self):
+		line = self.line(row("Prepaid Expenses - UTC"))
+		self.assertEqual(line["AccountBasedExpenseLineDetail"]["AccountRef"], {"value": "96"})
 
 	def test_row_without_account_keeps_todays_line(self):
 		line = self.line(row(None, item_code="Fountain"))

@@ -25,7 +25,8 @@ Each line is booked to the same account as in ERPNext: the row's **Expense Accou
 | Item in QuickBooks whose expense account **is** the row's account | Item line (the item, quantity and price) |
 | Item in QuickBooks with another expense account | Account line on the row's account. Description: item name, description and quantity × rate, for example `Pump: Garden pump (4 x 10.00)` |
 | Item that is not in QuickBooks, or can't be purchased there | Account line on the row's account |
-| Row on a balance-sheet account (for example *Stock Received But Not Billed*, an asset account) | As before: item line when the item can be purchased in QuickBooks, else the default expense account. Purchase Receipts are not synced, so a line on that account would leave a balance in QuickBooks that never clears. |
+| Row on an **asset** account (a laptop on *Office Equipment*, a prepaid on *Prepaid Expenses*) | Account line on that asset account, so an asset is never booked as an expense in QuickBooks |
+| Row on a **stock or clearing** account: account type *Stock*, *Stock Received But Not Billed* or *Asset Received But Not Billed*, or the company's inventory / received-but-not-billed accounts | As before: item line when the item can be purchased in QuickBooks, else the default expense account. ERPNext owns stock and Purchase Receipts are not synced, so a line on these accounts would leave a balance in QuickBooks that never clears. |
 
 The same rule applies to debit notes (Vendor Credits), paid invoices (Expenses) and [Purchase orders](purchase-orders.md). To keep item lines, give each QuickBooks item the same expense account as the ERPNext item.
 
