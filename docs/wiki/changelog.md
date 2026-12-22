@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 22 Dec 2026: Trial Balance and Profit and Loss check (0.10.0)
+
+- **New:** a read-only check of every account: the QuickBooks **Trial Balance** (as of a date) or **Profit and Loss** (a date range) against the ERPNext general ledger, per linked account, with the difference, its likely cause (unlinked account, stock and cost of goods sold owned by ERPNext, income account from the QuickBooks item, opening balances, exchange differences, records not synced) and the documents behind it. In the QuickBooks workspace as the report **Trial Balance Check**, and as the last block of `reconcile.run`. Large companies are read in parts, below the QuickBooks 400,000-cell report limit. See [Balance check](balance-check.md#4-trial-balance-and-profit-and-loss).
+- After the update, run `bench migrate` (new report and workspace shortcut).
+
 ## 22 Dec 2026: The tax template survives an edit in QuickBooks (0.9.4)
 
 - **Fixed:** every taxed US invoice was sent with the setting's **US Sales Tax Code ID** (on the sandbox code 2, *California*, one rate of 8 %), whatever its template. After an edit in QuickBooks, QuickBooks calculated the tax again at that rate, and the pull put it on one row (`California - UTC`) without the template. Now an invoice whose template came from QuickBooks (`QBO - <tax code>`) sends that tax code, so QuickBooks keeps the template's rates.

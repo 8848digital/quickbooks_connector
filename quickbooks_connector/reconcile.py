@@ -18,6 +18,8 @@ outstanding > 0, same company). Every mismatch is broken down by document:
 
 3. Bank, cash and card accounts: QuickBooks balance against the ERPNext GL
    of the linked account (reconcile_accounts.py).
+4. Trial Balance per account, with the likely cause and the documents of
+   each difference (reconcile_trial_balance.py).
 
 Nothing is written: QuickBooks is only queried (GET) and ERPNext only read.
 The one possible write is the normal access-token refresh.
@@ -56,8 +58,34 @@ def run(company=None):
 	from quickbooks_connector.reconcile_accounts import compare_accounts
 
 	summary["Accounts"] = compare_accounts(api, company, settings)
+	summary["Trial Balance"] = trial_balance(api, company, settings)
 	print("\nSummary: " + " · ".join(f"{k}: {v['match']} match, {v['mismatch']} mismatch" for k, v in summary.items()))
 	return summary
+
+
+def trial_balance(api, company, settings):
+	"""
+	Section 4: Trial Balance per account, QuickBooks vs ERPNext, with causes
+	and documents (reconcile_trial_balance). A failure is printed; the other
+	sections still count.
+
+	Parameters:
+		api (QuickBooksAPI, required): The API client.
+		company (str, required): The ERPNext company.
+		settings (Document, required): Quickbooks Setting.
+
+	Returns:
+		dict: {"match": int, "mismatch": int, "rows": list}.
+	"""
+	from quickbooks_connector import reconcile_trial_balance
+
+	try:
+		result = reconcile_trial_balance.check(company, api=api, settings=settings)
+	except Exception as e:
+		print(f"=== Trial Balance: not checked ({e})\n")
+		return {"match": 0, "mismatch": 1, "rows": []}
+	reconcile_trial_balance.print_result(result)
+	return {"match": result["match"], "mismatch": result["mismatch"], "rows": result["rows"]}
 
 
 # ------------------------------------------------------------- data
