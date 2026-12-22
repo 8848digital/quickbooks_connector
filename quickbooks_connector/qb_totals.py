@@ -35,6 +35,7 @@ totals, not retried (a person reviews it).
 | Payment Entry    | Payment, BillPayment, JournalEntry    | the amount in the party currency          |
 |                  | (supplier advance)                    |                                           |
 | Journal Entry    | JournalEntry in the company currency  | total debit                               |
+| Purchase Order   | PurchaseOrder                         | rounded total, else grand total           |
 """
 
 import frappe
@@ -419,6 +420,7 @@ CHECKED = {
 	"Purchase Invoice": ("Bill", "VendorCredit", "Purchase"),
 	"Payment Entry": ("Payment", "BillPayment", "JournalEntry"),
 	"Journal Entry": ("JournalEntry",),
+	"Purchase Order": ("PurchaseOrder",),
 }
 WARNING = "Synced with Warning"
 
@@ -491,7 +493,7 @@ def expected_total(doc, entity, qbo):
 	Returns:
 		float: The total, or None when this record is not checked.
 	"""
-	if doc.doctype == "Sales Invoice":
+	if doc.doctype in ("Sales Invoice", "Purchase Order"):
 		return abs(flt(flt(doc.get("rounded_total")) or flt(doc.get("grand_total")), 2))
 	if doc.doctype == "Purchase Invoice":
 		total = flt(doc.get("rounded_total")) or flt(doc.get("grand_total"))

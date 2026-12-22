@@ -2,6 +2,14 @@
 
 What changed in the connector, newest first.
 
+## 22 Dec 2026: Purchase Orders sent to QuickBooks (0.9.0)
+
+- **New:** a submitted Purchase Order can be sent to QuickBooks as a **Purchase Order**: supplier, items, quantities, rates, expected date, ship-to, terms as the memo, currency, classes and location, taxes and charges as on a bill. New setting **Auto Push Purchase Order on Submit** (off by default), a **QuickBooks > Push to QuickBooks** button and a list action for many orders. The total check covers it. See [Purchase orders](purchase-orders.md).
+- **New:** **Close** / **Re-open** in ERPNext sets the QuickBooks status. A fully billed order is closed in QuickBooks, and its note lists the Purchase Invoices and their bills. The QuickBooks API doesn't allow a link from a bill to a purchase order (tested in the sandbox), so this replaces it.
+- **New:** cancel deletes the QuickBooks purchase order, or closes it when bills made from it are in QuickBooks; amend updates the same purchase order.
+- **Not synced:** edits made in QuickBooks (ERPNext wins on the next push), purchase orders made in QuickBooks, Purchase Receipts. A payment's Purchase Order reference is still sent as unapplied.
+- Purchase orders need QuickBooks Online Plus or Advanced; otherwise the push stops with a clear Sync Issue.
+- After the update, run `bench migrate` (new Purchase Order fields, setting and Entity Map entity).
 ## 21 Dec 2026: No false Total Mismatch on journals (0.8.2)
 
 - **Fixed:** every Journal Entry pushed to QuickBooks, and every Payment Entry sent as a QuickBooks journal (supplier advance, supplier payment from Cash), was marked **Synced with Warning** with a false **Total Mismatch** Sync Issue ("QuickBooks JournalEntry … total is 0.00"). QuickBooks always reports a journal's TotalAmt as 0, so the total check now adds up the journal's debit lines instead. A real difference is still flagged. (#71)

@@ -91,6 +91,7 @@ Off by default. While both are off nothing changes. See [Classes and locations](
 | Enable Daily Auto Sync | Runs **Sync All** once a day. | Off |
 | Auto Push Sales Invoice on Submit | A submitted Sales Invoice or credit note is sent to QuickBooks at once. | Off |
 | Auto Push Purchase Invoice on Submit | A submitted Purchase Invoice or debit note is sent to QuickBooks at once. | Off |
+| Auto Push Purchase Order on Submit | A submitted Purchase Order is sent to QuickBooks as a purchase order by a background job. Amendments of an order already in QuickBooks are always sent. Needs QuickBooks Online Plus or Advanced. See [Purchase orders](purchase-orders.md). | Off |
 
 ## 8. Payments and Journal Entries → QuickBooks
 

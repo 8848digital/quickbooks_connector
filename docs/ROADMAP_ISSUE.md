@@ -21,7 +21,9 @@ What the QuickBooks Online Accounting API supports that the connector does not u
 
 **Other documents**
 - [ ] **Estimates** ↔ ERPNext Quotation.
-- [ ] **Purchase Orders** ↔ ERPNext Purchase Order (today a payment's order reference is sent as unapplied).
+- [x] **Purchase Orders**: ERPNext Purchase Order → QuickBooks, one way (#74). The bill can't be linked to the order through the API: the order is closed when fully billed.
+- [ ] **Purchase Orders made in QuickBooks** → ERPNext (optional pull). Today they are not imported.
+- Not possible: **Sales Orders** (not in the QuickBooks API we use) and **Leads** (QuickBooks has no API for leads).
 - [ ] **Attachments** (`Attachable`): PDFs and receipts on invoices and bills, both ways.
 - [ ] **Time tracking**: QuickBooks `Employee` and `TimeActivity` ↔ ERPNext Employee and Timesheet (QuickBooks payroll is not in the API).
 

@@ -16,7 +16,7 @@ fixtures = [
         "filters": [
             ["dt", "in", [
                 "Customer", "Supplier", "Item", "Account",
-                "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry"
+                "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry", "Purchase Order"
             ]],
             ["fieldname", "like", "quickbooks_%"]
         ]
@@ -31,7 +31,7 @@ custom_fixtures = [
         "filters": [
             ["dt", "in", [
                 "Customer", "Supplier", "Item", "Account",
-                "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry"
+                "Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry", "Purchase Order"
             ]],
             ["fieldname", "like", "quickbooks_%"]
         ]
@@ -49,13 +49,15 @@ doctype_js = {
     "Sales Invoice": "public/js/sales_invoice.js",
     "Purchase Invoice": "public/js/purchase_invoice.js",
     "Payment Entry": "public/js/payment_entry.js",
-    "Journal Entry": "public/js/journal_entry.js"
+    "Journal Entry": "public/js/journal_entry.js",
+    "Purchase Order": "public/js/purchase_order.js"
 }
 
 doctype_list_js = {
     "Sales Invoice": ["public/js/qb_list_common.js", "public/js/sales_invoice_list.js"],
     "Purchase Invoice": ["public/js/qb_list_common.js", "public/js/purchase_invoice_list.js"],
-    "Payment Entry": "public/js/payment_entry_list.js"
+    "Payment Entry": "public/js/payment_entry_list.js",
+    "Purchase Order": ["public/js/qb_list_common.js", "public/js/purchase_order_list.js"]
 }
 
 # Document Events
@@ -82,6 +84,12 @@ doc_events = {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
         "on_submit": "quickbooks_connector.qb_journal_hooks.on_journal_entry_submit",
         "on_cancel": ["quickbooks_connector.qb_journal_hooks.on_journal_entry_cancel", "quickbooks_connector.qb_deleted.on_cancel"]
+    },
+    "Purchase Order": {
+        "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
+        "on_submit": "quickbooks_connector.qb_purchase_order_hooks.on_purchase_order_submit",
+        "on_cancel": "quickbooks_connector.qb_purchase_order_hooks.on_purchase_order_cancel",
+        "on_change": "quickbooks_connector.qb_purchase_order_hooks.on_purchase_order_change"
     },
     "Unreconcile Payment": {
         "on_submit": "quickbooks_connector.qb_journal_hooks.on_unreconcile_submit"

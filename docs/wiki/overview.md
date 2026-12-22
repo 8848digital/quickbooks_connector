@@ -13,6 +13,7 @@ The QuickBooks Connector keeps ERPNext and QuickBooks Online in step, so your ac
 | Credit note (Sales Invoice return) | ✅ Credit Memo | ✅ Credit Memo | Credits applied in QuickBooks are linked in ERPNext |
 | Purchase Invoice | ✅ Bill | ✅ Bill | Discount, charges, rounding and write-off included (US) |
 | Debit note (Purchase Invoice return) | ✅ Vendor Credit | ✅ Vendor Credit | |
+| Purchase Order | ✅ Purchase Order (submit, close, re-open, amend, cancel); closed when fully billed | – | Needs QuickBooks Plus or Advanced. See [Purchase orders](purchase-orders.md) |
 | Payment Entry, customer (Receive) | ✅ Payment | ✅ Payment | Advances, deductions and credit notes included |
 | Payment Entry, supplier (Pay) | ✅ Bill Payment (check or credit card) | ✅ Bill Payment | A supplier advance goes as a Journal Entry |
 | Paid Purchase Invoice (**Is Paid**) / QuickBooks Expense, Check, Credit card credit | ✅ Expense | ✅ Paid Purchase Invoice or Journal Entry | Paid from the Cash/Bank Account |

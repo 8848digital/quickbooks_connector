@@ -65,6 +65,7 @@
   "enable_auto_sync",
   "auto_sync_sales_invoice",
   "auto_sync_purchase_invoice",
+  "auto_push_purchase_order",
   "section_break_payment_push",
   "auto_push_payment_entry",
   "auto_push_journal_entry",
@@ -444,6 +445,13 @@
    "label": "Auto Push Purchase Invoice on Submit"
   },
   {
+   "default": "0",
+   "description": "Runs in the background after the Purchase Order is submitted. An amendment of a Purchase Order that is in QuickBooks is always sent. Needs QuickBooks Online Plus or Advanced with purchase orders turned on.",
+   "fieldname": "auto_push_purchase_order",
+   "fieldtype": "Check",
+   "label": "Auto Push Purchase Order on Submit"
+  },
+  {
    "fieldname": "section_break_payment_push",
    "fieldtype": "Section Break",
    "label": "Payments and Journal Entries → QuickBooks",
@@ -473,7 +481,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-18 12:00:00.000000",
+ "modified": "2026-12-22 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Quickbooks Connector",
  "name": "Quickbooks Setting",

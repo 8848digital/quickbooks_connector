@@ -2036,6 +2036,9 @@ def create_qb_bill_from_purchase_invoice(pi, update=None):
 
         _mark_purchase_invoice_sync_success(pi, qb_bill_id, pi.name, entity)
         _store_sync_token("Purchase Invoice", pi.name, qb_bill, entity)
+        from quickbooks_connector import qb_purchase_order_hooks
+
+        qb_purchase_order_hooks.after_invoice_change(pi)  # the QuickBooks PO's note names this bill
 
         log_action(
             f"ERPNext Purchase Invoice -> QuickBooks {entity} {'Updated' if update else 'Created'}",
