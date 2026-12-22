@@ -56,8 +56,10 @@ def on_purchase_invoice_cancel(doc, method=None):
     if pull_in_progress(doc):
         return
     from quickbooks_connector.api import on_cancel_remove_from_qb
+    from quickbooks_connector.qb_purchase_order_hooks import after_invoice_change
 
     on_cancel_remove_from_qb(doc)
+    after_invoice_change(doc)  # the QuickBooks PO's note and status follow the bills
 
 
 def _clear_copied_quickbooks_fields(doc):

@@ -236,7 +236,7 @@ These Payment Entries are not sent. The push stops with status **Error** and a S
 
 Internal Transfers and refunds are sent: see [Bank, cash and card movements](bank-cash-and-card-movements.md).
 
-Sales Order and Purchase Order references are sent as an **unapplied** amount: QuickBooks has no link to orders.
+Sales Order and Purchase Order references are sent as an **unapplied** amount: QuickBooks has no link from a payment to an order. This is unchanged now that Purchase Orders can be sent ([Purchase orders](purchase-orders.md)).
 
 A **Journal Entry** reference is supported: the journal is sent first if needed, then applied in the payment. See [Journal Entry](journal-entry.md).
 

@@ -17,6 +17,11 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | Multicurrency can't be turned off once on. | Test on a sandbox first. |
 | A **Bill** or **Vendor Credit** has no discount line. | Each line is sent after the invoice discount. |
 | An invoice line always needs an item. | Freight and other charges go on a service item **ERPNext charge - <account>**, made when first needed. |
+| A **bill can't be linked to a purchase order** through the API (the link is refused or dropped). | The purchase order is **closed** when the ERPNext order is fully billed, and its note lists the bills. See [Purchase orders](purchase-orders.md). |
+| **Purchase orders** need QuickBooks Online Plus or Advanced, with purchase orders turned on. | Without them the push stops with a Sync Issue that says so. |
+| QuickBooks has **no receipt record** for goods received. | Purchase Receipts are not sent; **% Received** is only in ERPNext. |
+| **Sales orders**: not in the QuickBooks API we use. | Sales Orders stay in ERPNext. A payment's Sales Order reference is sent as an unapplied amount. |
+| QuickBooks has **no API for leads**. | Leads are managed in ERPNext; QuickBooks has no API for leads. |
 
 ## 2. Not built yet
 
@@ -32,6 +37,9 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | Discount, charges, rounding and write-off lines in the **UK** region | Not sent. The document still syncs, but shows **Synced with Warning** and a **Total Mismatch** Sync Issue with the difference ([total check](sync-dashboard-and-sync-issues.md#error-types)). Correct the QuickBooks document by hand. |
 | Stock quantities, cost of goods sold, inventory value | Not synced: ERPNext owns stock (decision in the go-live runbook). |
 | **Webhooks** (an instant pull) | Pull every 5 minutes or on the button. |
+| Purchase orders **made in QuickBooks** | Not imported into ERPNext (an optional pull is on the backlog). |
+| **Edits in QuickBooks** to a purchase order sent from ERPNext | Not pulled: the next push from ERPNext overwrites them. |
+| A Payment Entry that refers to a **Purchase Order** | Sent as an **unapplied** amount, as before. |
 
 Journal Entries: rows in two different foreign currencies are not sent (QuickBooks refuses them), nor parties other than Customer and Supplier (a Sync Issue says so).
 

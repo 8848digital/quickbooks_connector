@@ -29,6 +29,7 @@ _ENTITY_BY_DOCTYPE = {
 	("Sales Invoice", 1): "CreditMemo",
 	("Purchase Invoice", 0): "Bill",
 	("Purchase Invoice", 1): "VendorCredit",
+	("Purchase Order", 0): "PurchaseOrder",
 }
 
 
@@ -546,6 +547,17 @@ def _retry_push(issue):
 			qb_journal_push.remove_from_quickbooks(doc)
 		else:
 			qb_journal_push.push(doc.name)
+		return
+	if doctype == "Purchase Order":
+		from quickbooks_connector import qb_purchase_order_push
+
+		if doc.docstatus == 2:
+			qb_purchase_order_push.remove_from_quickbooks(doc)
+		elif issue.operation == "status":
+			qb_purchase_order_push.sync_status(doc.name)
+			resolve("Push", reference_doctype=doctype, reference_name=doc.name)
+		else:
+			qb_purchase_order_push.push(doc.name)
 		return
 	if doctype in ("Supplier", "Item", "Customer") and doc.get("quickbooks_id"):
 		from quickbooks_connector import qb_master_push
