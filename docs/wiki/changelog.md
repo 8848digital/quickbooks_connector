@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 22 Dec 2026: Journal entries made in ERPNext follow edits in QuickBooks (0.9.2)
+
+- **Fixed:** a Journal Entry made in ERPNext and pushed to QuickBooks was never updated when its QuickBooks journal was edited: every pull skipped it as "own push from ERPNext Journal Entry". Now an edit of an amount, account, name or date cancels and amends it ("-1"), keeping the ERPNext remark, cost centers and accounts of the unchanged rows; any other edit only updates the sync token. A Journal Entry with rows that reference invoices or bills gets a Sync Issue *Has Payments* instead (amend it by hand). Deletes and voids are unchanged. See [Journal Entry](journal-entry.md#3-quickbooks--erpnext). (#78)
+
 ## 22 Dec 2026: Bill lines on the ERPNext row's account (0.9.1)
 
 - **Fixed:** a Bill, Vendor Credit, Expense or Purchase Order line now lands on the same account as the ERPNext row's **Expense Account**. Before, an item line took the QuickBooks item's expense account, and an account line the first expense account linked to QuickBooks, so the QuickBooks P&L could differ from ERPNext. An item line is kept when the QuickBooks item books to the row's account; otherwise the row goes as an account line on its account, with quantity × rate in the description. Rows on asset accounts (Office Equipment, Prepaid Expenses) go on that account, so an asset is never booked as an expense. Rows on stock and clearing accounts (type Stock, Stock / Asset Received But Not Billed, the company's inventory account) are sent as before: ERPNext owns stock. See [Item lines or account lines](purchase-invoice-and-debit-notes.md#item-lines-or-account-lines).

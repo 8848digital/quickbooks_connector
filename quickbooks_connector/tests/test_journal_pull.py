@@ -132,20 +132,119 @@ class TestJournalPull(unittest.TestCase):
 		qb_journal_pull.cancel_deleted(self.ctx, {"Id": self.qb_id, "status": "Deleted"})
 		self.assertEqual(frappe.db.get_value("Journal Entry", row.name, "docstatus"), 2)
 
-	def test_own_journals_are_skipped(self):
-		for doctype, name, origin in (("Payment Entry", "ACC-PAY-X", "ERPNext"), ("Journal Entry", "ACC-JV-X", "ERPNext")):
-			frappe.db.delete("QuickBooks Entity Map", {"qbo_entity": "JournalEntry", "qbo_id": self.qb_id})
-			row = frappe.get_doc({"doctype": "QuickBooks Entity Map", "reference_doctype": doctype, "reference_name": name,
-				"qbo_entity": "JournalEntry", "qbo_id": self.qb_id, "status": "Linked", "origin": origin,
-				"realm_id": qb_entity_map.realm_id()})
-			row.flags.ignore_links = True
-			row.insert(ignore_permissions=True)
-			qb_journal_pull.apply_journal(self.ctx, self._record())
-			self.assertEqual(self._bucket(), "skipped")
-			self.assertEqual(self._pulled(), [])
+	def test_payment_entry_journals_are_skipped(self):
+		row = frappe.get_doc({"doctype": "QuickBooks Entity Map", "reference_doctype": "Payment Entry",
+			"reference_name": "ACC-PAY-X", "qbo_entity": "JournalEntry", "qbo_id": self.qb_id, "status": "Linked",
+			"origin": "ERPNext", "realm_id": qb_entity_map.realm_id()})
+		row.flags.ignore_links = True
+		row.insert(ignore_permissions=True)
+		qb_journal_pull.apply_journal(self.ctx, self._record())
+		self.assertEqual(self._bucket(), "skipped")
+		self.assertEqual(self._pulled(), [])
 
 	def test_receivable_line_without_customer_fails(self):
 		record = self._record()
 		del record["Line"][1]["JournalEntryLineDetail"]["Entity"]
 		with self.assertRaises(frappe.ValidationError):
 			qb_journal_pull.apply_journal(self.ctx, record)
+
+
+class TestPushedJournalEdit(TestJournalPull):
+	"""#78: a Journal Entry made in ERPNext and pushed, then edited in QuickBooks."""
+
+	def setUp(self):
+		super().setUp()
+		self.alt = frappe.db.get_value("Account", {"company": CO, "root_type": "Expense", "is_group": 0,
+			"account_type": "", "name": ["!=", EXPENSE]}, "name")
+		if not self.alt:
+			self.skipTest("needs a second expense account")
+		frappe.get_doc({"doctype": "QuickBooks Entity Map", "reference_doctype": "Account", "reference_name": RECEIVABLE,
+			"qbo_entity": "Account", "qbo_id": self.ar_id, "status": "Linked", "origin": "QuickBooks"}).insert(ignore_permissions=True)
+		frappe.db.set_value("Customer", self.customer, "quickbooks_id", "1")
+		# the ERPNext account is linked to the same QuickBooks account as EXPENSE (Account Links)
+		self.ctx.settings = frappe._dict(account_links=[frappe._dict(erpnext_account=self.alt, qbo_account_id=self.exp_id)])
+		self.cost_center = frappe.get_cached_value("Company", CO, "cost_center")
+		self.issue = mock.patch("quickbooks_connector.qb_issues.record_failure").start()
+		self.remove = mock.patch("quickbooks_connector.qb_journal_push.remove_from_quickbooks").start()
+		self.addCleanup(mock.patch.stopall)
+		self.je = self._pushed_journal()
+
+	def _pushed_journal(self, reference=None):
+		"""A submitted Journal Entry pushed as JournalEntry self.qb_id (SyncToken 0); reference: set on its
+		receivable row afterwards (as an allocation would)."""
+		receivable = {"account": RECEIVABLE, "party_type": "Customer", "party": self.customer, "credit_in_account_currency": 30}
+		je = frappe.get_doc({"doctype": "Journal Entry", "company": CO, "posting_date": today(),
+			"voucher_type": "Journal Entry", "user_remark": "December rent",
+			"accounts": [{"account": self.alt, "debit_in_account_currency": 30, "cost_center": self.cost_center,
+				"user_remark": "rent row"}, receivable]})
+		je.flags.ignore_permissions = True
+		je.insert()
+		je.submit()
+		if reference:
+			frappe.db.set_value("Journal Entry Account", je.accounts[1].name, reference)
+		frappe.db.set_value("Journal Entry", je.name, {"quickbooks_id": self.qb_id, "quickbooks_entity": "JournalEntry",
+			"quickbooks_sync_token": "0"})
+		frappe.db.delete("QuickBooks Entity Map", {"qbo_entity": "JournalEntry", "qbo_id": self.qb_id})
+		qb_entity_map.record("Journal Entry", je.name, "JournalEntry", {"Id": self.qb_id, "SyncToken": "0"}, "Push",
+			origin="ERPNext", role="Main")
+		return frappe.get_doc("Journal Entry", je.name)
+
+	def _map(self):
+		return frappe.db.get_value("QuickBooks Entity Map", {"qbo_entity": "JournalEntry", "qbo_id": self.qb_id},
+			["reference_name", "origin", "sync_token"], as_dict=True)
+
+	def test_same_token_is_our_own_push(self):
+		qb_journal_pull.apply_journal(self.ctx, self._record(token="0"))
+		self.assertEqual(self._bucket(), "skipped")
+		self.assertIn("own push", self.ctx.note.call_args.args[3])
+		self.assertEqual(len(self._pulled()), 1)
+
+	def test_new_token_same_lines_updates_the_token_only(self):
+		"""Its ERPNext account differs from the one the pull would pick, but maps to the same QuickBooks account."""
+		qb_journal_pull.apply_journal(self.ctx, self._record(token="1"))
+		self.assertEqual(self._bucket(), "updated")
+		[row] = self._pulled()
+		self.assertEqual(row.name, self.je.name)
+		self.assertEqual(frappe.db.get_value("Journal Entry", self.je.name, "quickbooks_sync_token"), "1")
+		self.assertEqual(self._map().sync_token, "1")
+
+	def test_amount_edit_cancels_and_amends_keeping_erpnext_values(self):
+		qb_journal_pull.apply_journal(self.ctx, self._record(amount=60, token="1"))
+		self.assertEqual(self._bucket(), "updated")
+		[new] = self._pulled()
+		self.assertEqual(new.amended_from, self.je.name)
+		self.assertEqual(frappe.db.get_value("Journal Entry", self.je.name, "docstatus"), 2)
+		self.remove.assert_not_called()  # the cancel does not delete the QuickBooks record
+		amended = frappe.get_doc("Journal Entry", new.name)
+		self.assertEqual(flt(amended.total_debit), 60)
+		self.assertEqual(amended.user_remark, "December rent")
+		[debit] = [r for r in amended.accounts if flt(r.debit)]
+		self.assertEqual((debit.account, debit.cost_center, debit.user_remark), (self.alt, self.cost_center, "rent row"))
+		self.assertEqual(amended.quickbooks_sync_token, "1")
+		self.assertEqual(self._map(), {"reference_name": new.name, "origin": "ERPNext", "sync_token": "1"})
+
+	def test_rows_with_references_ask_for_a_manual_amend(self):
+		self.je.cancel()
+		self.je = self._pushed_journal(reference={"reference_type": "Sales Invoice", "reference_name": "ACC-SINV-X"})
+		qb_journal_pull.apply_journal(self.ctx, self._record(amount=60, token="1"))
+		self.assertEqual(self._bucket(), "skipped")
+		self.assertEqual([r.name for r in self._pulled()], [self.je.name])
+		self.assertEqual(self.issue.call_args.kwargs["error_type"], "Has Payments")
+		self.assertEqual(frappe.db.get_value("Journal Entry", self.je.name, "quickbooks_sync_token"), "1")
+
+	def test_cancelled_journal_is_skipped(self):
+		self.je.flags.from_quickbooks = True
+		self.je.cancel()
+		qb_journal_pull.apply_journal(self.ctx, self._record(amount=60, token="1"))
+		self.assertEqual(self._bucket(), "skipped")
+		self.assertEqual(self._pulled(), [])
+
+	# the inherited tests are about journals made in QuickBooks
+	test_new_journal_is_created_with_party_and_accounts = None
+	test_same_token_is_skipped = None
+	test_edit_without_financial_change_only_updates_the_token = None
+	test_financial_edit_cancels_and_amends = None
+	test_deleted_in_quickbooks_cancels = None
+	test_payment_entry_journals_are_skipped = None
+	test_receivable_line_without_customer_fails = None
+
