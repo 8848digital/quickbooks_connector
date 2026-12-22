@@ -78,9 +78,19 @@ A Payment Entry can refer to a Journal Entry (for example, a customer debit jour
 
 **Cancelling a pulled Journal Entry in ERPNext** cancels it in ERPNext only. QuickBooks keeps its journal entry, and a comment on the Journal Entry says so. Delete or void it in QuickBooks if it is wrong there too. The same applies to the journal entries the pull makes for expenses and credit applications.
 
-These QuickBooks journals are **skipped**, because they come from ERPNext:
-- journals pushed from an ERPNext Journal Entry;
-- the deduction and supplier-advance journals of a Payment Entry.
+**A journal made in ERPNext and edited in QuickBooks.** The pull compares the QuickBooks journal with what the push sent (QuickBooks account, customer or vendor, debit or credit, amount, date):
+
+| In QuickBooks | In ERPNext |
+|---|---|
+| Not changed since the push | Skipped (our own push). |
+| Edited, but no amount, account, name or date changed (for example the memo) | Only the stored sync token changes. |
+| Edited: amount, account, name or date changed | The Journal Entry is **cancelled and amended** ("-1"). The amendment keeps the ERPNext remark, voucher type and reference, and on each row QuickBooks did not move to another account, the ERPNext account, cost center and row remark. Cancelling it later in ERPNext still removes the journal from QuickBooks. |
+| Edited, and a row of the Journal Entry references an invoice, bill or other document | Not changed automatically. A comment and a Sync Issue *Has Payments* tell you to amend it by hand. |
+| Deleted or voided | As the setting **When a document made in ERPNext is deleted or voided in QuickBooks** says: kept and flagged (default) or cancelled. See [Edits, voids and deletes](edits-voids-and-deletes.md#5-a-document-made-in-erpnext-is-deleted-or-voided-in-quickbooks). |
+
+Example: Journal Entry ACC-JV-2026-00123 (Office Expenses debit 45, Checking credit 45) is pushed as QuickBooks journal 1246. In QuickBooks both lines are changed to 60. The next pull cancels ACC-JV-2026-00123 and submits ACC-JV-2026-00123-1 with 60 / 60, comment "Replaces ACC-JV-2026-00123: the journal entry was edited in QuickBooks."
+
+The deduction and supplier-advance journals of a Payment Entry are **skipped**: they belong to the Payment Entry.
 
 A QuickBooks line on Accounts Receivable or Accounts Payable without a customer or vendor fails with a Sync Issue: ERPNext needs a party on those accounts.
 
