@@ -140,15 +140,16 @@ class TestPushedInvoiceCharges(unittest.TestCase):
 		self.assertEqual([r.item_code for r in new.items], [self.item])
 		self.assertEqual(flt(new.grand_total), flt(self.si.grand_total))
 
-	def test_changed_tax_takes_rows_from_quickbooks_with_freight_as_a_tax_row(self):
+	def test_changed_tax_keeps_the_template_with_the_quickbooks_amount_and_freight_as_a_tax_row(self):
+		"""#79: QuickBooks tax on another code; the template's row gets the QuickBooks total."""
 		record = self._record(tax=qb_pull.erp_tax(self.si) + 1, total=flt(self.si.grand_total) + 1)
 		record["TxnTaxDetail"]["TaxLine"] = [{"Amount": record["TxnTaxDetail"]["TotalTax"], "DetailType": "TaxLineDetail",
-			"TaxLineDetail": {"TaxPercent": 6.25}}]
-		with mock.patch.object(self.ctx, "ensure_tax_account", return_value=self.si.taxes[0].account_head):
-			new = self._amend(record)
-		self.assertFalse(new.taxes_and_charges)
+			"TaxLineDetail": {"TaxPercent": 8}}]
+		new = self._amend(record)
+		self.assertEqual(new.taxes_and_charges, TEMPLATE)
 		self.assertEqual([r.item_code for r in new.items], [self.item])
-		self.assertIn((FREIGHT, 15.0), [(r.account_head, flt(r.tax_amount)) for r in new.taxes])
+		self.assertEqual([(r.account_head, flt(r.tax_amount)) for r in new.taxes],
+			[(self.si.taxes[0].account_head, record["TxnTaxDetail"]["TotalTax"]), (FREIGHT, 15.0)])
 		self.assertEqual(flt(new.grand_total), flt(record["TotalAmt"]))
 
 

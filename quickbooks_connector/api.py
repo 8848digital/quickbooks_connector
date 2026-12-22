@@ -1790,7 +1790,7 @@ def create_qb_invoice_from_sales_invoice(si):
         payload["DueDate"] = str(si.due_date)
 
     # Tax handling per region (UK: GlobalTaxCalculation, US: TxnTaxDetail)
-    qb_tax.apply_sales_tax(payload, si, settings)
+    qb_tax.apply_sales_tax(payload, si, settings, api=api)
     qb_totals.apply_sales_discount(payload, si, settings, api)
     qb_totals.apply_sales_charges(payload, si, settings, api, classes)
     qb_totals.apply_sales_rounding(payload, si, settings, api, classes)
@@ -3889,7 +3889,7 @@ def manual_create_credit_memo(sales_invoice_name):
             "TxnDate": str(si.posting_date),
             "Line": lines,
         }
-        qb_tax.apply_sales_tax(payload, si, settings)
+        qb_tax.apply_sales_tax(payload, si, settings, api=api_obj)
         qb_totals.apply_sales_discount(payload, si, settings, api_obj)
         qb_totals.apply_sales_charges(payload, si, settings, api_obj, classes)
         qb_totals.apply_sales_rounding(payload, si, settings, api_obj, classes)
@@ -4115,7 +4115,7 @@ def manual_amend_invoice(sales_invoice_name):
 
         # AST: reuse the TaxCode QuickBooks already put on this invoice
         qb_tax.apply_sales_tax(
-            payload, si, settings, qb_tax_code=qb_tax.returned_tax_code(invoice_data)
+            payload, si, settings, qb_tax_code=qb_tax.returned_tax_code(invoice_data), api=api_obj
         )
         qb_totals.apply_sales_discount(payload, si, settings, api_obj)
         qb_totals.apply_sales_charges(payload, si, settings, api_obj, classes)

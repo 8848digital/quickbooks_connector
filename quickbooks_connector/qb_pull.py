@@ -1011,6 +1011,35 @@ class PullContext:
 		if not doc.items:
 			frappe.throw(_("QuickBooks {0} {1} has no lines ERPNext can use").format(spec.label, record.get("Id")))
 
+		original = frappe.get_doc(spec.doctype, amended_from) if amended_from and spec.selling else None
+		template, tax_rows = (self.template_tax_rows(record, sign, original) if spec.selling else (None, None))
+		if tax_rows is None:
+			tax_rows = self.rate_tax_rows(spec, record, sign)
+		if template:
+			doc.taxes_and_charges = template
+		for row in tax_rows + charges:
+			doc.append("taxes", row)
+		if original:
+			keep_erpnext_taxes(doc, original, record)
+		qb_classes.apply_to_pulled(doc, record, self)
+		if spec.entity in qb_sales_receipts.POS_ENTITIES:
+			qb_sales_receipts.add_payment(self, doc, record, currency, sign)
+		return doc
+
+	def rate_tax_rows(self, spec, record, sign):
+		"""
+		One Actual taxes-table row per QuickBooks tax line, on the account of
+		its tax rate (made when missing).
+
+		Parameters:
+			spec (Spec, required): The pull spec.
+			record (dict, required): The QuickBooks record.
+			sign (int, required): -1 for a return, else 1.
+
+		Returns:
+			list: The rows.
+		"""
+		rows = []
 		for tax_line in (record.get("TxnTaxDetail") or {}).get("TaxLine", []):
 			amount = flt(tax_line.get("Amount"))
 			if not amount:
@@ -1026,15 +1055,70 @@ class PullContext:
 			}
 			if not spec.selling:
 				row.update({"category": "Total", "add_deduct_tax": "Add"})
-			doc.append("taxes", row)
-		for row in charges:
-			doc.append("taxes", row)
-		if amended_from and spec.selling:
-			keep_erpnext_taxes(doc, frappe.get_doc(spec.doctype, amended_from), record)
-		qb_classes.apply_to_pulled(doc, record, self)
-		if spec.entity in qb_sales_receipts.POS_ENTITIES:
-			qb_sales_receipts.add_payment(self, doc, record, currency, sign)
-		return doc
+			rows.append(row)
+		return rows
+
+	def template_tax_rows(self, record, sign, original=None):
+		"""
+		The Sales Taxes and Charges Template of a QuickBooks sales record and
+		its tax rows (#79), or (None, None) to keep one row per tax line:
+
+		1. the record's TaxCode has a template "QBO - <TaxCode>" and every
+		   tax line's rate is on one of its rows: the QuickBooks amounts on
+		   the template's accounts, in the template's order;
+		2. an amendment of an invoice that had a template, when QuickBooks
+		   shows the setting's US Sales Tax Code (pushed before #79) or a code
+		   without a template: that template, with the lines on its rows as
+		   in 1, else the QuickBooks tax total split over its rows by rate.
+		The amounts always add up to the QuickBooks tax.
+
+		Parameters:
+			record (dict, required): The QuickBooks record.
+			sign (int, required): -1 for a return, else 1.
+			original (Document, optional): The invoice being amended.
+
+		Returns:
+			tuple: (template name, rows) or (None, None).
+		"""
+		lines = [line for line in (record.get("TxnTaxDetail") or {}).get("TaxLine", []) if flt(line.get("Amount"))]
+		if not lines:
+			return None, None
+		code = ((record.get("TxnTaxDetail") or {}).get("TxnTaxCodeRef") or {}).get("value")
+		template = self.template_of_code(code)
+		kept = original.get("taxes_and_charges") if original else None
+		if kept and template != kept and str(code) == str(self.settings.get("us_sales_tax_code") or ""):
+			template = None  # the setting's code, which the push put on every invoice before #79
+		for name in (template, kept):
+			rows = template_rows_for_lines(name, lines, sign, self.company) if name else None
+			if rows is not None:
+				return name, rows
+		if kept:
+			rows = split_over_template(original, sum(flt(line.get("Amount")) for line in lines), sign)
+			if rows:
+				return kept, rows
+		return None, None
+
+	def template_of_code(self, code_id):
+		"""
+		The enabled Sales Taxes and Charges Template "QBO - <TaxCode name>" of
+		the company for a QuickBooks TaxCode, or None.
+
+		Parameters:
+			code_id (str, optional): QuickBooks TaxCode Id.
+
+		Returns:
+			str | None: The template name.
+		"""
+		if not code_id or code_id in ("TAX", "NON", "CustomSalesTax"):
+			return None
+		codes = self.__dict__.setdefault("_tax_codes", {})
+		if code_id not in codes:
+			codes[code_id] = self.api.make_request(f"taxcode/{code_id}", params={"minorversion": MINOR_VERSION},
+				missing_ok=True).get("TaxCode") or {}
+		if not codes[code_id]:
+			return None
+		return frappe.db.get_value("Sales Taxes and Charges Template", {"company": self.company, "disabled": 0,
+			"title": qb_tax_masters.template_title(codes[code_id])})
 
 	def charge_row(self, line, sign):
 		"""
@@ -1404,8 +1488,8 @@ def keep_erpnext_taxes(doc, original, record):
 	An amendment from QuickBooks keeps the Sales Taxes and Charges Template,
 	the taxes table and the discount of the cancelled invoice when QuickBooks
 	has the same tax, charges and discount, and ERPNext works out the same
-	total from them. Otherwise the rows from QuickBooks stay (one Actual row
-	per tax rate, charges as Actual rows).
+	total from them. Otherwise the rows the pull made from QuickBooks stay
+	(template_tax_rows; charges as Actual rows).
 
 	Example: ACC-SINV-2026-00330 (four California rows, freight 15, discount
 	20 on the grand total) edited in QuickBooks: the amendment has the same
@@ -1430,7 +1514,8 @@ def keep_erpnext_taxes(doc, original, record):
 	if abs(qbo_tax - erp_tax(original)) > 0.01 or qbo_charges != sorted(_erp_charges(original, SPECS["Invoice"])) \
 			or abs(qbo_discount - _money(qb_totals.sales_discount(original))) > 0.01:
 		return False
-	pulled = ([r.as_dict() for r in doc.taxes], doc.get("apply_discount_on"), doc.get("discount_amount"))
+	pulled = ([r.as_dict() for r in doc.taxes], doc.get("apply_discount_on"), doc.get("discount_amount"),
+		doc.get("taxes_and_charges"))
 	doc.set("taxes", [])
 	for row in original.taxes:
 		doc.append("taxes", {field: row.get(field) for field in KEPT_TAX_FIELDS if row.get(field) is not None})
@@ -1447,9 +1532,72 @@ def keep_erpnext_taxes(doc, original, record):
 		doc.set("taxes", [])
 		for row in pulled[0]:
 			doc.append("taxes", {k: v for k, v in row.items() if k in KEPT_TAX_FIELDS and v is not None})
-		doc.update({"taxes_and_charges": None, "additional_discount_percentage": 0, "disable_rounded_total": 1,
+		doc.update({"taxes_and_charges": pulled[3], "additional_discount_percentage": 0, "disable_rounded_total": 1,
 			"apply_discount_on": pulled[1], "discount_amount": pulled[2]})
 	return kept
+
+
+def template_rows_for_lines(template, lines, sign, company):
+	"""
+	Tax rows on a template's accounts for QuickBooks tax lines: each line
+	goes on the template row whose account the Entity Map links to the
+	line's tax rate (qb_tax_masters), with the QuickBooks amount; rows in the
+	template's order. None when a line's rate has no row in the template.
+
+	Parameters:
+		template (str, required): Sales Taxes and Charges Template.
+		lines (list, required): QuickBooks TaxLine entries with an amount.
+		sign (int, required): -1 for a return, else 1.
+		company (str, required): The company.
+
+	Returns:
+		list | None: The rows.
+	"""
+	rows = frappe.get_all("Sales Taxes and Charges", filters={"parent": template,
+		"parenttype": "Sales Taxes and Charges Template"}, fields=["account_head", "description", "cost_center"],
+		order_by="idx")
+	amounts = {}
+	for line in lines:
+		rate_id = ((line.get("TaxLineDetail") or {}).get("TaxRateRef") or {}).get("value")
+		account = qb_tax_masters.mapped_account(rate_id, company) if rate_id else None
+		if not account or account not in {row.account_head for row in rows}:
+			return None
+		amounts[account] = amounts.get(account, 0) + flt(line.get("Amount"))
+	return [{"charge_type": "Actual", "account_head": row.account_head, "description": row.description,
+		"cost_center": row.cost_center, "tax_amount": sign * flt(amounts[row.account_head], 2)}
+		for row in rows if row.account_head in amounts]
+
+
+def split_over_template(original, total, sign):
+	"""
+	The QuickBooks tax total split over the tax rows of the template an
+	invoice had, by their rates (the last row takes the rounding cent), as
+	Actual rows on the template's accounts.
+
+	Example: 18.49 over 6.25 + 1 + 3 + 0.5 %: 10.75, 1.72, 5.16, 0.86.
+
+	Parameters:
+		original (Document, required): The invoice being amended.
+		total (float, required): QuickBooks TotalTax (positive).
+		sign (int, required): -1 for a return, else 1.
+
+	Returns:
+		list: The rows; empty when the template has no rates.
+	"""
+	rows = frappe.get_all("Sales Taxes and Charges", filters={"parent": original.taxes_and_charges,
+		"parenttype": "Sales Taxes and Charges Template"}, fields=["account_head", "description", "cost_center", "rate"],
+		order_by="idx")
+	rows = [row for row in rows if flt(row.rate)]
+	rates = sum(flt(row.rate) for row in rows)
+	if not rates:
+		return []
+	result, left = [], flt(total, 2)
+	for i, row in enumerate(rows):
+		amount = left if i == len(rows) - 1 else flt(total * flt(row.rate) / rates, 2)
+		left = flt(left - amount, 2)
+		result.append({"charge_type": "Actual", "account_head": row.account_head, "description": row.description,
+			"cost_center": row.cost_center, "tax_amount": sign * amount})
+	return result
 
 
 def _us_purchase_tax_line(doc, record, spec, qbo_tax):

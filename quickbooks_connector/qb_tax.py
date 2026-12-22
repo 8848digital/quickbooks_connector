@@ -132,8 +132,48 @@ def sales_line_tax_code(doc, settings):
 	return uk_tax_code(invoice_tax_rate(doc), settings)
 
 
-def apply_sales_tax(payload, doc, settings, qb_tax_code=None):
+def template_tax_code(doc, api):
+	"""
+	The QuickBooks TaxCode the document's Sales Taxes and Charges Template
+	was made from ("QBO - <TaxCode>", qb_tax_masters), when it is an active
+	group code in QuickBooks; else None (#79). Sending it keeps the
+	template's rates in QuickBooks: an edit there calculates the tax with
+	them, and the pull gets one tax line per rate back.
+
+	Example: "QBO - CA-Contra Costa-Alameda-Oakland - UTC" -> TaxCode 6
+	(rates 6.25 + 1 + 3 + 0.5 %), not the setting's code 2 (8 %).
+
+	Parameters:
+		doc (Document, required): The Sales Invoice.
+		api (QuickBooksAPI, optional): QuickBooks client; None skips the lookup.
+
+	Returns:
+		str | None: The TaxCode Id.
+	"""
+	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.qb_tax_masters import TEMPLATE_PREFIX
+
+	template = getattr(doc, "taxes_and_charges", None)
+	if not template or api is None:
+		return None
+	title = frappe.db.get_value("Sales Taxes and Charges Template", template, "title") or ""
+	if not title.startswith(TEMPLATE_PREFIX):
+		return None
+	name = title[len(TEMPLATE_PREFIX):]
+	codes = api.__dict__.get("_tax_codes_by_name")
+	if codes is None:  # QuickBooks ignores WHERE Name on TaxCode (sandbox, 22 Dec): read the list once
+		rows = api.make_request("query", params={"minorversion": MINOR_VERSION,
+			"query": "SELECT * FROM TaxCode MAXRESULTS 1000"}).get("QueryResponse", {}).get("TaxCode", [])
+		codes = api.__dict__["_tax_codes_by_name"] = {row.get("Name"): row for row in rows}
+	code = codes.get(name) or {}
+	return str(code["Id"]) if code.get("TaxGroup") and code.get("Active", True) else None
+
+
+def apply_sales_tax(payload, doc, settings, qb_tax_code=None, api=None):
 	"""Add transaction-level tax fields to an Invoice / CreditMemo payload.
+
+	The TaxCode is the one of the document's "QBO - <TaxCode>" template
+	(template_tax_code, needs api), else the setting US Sales Tax Code.
 
 	qb_tax_code: for AST companies without us_sales_tax_code, the TaxCode Id
 	QuickBooks already put on this transaction (e.g. when amending), if known.
@@ -152,13 +192,13 @@ def apply_sales_tax(payload, doc, settings, qb_tax_code=None):
 		# known code, TotalTax is sent alone and ast_override_update() fixes it
 		# up with the code QuickBooks returns.
 		detail = {}
-		tax_code = getattr(settings, "us_sales_tax_code", None) or qb_tax_code
+		tax_code = template_tax_code(doc, api) or getattr(settings, "us_sales_tax_code", None) or qb_tax_code
 		if tax_code:
 			detail["TxnTaxCodeRef"] = {"value": str(tax_code)}
 		detail["TotalTax"] = us_total_tax(doc)
 		payload["TxnTaxDetail"] = detail
 	else:
-		tax_code = getattr(settings, "us_sales_tax_code", None)
+		tax_code = template_tax_code(doc, api) or getattr(settings, "us_sales_tax_code", None)
 		if not tax_code:
 			frappe.throw(
 				"US Sales Tax Code ID is not set in Quickbooks Setting. "
