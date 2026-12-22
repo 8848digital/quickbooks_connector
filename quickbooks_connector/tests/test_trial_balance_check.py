@@ -82,9 +82,16 @@ class TestQuickBooksSide(unittest.TestCase):
 		self.assertEqual(rtb.qbo_trial_balance(api, D(2026, 12, 22)), {"35": 415.13, "79": -22357.75})
 		self.assertEqual(api.calls[0][1]["end_date"], "2026-12-22")
 
-	def test_profit_and_loss_reads_nested_sections(self):
-		api = FakeAPI({"reports/ProfitAndLoss": pl_report([("79", "Sales", "795.00"), ("86", "Discounts", "-126.18")])})
-		self.assertEqual(rtb.qbo_profit_and_loss(api, D(2026, 12, 1), D(2026, 12, 22)), {"79": 795.0, "86": -126.18})
+	def test_profit_and_loss_reads_nested_sections_debit_positive(self):
+		api = FakeAPI({"reports/ProfitAndLoss": pl_report([("79", "Sales", "795.00"), ("86", "Discounts", "-126.18"),
+			("7", "Advertising", "50.00")])})
+		accounts = {**ACCOUNTS, "86": {"Id": "86", "Name": "Discounts given", "Classification": "Revenue"}}
+		self.assertEqual(rtb.qbo_profit_and_loss(api, D(2026, 12, 1), D(2026, 12, 22), accounts),
+			{"79": -795.0, "86": 126.18, "7": 50.0})  # income is a credit, a discount given a debit
+
+	def test_debit_sign_by_classification(self):
+		self.assertEqual([rtb.debit_sign(ACCOUNTS[i]) for i in ("35", "79", "80", "2", "95")], [1, -1, 1, -1, -1])
+		self.assertEqual(rtb.debit_sign({}), 1)
 
 	def test_fiscal_year_start(self):
 		april = FakeAPI({"preferences": {"Preferences": {"AccountingInfoPrefs": {"FirstMonthOfFiscalYear": "April"}}}})
@@ -100,6 +107,12 @@ class TestQuickBooksSide(unittest.TestCase):
 		self.assertEqual((found["300"]["amount"], found["300"]["number"], found["258"]["type"]),
 			(50.0, "JE-1", "Bill Payment (Check)"))
 		self.assertEqual(api.calls[0][1]["account"], "35")
+
+	def test_general_ledger_of_a_credit_account_is_turned_round(self):
+		api = FakeAPI({"reports/GeneralLedger": gl_report([("2026-12-01", "Invoice", "500", "1001", "100.00"),
+			("2026-12-02", "Credit Memo", "501", "CM-1", "-30.00")])})
+		found = rtb.qbo_transactions(api, "79", D(2026, 12, 1), D(2026, 12, 22), sign=-1)  # income: credit positive
+		self.assertEqual((found["500"]["amount"], found["501"]["amount"]), (-100.0, 30.0))
 
 	def test_general_ledger_is_read_month_by_month(self):
 		api = FakeAPI({"reports/GeneralLedger": gl_report([])})
@@ -129,7 +142,7 @@ class TestCellLimit(unittest.TestCase):
 			return pl_report([("79", "Sales", "10.00")])
 
 		self.assertEqual(rtb.qbo_profit_and_loss(FakeAPI({"reports/ProfitAndLoss": answer}), D(2026, 1, 1),
-			D(2026, 12, 31)), {"79": 20.0})  # both halves added
+			D(2026, 12, 31), ACCOUNTS), {"79": -20.0})  # both halves added
 
 	def test_one_day_is_never_split(self):
 		big = {"Columns": {"Column": [{}] * 8}, "Rows": {"Row": [{"ColData": [{}]}] * 50000}}
@@ -192,7 +205,7 @@ class TestERPNextSide(unittest.TestCase):
 		mapping = {"Sales - UTC": "79", "Ads - UTC": "7"}
 		with mock.patch.object(rtb, "gl_by_account", return_value=self.gl()):
 			erp = rtb.erp_profit_and_loss("US Test Co", D(2026, 12, 1), D(2026, 12, 22), ACCOUNTS, mapping)
-		self.assertEqual(erp, {"Sales - UTC": 700, "Ads - UTC": 50})  # as QuickBooks shows them
+		self.assertEqual(erp, {"Sales - UTC": -700, "Ads - UTC": 50})  # debit minus credit, as QuickBooks after the turn
 
 
 class TestRows(unittest.TestCase):
@@ -213,6 +226,11 @@ class TestRows(unittest.TestCase):
 		self.assertNotIn("Advertising", by_name)  # zero on both sides
 		loose = rows[-1]
 		self.assertEqual((loose["qbo_id"], loose["erp_accounts"], loose["ok"]), (None, ["Loose - UTC"], False))
+
+	def test_opposite_signs_are_a_mismatch(self):
+		rows = rtb.build_rows({"35": 100.0}, {"Checking - UTC": -100.0}, ACCOUNTS, {"Checking - UTC": "35"}, "USD", 0)
+		self.assertEqual((rows[0]["quickbooks"], rows[0]["erpnext"], rows[0]["diff"], rows[0]["ok"]),
+			(100.0, -100.0, -200.0, False))
 
 	def test_zero_rows_on_request(self):
 		rows = rtb.build_rows({"7": 0.0}, {}, ACCOUNTS, {}, "USD", 1)
@@ -288,6 +306,27 @@ class TestDocuments(unittest.TestCase):
 		self.assertEqual((by_name["400"]["side"], by_name["400"]["note"]), ("QuickBooks only", "not in ERPNext (not pulled yet)"))
 		self.assertNotIn("ACC-PAY-1", by_name)  # same amount in both
 
+	def test_opposite_signs_on_a_document_are_a_difference(self):
+		erp = {("Journal Entry", "ACC-JV-7"): 100.0}  # a debit in ERPNext
+		qbo = {"700": {"type": "Journal Entry", "id": "700", "date": "2026-12-05", "number": "JV-7", "amount": -100.0}}
+		with mock.patch.object(rtb, "erp_vouchers", return_value=erp), \
+				mock.patch.object(rtb, "qbo_transactions", return_value=qbo), \
+				mock.patch.object(rtb, "qbo_ids_of", return_value={("Journal Entry", "ACC-JV-7"): {"700"}}), \
+				mock.patch.object(rtb, "docs_of_qbo", return_value={}):
+			docs, counts = rtb.documents(None, "US Test Co", {"qbo_id": "35", "erp_accounts": ["Checking - UTC"]},
+				D(2026, 12, 1), D(2026, 12, 22))
+		self.assertEqual(counts["amount"], 1)
+		self.assertEqual((docs[0]["side"], docs[0]["erpnext"], docs[0]["quickbooks"]), ("Different amount", 100.0, -100.0))
+
+	def test_same_credit_on_an_income_account_matches(self):
+		api = FakeAPI({"reports/GeneralLedger": gl_report([("2026-12-01", "Invoice", "500", "1001", "100.00")])})
+		with mock.patch.object(rtb, "erp_vouchers", return_value={("Sales Invoice", "ACC-SINV-1"): -100.0}), \
+				mock.patch.object(rtb, "qbo_ids_of", return_value={("Sales Invoice", "ACC-SINV-1"): {"500"}}), \
+				mock.patch.object(rtb, "docs_of_qbo", return_value={}):
+			docs, counts = rtb.documents(api, "US Test Co", {"qbo_id": "79", "erp_accounts": ["Sales - UTC"]},
+				D(2026, 12, 1), D(2026, 12, 22), sign=rtb.debit_sign(ACCOUNTS["79"]))
+		self.assertEqual((docs, counts["amount"]), ([], 0))
+
 	def test_list_is_capped_largest_first(self):
 		erp = {("Journal Entry", f"JV-{i}"): float(i) for i in range(1, 50)}
 		with mock.patch.object(rtb, "erp_vouchers", return_value=erp), \
@@ -329,7 +368,8 @@ class TestCheck(unittest.TestCase):
 	def test_profit_and_loss_without_documents(self):
 		result = rtb.check("US Test Co", kind=rtb.PROFIT_AND_LOSS, from_date="2026-12-01", to_date="2026-12-22",
 			show_documents=0, api=self.api, settings=self.settings)
-		self.assertEqual(result["rows"][0]["diff"], -50.0)  # ERPNext 650 vs QuickBooks 700
+		row = result["rows"][0]
+		self.assertEqual((row["quickbooks"], row["erpnext"], row["diff"]), (-700.0, -650.0, 50.0))  # credits
 		self.assertFalse(any(c[0] == "reports/GeneralLedger" for c in self.api.calls))
 
 	def test_reconcile_section_survives_a_failure(self):

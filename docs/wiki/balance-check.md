@@ -119,7 +119,7 @@ bench --site <your site> execute quickbooks_connector.reconcile_trial_balance.ru
 | | QuickBooks | ERPNext |
 |---|---|---|
 | Trial Balance | **Trial Balance** report as of the date, in the home currency. Balance sheet accounts since the start; income and expense accounts for the fiscal year to date. | General ledger, company currency: balance sheet accounts up to the date; income and expense accounts from the start of the **QuickBooks** fiscal year. Earlier years' profit is added to the QuickBooks **Retained Earnings** line. |
-| Profit and Loss | **Profit and Loss** report for the range | Income and expense accounts in the range, with the same signs (income and expense both positive) |
+| Profit and Loss | **Profit and Loss** report for the range | Income and expense accounts in the range |
 
 Accounts are matched as in the rest of the connector: **Account Links** in Quickbooks Setting, the Entity Map, the account's QuickBooks ID, then the same name. Several ERPNext accounts linked to one QuickBooks account are added together on one line. An ERPNext account linked to no QuickBooks account gets a line of its own.
 
@@ -141,7 +141,7 @@ Foreign-currency accounts are compared in the home currency (the Trial Balance h
 Trial Balance: 58 match, 2 mismatch
 ```
 
-The amounts are debit minus credit: income and liabilities are negative. In the report each difference is followed by its documents, with a link to the ERPNext document.
+Both sides are signed the same way, debit positive and credit negative, so income and liabilities are negative (in both checks). QuickBooks shows income, liabilities and equity as positive in its own reports; the check turns them round first. A debit of 100 in one system against a credit of 100 in the other is a difference of 200, never a match. In the report each difference is followed by its documents, with a link to the ERPNext document.
 
 | Likely cause | What it means | What to do |
 |---|---|---|
