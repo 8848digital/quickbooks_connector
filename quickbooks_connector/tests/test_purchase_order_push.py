@@ -169,6 +169,14 @@ class TestPayload(Base):
 		with self.assertRaisesRegex(frappe.ValidationError, "Supplier Tim Philip Masonry is not in QuickBooks"):
 			pop.build_payload(make_po(), FakeAPI(), self.settings)
 
+	def test_lines_follow_the_row_expense_account(self):
+		with mock.patch("quickbooks_connector.api._row_expense_account_id", return_value="90"), \
+				mock.patch("quickbooks_connector.api._qbo_item_expense_account", return_value="80"):
+			pump, fountain = pop.build_payload(make_po(), FakeAPI(), self.settings)["Line"]
+		self.assertEqual((pump["DetailType"], pump["AccountBasedExpenseLineDetail"]["AccountRef"], pump["Description"]),
+			("AccountBasedExpenseLineDetail", {"value": "90"}, "PUMP: PUMP desc (4 x 10.00)"))
+		self.assertEqual(fountain["AccountBasedExpenseLineDetail"]["AccountRef"], {"value": "90"})
+
 	def test_no_terms_no_memo(self):
 		self.assertNotIn("Memo", pop.build_payload(make_po(terms=None), FakeAPI(), self.settings))
 

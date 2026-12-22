@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 22 Dec 2026: Bill lines on the ERPNext row's account (0.9.1)
+
+- **Fixed:** a Bill, Vendor Credit, Expense or Purchase Order line now lands on the same account as the ERPNext row's **Expense Account**. Before, an item line took the QuickBooks item's expense account, and an account line the first expense account linked to QuickBooks, so the QuickBooks P&L could differ from ERPNext. An item line is kept when the QuickBooks item books to the row's account; otherwise the row goes as an account line on its account, with quantity × rate in the description. Rows on asset accounts (Office Equipment, Prepaid Expenses) go on that account, so an asset is never booked as an expense. Rows on stock and clearing accounts (type Stock, Stock / Asset Received But Not Billed, the company's inventory account) are sent as before: ERPNext owns stock. See [Item lines or account lines](purchase-invoice-and-debit-notes.md#item-lines-or-account-lines).
+- **Docs:** an invoice line can't carry its own income account in QuickBooks (it comes from the item): keep item income accounts aligned ([Limitations](limitations-and-roadmap.md)). The go-live runbook asks to set the company's Default Expense Account and Item Defaults first.
+
 ## 22 Dec 2026: Purchase Orders sent to QuickBooks (0.9.0)
 
 - **New:** a submitted Purchase Order can be sent to QuickBooks as a **Purchase Order**: supplier, items, quantities, rates, expected date, ship-to, terms as the memo, currency, classes and location, taxes and charges as on a bill. New setting **Auto Push Purchase Order on Submit** (off by default), a **QuickBooks > Push to QuickBooks** button and a list action for many orders. The total check covers it. See [Purchase orders](purchase-orders.md).

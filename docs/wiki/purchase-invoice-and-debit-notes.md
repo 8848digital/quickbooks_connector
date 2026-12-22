@@ -18,10 +18,17 @@ In the **Purchase Invoice list**, the status indicator stays ERPNext's own (Paid
 
 ### Item lines or account lines
 
+Each line is booked to the same account as in ERPNext: the row's **Expense Account**, mapped to its QuickBooks account (Account Links, else an account with the same name, else a new one). QuickBooks books an item line to the **item's** expense account, not to an account on the line, so:
+
 | ERPNext row | QuickBooks bill line |
 |---|---|
-| Item that is in QuickBooks **and** has an expense account there | Item line (the item, quantity and price) |
-| Any other row | Account line on the expense account |
+| Item in QuickBooks whose expense account **is** the row's account | Item line (the item, quantity and price) |
+| Item in QuickBooks with another expense account | Account line on the row's account. Description: item name, description and quantity × rate, for example `Pump: Garden pump (4 x 10.00)` |
+| Item that is not in QuickBooks, or can't be purchased there | Account line on the row's account |
+| Row on an **asset** account (a laptop on *Office Equipment*, a prepaid on *Prepaid Expenses*) | Account line on that asset account, so an asset is never booked as an expense in QuickBooks |
+| Row on a **stock or clearing** account: account type *Stock*, *Stock Received But Not Billed* or *Asset Received But Not Billed*, or the company's inventory / received-but-not-billed accounts | As before: item line when the item can be purchased in QuickBooks, else the default expense account. ERPNext owns stock and Purchase Receipts are not synced, so a line on these accounts would leave a balance in QuickBooks that never clears. |
+
+The same rule applies to debit notes (Vendor Credits), paid invoices (Expenses) and [Purchase orders](purchase-orders.md). To keep item lines, give each QuickBooks item the same expense account as the ERPNext item.
 
 ### Discount, charges, rounding and write-off (US)
 

@@ -114,7 +114,7 @@ def build_payload(po, api, settings):
 		dict: The payload (without Id / SyncToken).
 	"""
 	from quickbooks_connector import qb_classes, qb_currency, qb_masters, qb_tax, qb_totals
-	from quickbooks_connector.api import _purchase_item_id, get_qb_expense_account_id
+	from quickbooks_connector.api import _purchase_row_line, get_qb_expense_account_id
 
 	qb_masters.ensure_purchase_masters(po, api)
 	vendor_id = frappe.db.get_value("Supplier", po.supplier, "quickbooks_id")
@@ -129,8 +129,8 @@ def build_payload(po, api, settings):
 	tax_code = qb_tax.expense_line_tax_code(po, settings)
 	lines = []
 	for row in po.items:
-		line = qb_tax.purchase_line(row, account_id, tax_code, qb_totals.purchase_amount(row, po, settings),
-			f"{row.item_code}: {row.description or row.item_name or ''}", _purchase_item_id(row))
+		line = _purchase_row_line(row, account_id, tax_code, qb_totals.purchase_amount(row, po, settings),
+			f"{row.item_code}: {row.description or row.item_name or ''}", api, settings)
 		lines.append(qb_classes.add_line_class(line, row, api, classes))
 	if not lines:
 		frappe.throw(_("Purchase Order {0} has no items").format(po.name))

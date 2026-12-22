@@ -112,6 +112,12 @@ Check: `bench --site <site> execute quickbooks_connector.reconcile.run` lists ea
 | Income Account ID for New Items / Expense Account ID for New Items | QuickBooks account IDs for items created from ERPNext. Blank: *Sales of Product Income* / the account bills use. |
 | Tax accounts | **Sync > Sync Tax Masters** (US) creates one tax account per QuickBooks tax rate and a `QBO - <tax code>` template per tax code, reusing accounts that already exist. Run it once before the import. |
 
+**Expense accounts on purchases.** Set these in ERPNext before go-live, so every Purchase Invoice and Purchase Order row gets the right **Expense Account**:
+
+- **Company > Default Expense Account**: ERPNext sets it to *Cost of Goods Sold* on a new company. Change it to the client's usual purchase expense account.
+- **Item > Item Defaults** (or **Item Group > Item Defaults**): a row for this company with the item's **Default Expense Account** (and **Default Income Account**), for every item bought or sold.
+- In QuickBooks, give each item the same expense and income accounts. A bill line on another account than the item's is sent as an account line (#75); an invoice line always uses the item's income account.
+
 ### 2.5 Classes and locations: decide before the import
 
 | Decision | Then |

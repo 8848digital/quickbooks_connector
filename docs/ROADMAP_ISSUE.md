@@ -8,7 +8,7 @@ The text of the roadmap issue on GitHub. Edit it here first, then copy it to the
 What the QuickBooks Online Accounting API supports that the connector does not use yet, from the 18 Dec 2026 review. Each item gets its own issue before work starts; tick it here when its PR is merged.
 
 **Accounting**
-- [ ] **Trial balance check**: compare QuickBooks `reports/TrialBalance` (and Profit and Loss) with the ERPNext Trial Balance per account, next to today's party and bank balance check.
+- [ ] **Trial balance check**: compare QuickBooks `reports/TrialBalance` (and Profit and Loss) with the ERPNext Trial Balance per account, next to today's party and bank balance check. It also finds sales booked to another income account: a QuickBooks invoice line takes its income account from the item, so a QuickBooks item whose income account differs from the ERPNext row's account shows up here (#75).
 - [ ] **Webhooks** for an instant pull, built in the **CloudEvents** format Intuit is moving all apps to; the 5-minute pull stays as the fallback.
 - [ ] **Batch API**: up to 30 operations per call, for the first import and bulk push (fewer calls, faster).
 - [ ] **Inventory**: QuickBooks Inventory items, quantity on hand and cost of goods sold. Today ERPNext owns stock (GO_LIVE_RUNBOOK 2.6). The **InventoryAdjustment** endpoint (released September 2024; US QuickBooks Plus and Advanced; we send minorversion 75) could carry Stock Reconciliation / Stock Entry, if the decision changes.
