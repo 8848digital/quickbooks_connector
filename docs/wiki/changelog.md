@@ -2,6 +2,12 @@
 
 What changed in the connector, newest first.
 
+## 22 Dec 2026: Pushed invoices are not amended after a payment (0.9.3)
+
+- **Fixed:** a Sales Invoice made in ERPNext with freight (a charge row in Sales Taxes and Charges) or a rounding adjustment, and a Purchase Invoice with a write-off, was cancelled and amended (or flagged *Has Payments*) by the next pull after a payment was applied in QuickBooks, as if it had been edited there ("lines, tax"). The edit check now counts the lines the push adds as the rows they come from, compares the tax without the charges, and the total as sent. A real edit is still found. US region only, as the lines themselves. (#70)
+- **Fixed:** an amendment from QuickBooks turned the freight into an item row *ERPNext charge - Freight and Forwarding Charges* and the template's tax rows into one row. Now the freight is a taxes-table row on its account again, and when the tax, charges and discount did not change in QuickBooks, the amendment keeps the template, the tax rows and the discount of the cancelled invoice. See [Edits, voids and deletes](edits-voids-and-deletes.md). (#70)
+- Invoices already amended this way (for example ACC-SINV-2026-00299-1, ACC-SINV-2026-00330-1) are not changed: amend them by hand if the tax split matters.
+
 ## 22 Dec 2026: Journal entries made in ERPNext follow edits in QuickBooks (0.9.2)
 
 - **Fixed:** a Journal Entry made in ERPNext and pushed to QuickBooks was never updated when its QuickBooks journal was edited: every pull skipped it as "own push from ERPNext Journal Entry". Now an edit of an amount, account, name or date cancels and amends it ("-1"), keeping the ERPNext remark, cost centers and accounts of the unchanged rows; any other edit only updates the sync token. A Journal Entry with rows that reference invoices or bills gets a Sync Issue *Has Payments* instead (amend it by hand). Deletes and voids are unchanged. See [Journal Entry](journal-entry.md#3-quickbooks--erpnext). (#78)

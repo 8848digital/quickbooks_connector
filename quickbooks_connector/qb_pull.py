@@ -38,6 +38,7 @@ from frappe.utils import add_days, add_to_date, flt, get_datetime, get_system_ti
 
 from quickbooks_connector import qb_classes, qb_refund_receipts, qb_sales_receipts, qb_tax_masters
 from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.qb_totals import CHARGE_ITEM_PREFIX
 
 PAGE_SIZE = 100
 OVERLAP_MINUTES = 5
@@ -964,8 +965,13 @@ class PullContext:
 		income_account = self.settings.get("default_income_account") or frappe.get_cached_value(
 			"Company", self.company, "default_income_account"
 		)
+		charges = []
 		for line in record.get("Line", []):
 			kind = line.get("DetailType")
+			charge = self.charge_row(line, sign) if spec.selling else None
+			if charge:
+				charges.append(charge)
+				continue
 			if kind in ("SalesItemLineDetail", "ItemBasedExpenseLineDetail"):
 				detail = line[kind]
 				qty = flt(detail.get("Qty")) or 1
@@ -1021,10 +1027,40 @@ class PullContext:
 			if not spec.selling:
 				row.update({"category": "Total", "add_deduct_tax": "Add"})
 			doc.append("taxes", row)
+		for row in charges:
+			doc.append("taxes", row)
+		if amended_from and spec.selling:
+			keep_erpnext_taxes(doc, frappe.get_doc(spec.doctype, amended_from), record)
 		qb_classes.apply_to_pulled(doc, record, self)
 		if spec.entity in qb_sales_receipts.POS_ENTITIES:
 			qb_sales_receipts.add_payment(self, doc, record, currency, sign)
 		return doc
+
+	def charge_row(self, line, sign):
+		"""
+		The taxes-table row for a line on an "ERPNext charge - <account>"
+		item (qb_totals.charge_item: a charge or the rounding the push sent),
+		or None for any other line. The account is the ERPNext account of that
+		name, else the account of the item's QuickBooks income account.
+
+		Parameters:
+			line (dict, required): A QuickBooks sales line.
+			sign (int, required): -1 for a return, else 1.
+
+		Returns:
+			dict | None: The row (charge type Actual).
+		"""
+		label = charge_label(line)
+		if not label:
+			return None
+		account = frappe.db.get_value("Account", {"company": self.company, "account_name": label, "is_group": 0})
+		ref = (line.get("SalesItemLineDetail") or {}).get("ItemAccountRef")
+		if not account and ref:
+			account = self.ensure_expense_account(ref)
+		if not account:
+			return None
+		return {"charge_type": "Actual", "account_head": account, "description": line.get("Description") or label,
+			"tax_amount": sign * flt(line.get("Amount"))}
 
 	# kept for callers/tests of the invoice-only version
 	def build_sales_invoice(self, record, amended_from=None):
@@ -1188,10 +1224,18 @@ def _line_key(row_item_code):
 def financial_changes(doc, record, spec=None):
 	"""Names of the financial differences between an ERPNext document and the
 	QuickBooks record; empty when only memo / notes / email changed.
-	Amounts are compared without sign (returns are negative in ERPNext)."""
+	Amounts are compared without sign (returns are negative in ERPNext).
+
+	The lines the push adds below the items (#70, qb_totals) are not item
+	rows in ERPNext: on a sales document the "ERPNext charge - <account>"
+	lines are compared with the charge rows and the rounding; on a bill the
+	account lines with the item rows (after the discount), the charge rows,
+	the rounding and the write-off, by amount. The tax leaves out the charge
+	rows, and the total is the one the push sends (rounded, less the
+	write-off)."""
 	spec = spec or SPECS["Invoice"]
 	changes = []
-	qbo_lines = []
+	qbo_lines, qbo_charges = [], []
 	qbo_tax = _money((record.get("TxnTaxDetail") or {}).get("TotalTax"))
 	tax_line = _us_purchase_tax_line(doc, record, spec, qbo_tax)
 	if tax_line:
@@ -1200,17 +1244,26 @@ def financial_changes(doc, record, spec=None):
 		if line is tax_line:
 			continue
 		kind = line.get("DetailType")
-		if kind in ("SalesItemLineDetail", "ItemBasedExpenseLineDetail"):
+		if spec.selling and charge_label(line):
+			qbo_charges.append(_money(line.get("Amount")))
+		elif kind in ("SalesItemLineDetail", "ItemBasedExpenseLineDetail"):
 			detail = line[kind]
 			qbo_lines.append((str(detail["ItemRef"]["value"]), _money(detail.get("Qty") or 1), _money(line.get("Amount"))))
 		elif kind == "AccountBasedExpenseLineDetail":
 			qbo_lines.append(("account", 1.0, _money(line.get("Amount"))))
-	erp_lines = [(_line_key(r.item_code), _money(r.qty), _money(r.amount)) for r in doc.items]
-	if sorted(qbo_lines) != sorted(erp_lines):
+	rows = [r for r in doc.items if not str(r.item_code or "").startswith(CHARGE_ITEM_PREFIX)]
+	charges = _erp_charges(doc, spec)
+	if spec.selling:
+		erp_lines = [(_line_key(r.item_code), _money(r.qty), _money(r.amount)) for r in rows]
+		lines_changed = sorted(qbo_lines) != sorted(erp_lines) or sorted(qbo_charges) != sorted(charges)
+	else:
+		erp_amounts = [_money(_purchase_row_amount(r, doc)) for r in rows] + charges
+		lines_changed = sorted(line[2] for line in qbo_lines) != sorted(erp_amounts)
+	if lines_changed:
 		changes.append("lines")
-	if abs(qbo_tax - _money(doc.total_taxes_and_charges)) > 0.01:
+	if abs(qbo_tax - erp_tax(doc)) > 0.01:
 		changes.append("tax")
-	if abs(_money(record.get("TotalAmt")) - _money(doc.grand_total)) > 0.01:
+	if abs(_money(record.get("TotalAmt")) - erp_total(doc, spec)) > 0.01:
 		changes.append("total")
 	currency = (record.get("CurrencyRef") or {}).get("value")
 	if currency and currency != doc.currency:
@@ -1226,6 +1279,177 @@ def financial_changes(doc, record, spec=None):
 	if spec.entity in qb_refund_receipts.REFUND_ENTITIES and qb_refund_receipts.refund_account_changed(doc, record):
 		changes.append("refund account")
 	return changes
+
+
+def charge_label(line):
+	"""
+	The account label of a QuickBooks sales line on an "ERPNext charge -
+	<account>" item (qb_totals.charge_item), or None.
+
+	Parameters:
+		line (dict, required): A QuickBooks line.
+
+	Returns:
+		str | None: For example "Freight and Forwarding Charges".
+	"""
+	if line.get("DetailType") != "SalesItemLineDetail":
+		return None
+	name = (((line.get("SalesItemLineDetail") or {}).get("ItemRef") or {}).get("name") or "")
+	return name[len(CHARGE_ITEM_PREFIX):].strip() or None if name.startswith(CHARGE_ITEM_PREFIX) else None
+
+
+def _erp_charges(doc, spec):
+	"""
+	The amounts the push sends below the item rows, positive: charge rows of
+	the taxes table, the rounding, a bill's write-off, and item rows on an
+	"ERPNext charge" item (made by an older pull).
+
+	Parameters:
+		doc (Document, required): The ERPNext document.
+		spec (Spec, required): The pull spec.
+
+	Returns:
+		list: The amounts.
+	"""
+	from quickbooks_connector import qb_totals
+
+	amounts = [_money(r.amount) for r in doc.items if str(r.item_code or "").startswith(CHARGE_ITEM_PREFIX)]
+	if not getattr(doc, "taxes", None) and not flt(getattr(doc, "rounding_adjustment", 0)) \
+			and not flt(getattr(doc, "write_off_amount", 0)):
+		return amounts
+	if not extras_pushed():
+		return amounts
+	amounts += [_money(qb_totals.charge_amount(row, doc)) for row in qb_totals.charge_rows(doc)]
+	if flt(getattr(doc, "rounding_adjustment", 0)) and not flt(getattr(doc, "disable_rounded_total", 0)):
+		amounts.append(_money(doc.rounding_adjustment))
+	if not spec.selling and flt(getattr(doc, "write_off_amount", 0)):
+		amounts.append(_money(doc.write_off_amount))
+	return amounts
+
+
+def _purchase_row_amount(row, doc):
+	"""
+	The amount of a bill line pushed for a Purchase Invoice row: after the
+	Additional Discount when there is one (qb_totals.purchase_amount).
+
+	Parameters:
+		row (Document, required): The Purchase Invoice Item.
+		doc (Document, required): The Purchase Invoice.
+
+	Returns:
+		float: The amount.
+	"""
+	if flt(getattr(doc, "discount_amount", 0)) and getattr(row, "net_amount", None) is not None:
+		return flt(row.net_amount)
+	return flt(row.amount)
+
+
+def erp_tax(doc):
+	"""
+	The tax of an ERPNext document as QuickBooks shows it, positive: the
+	taxes table without its charge rows (freight, handling), which the push
+	sends as lines.
+
+	Parameters:
+		doc (Document, required): The ERPNext document.
+
+	Returns:
+		float: The tax.
+	"""
+	from quickbooks_connector import qb_totals
+
+	if not getattr(doc, "taxes", None) or not extras_pushed():
+		return _money(doc.total_taxes_and_charges)
+	total = flt(doc.total_taxes_and_charges) * qb_totals.sign(doc)
+	total -= sum(qb_totals.charge_amount(row, doc) for row in qb_totals.charge_rows(doc))
+	return _money(total)
+
+
+def erp_total(doc, spec=None):
+	"""
+	The total of an ERPNext document as the push sends it, positive: the
+	rounded total when there is one, less a bill's write-off.
+
+	Parameters:
+		doc (Document, required): The ERPNext document.
+		spec (Spec, optional): The pull spec; from the doctype when not given.
+
+	Returns:
+		float: The total.
+	"""
+	selling = spec.selling if spec else getattr(doc, "doctype", "Sales Invoice") != "Purchase Invoice"
+	rounded = flt(getattr(doc, "rounded_total", 0)) if not flt(getattr(doc, "disable_rounded_total", 0)) else 0
+	write_off = 0 if selling else flt(getattr(doc, "write_off_amount", 0))
+	if not (rounded or write_off) or not extras_pushed():
+		return _money(doc.grand_total)
+	return _money(abs(rounded or flt(doc.grand_total)) - abs(write_off))
+
+
+def extras_pushed():
+	"""
+	Whether the push sends the lines below the items (charges, rounding,
+	write-off) and the rounded total: US region only (qb_totals.applies).
+
+	Returns:
+		bool: True for the US region.
+	"""
+	from quickbooks_connector import qb_totals
+	from quickbooks_connector.api import get_settings
+
+	return qb_totals.applies(get_settings())
+
+
+def keep_erpnext_taxes(doc, original, record):
+	"""
+	An amendment from QuickBooks keeps the Sales Taxes and Charges Template,
+	the taxes table and the discount of the cancelled invoice when QuickBooks
+	has the same tax, charges and discount, and ERPNext works out the same
+	total from them. Otherwise the rows from QuickBooks stay (one Actual row
+	per tax rate, charges as Actual rows).
+
+	Example: ACC-SINV-2026-00330 (four California rows, freight 15, discount
+	20 on the grand total) edited in QuickBooks: the amendment has the same
+	template, rows and discount.
+
+	Parameters:
+		doc (Document, required): The amendment built from QuickBooks; changed in place.
+		original (Document, required): The cancelled invoice.
+		record (dict, required): The QuickBooks record.
+
+	Returns:
+		bool: True when the ERPNext taxes were kept.
+	"""
+	from quickbooks_connector import qb_totals
+
+	if not original.get("taxes"):
+		return False
+	qbo_tax = _money((record.get("TxnTaxDetail") or {}).get("TotalTax"))
+	qbo_charges = sorted(_money(line.get("Amount")) for line in record.get("Line", []) if charge_label(line))
+	qbo_discount = _money(sum(flt(line.get("Amount")) for line in record.get("Line", [])
+		if line.get("DetailType") == "DiscountLineDetail"))
+	if abs(qbo_tax - erp_tax(original)) > 0.01 or qbo_charges != sorted(_erp_charges(original, SPECS["Invoice"])) \
+			or abs(qbo_discount - _money(qb_totals.sales_discount(original))) > 0.01:
+		return False
+	pulled = ([r.as_dict() for r in doc.taxes], doc.get("apply_discount_on"), doc.get("discount_amount"))
+	doc.set("taxes", [])
+	for row in original.taxes:
+		doc.append("taxes", {field: row.get(field) for field in KEPT_TAX_FIELDS if row.get(field) is not None})
+	for field in ("taxes_and_charges", "tax_category", "apply_discount_on", "additional_discount_percentage",
+			"discount_amount", "additional_discount_account", "disable_rounded_total"):
+		doc.set(field, original.get(field))
+	try:
+		doc.calculate_taxes_and_totals()
+		kept = abs(erp_total(doc) - _money(record.get("TotalAmt"))) <= 0.01
+	except Exception:
+		frappe.clear_messages()
+		kept = False
+	if not kept:
+		doc.set("taxes", [])
+		for row in pulled[0]:
+			doc.append("taxes", {k: v for k, v in row.items() if k in KEPT_TAX_FIELDS and v is not None})
+		doc.update({"taxes_and_charges": None, "additional_discount_percentage": 0, "disable_rounded_total": 1,
+			"apply_discount_on": pulled[1], "discount_amount": pulled[2]})
+	return kept
 
 
 def _us_purchase_tax_line(doc, record, spec, qbo_tax):
@@ -1250,6 +1474,10 @@ def _us_purchase_tax_line(doc, record, spec, qbo_tax):
 	return next((line for line in record.get("Line", []) if line.get("DetailType") == "AccountBasedExpenseLineDetail"
 		and (line.get("Description") or "").strip() == "Sales tax"), None)
 
+
+# taxes-table fields an amendment copies from the cancelled invoice (keep_erpnext_taxes)
+KEPT_TAX_FIELDS = ("charge_type", "row_id", "account_head", "description", "rate", "tax_amount", "cost_center",
+	"included_in_print_rate", "included_in_paid_amount", "dont_recompute_tax", "category", "add_deduct_tax")
 
 FRACTION_UOM = "QuickBooks Unit"
 
@@ -1328,7 +1556,7 @@ def check_totals(doc, record):
 	Adds a Comment per difference and returns the messages (empty: match)."""
 	messages = []
 	qb_total_tax = _money((record.get("TxnTaxDetail") or {}).get("TotalTax"))
-	erp_total_tax = _money(doc.total_taxes_and_charges)
+	erp_total_tax = erp_tax(doc)  # without the charge rows (freight), which are lines in QuickBooks
 	if abs(qb_total_tax - erp_total_tax) > 0.01:
 		messages.append(_("Tax check: QuickBooks TotalTax is {0} but the tax rows add up to {1}.").format(
 			qb_total_tax, erp_total_tax))
