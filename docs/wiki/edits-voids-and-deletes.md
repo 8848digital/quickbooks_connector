@@ -16,6 +16,10 @@ When a document that is already in ERPNext is edited, voided or deleted in Quick
 
 Nothing is sent back to QuickBooks: QuickBooks already has the change.
 
+**Documents made in ERPNext (US region).** The push adds lines that are not item rows in ERPNext: freight and other charges (*ERPNext charge - <account>* lines on invoices, account lines on bills), the rounding adjustment and a bill's write-off. The edit check counts them as those rows, compares the tax without the charge rows, and the total as the push sends it (rounded total, less the write-off). So a payment or credit applied in QuickBooks, which only raises the SyncToken, does not amend the document. (#70)
+
+**What an amendment from QuickBooks keeps.** A line on an *ERPNext charge - <account>* item comes back as a **Sales Taxes and Charges** row (Actual) on that account, not as an item row. When the tax, the charges and the discount in QuickBooks are the same as on the cancelled invoice, the amendment keeps its **Sales Taxes and Charges Template**, its tax rows (for example four California rows) and its discount. When they changed, the tax comes from QuickBooks as one Actual row per tax rate.
+
 ## 2. Example: edit a paid invoice
 
 Sunrise Landscaping's invoice (HOSE-01 × 2) was pulled, and a $100 payment on it was pulled too.
