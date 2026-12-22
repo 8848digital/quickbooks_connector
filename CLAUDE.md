@@ -4,6 +4,8 @@ This file documents the agent skills available in this repository and the
 canonical structure of a custom Frappe application used in this project.
 Read this file at the start of every session that involves Frappe development.
 
+No AI attribution in commits, issues or PRs; author is sonu8848.
+
 All paths below are **relative to this file** (the skills repo root).
 To resolve any path dynamically in Python:
 
