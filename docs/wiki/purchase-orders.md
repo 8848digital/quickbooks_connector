@@ -11,7 +11,7 @@ QuickBooks has purchase orders only in **QuickBooks Online Plus** and **Advanced
 | ERPNext Purchase Order | QuickBooks Purchase Order |
 |---|---|
 | Supplier | Vendor. A missing vendor is created first when **Create missing masters in QuickBooks** is on. |
-| Items: item, description, quantity, rate | One line per item, as on a bill. An item that QuickBooks can't buy goes on an account line (the expense account). |
+| Items: item, description, quantity, rate, expense account | One line per item, on the row's expense account, as on a bill ([Item lines or account lines](purchase-invoice-and-debit-notes.md#item-lines-or-account-lines)). |
 | Taxes, charges, rounding (US) | Sent as on a bill: a sales tax line, one line per charge, a rounding line. |
 | **Date** | Purchase order date |
 | **Required By** | Due date (expected date) |

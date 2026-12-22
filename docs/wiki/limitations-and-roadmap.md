@@ -17,6 +17,7 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | Multicurrency can't be turned off once on. | Test on a sandbox first. |
 | A **Bill** or **Vendor Credit** has no discount line. | Each line is sent after the invoice discount. |
 | An invoice line always needs an item. | Freight and other charges go on a service item **ERPNext charge - <account>**, made when first needed. |
+| An **invoice line can't carry its own income account**: the income account comes from the QuickBooks item. | Keep item income accounts aligned: the QuickBooks item's income account should be the ERPNext row's income account, or sales land on different accounts in the two P&Ls. (Bill lines are moved to the row's account; see [Purchase Invoice](purchase-invoice-and-debit-notes.md#item-lines-or-account-lines).) |
 | A **bill can't be linked to a purchase order** through the API (the link is refused or dropped). | The purchase order is **closed** when the ERPNext order is fully billed, and its note lists the bills. See [Purchase orders](purchase-orders.md). |
 | **Purchase orders** need QuickBooks Online Plus or Advanced, with purchase orders turned on. | Without them the push stops with a Sync Issue that says so. |
 | QuickBooks has **no receipt record** for goods received. | Purchase Receipts are not sent; **% Received** is only in ERPNext. |
