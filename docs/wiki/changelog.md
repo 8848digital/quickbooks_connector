@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 22 Dec 2026: The tax template survives an edit in QuickBooks (0.9.4)
+
+- **Fixed:** every taxed US invoice was sent with the setting's **US Sales Tax Code ID** (on the sandbox code 2, *California*, one rate of 8 %), whatever its template. After an edit in QuickBooks, QuickBooks calculated the tax again at that rate, and the pull put it on one row (`California - UTC`) without the template. Now an invoice whose template came from QuickBooks (`QBO - <tax code>`) sends that tax code, so QuickBooks keeps the template's rates.
+- **Fixed:** the pull sets the template of the QuickBooks tax code and puts each tax line on its rate's account in the template's order. An amendment of an invoice pushed before this version keeps its template; QuickBooks' tax total is split over its rows by rate. See [US sales tax](us-sales-tax.md#5-tax-on-invoices-pulled-from-quickbooks). (#79)
+
 ## 22 Dec 2026: Pushed invoices are not amended after a payment (0.9.3)
 
 - **Fixed:** a Sales Invoice made in ERPNext with freight (a charge row in Sales Taxes and Charges) or a rounding adjustment, and a Purchase Invoice with a write-off, was cancelled and amended (or flagged *Has Payments*) by the next pull after a payment was applied in QuickBooks, as if it had been edited there ("lines, tax"). The edit check now counts the lines the push adds as the rows they come from, compares the tax without the charges, and the total as sent. A real edit is still found. US region only, as the lines themselves. (#70)
