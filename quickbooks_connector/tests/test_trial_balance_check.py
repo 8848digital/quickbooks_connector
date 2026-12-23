@@ -328,6 +328,14 @@ class TestCauses(unittest.TestCase):
 			"1 QuickBooks transaction(s) not in ERPNext (records not pulled yet)",
 			"5 QuickBooks transaction(s) booked on another account in ERPNext", "1 document(s) with a different amount"])
 
+	def test_profit_and_loss_account_linked_to_a_balance_sheet_account(self):
+		accounts = {**ACCOUNTS, "39": {"Id": "39", "Name": "Depreciation", "Classification": "Asset", "AccountType": "Fixed Asset"}}
+		row = {**rtb.make_row("39", "Truck:Depreciation", ["Dep - UTC"], "USD", 0, 300), "erp_accounts": ["Dep - UTC"]}
+		with mock.patch.object(frappe, "get_cached_value", side_effect=lambda dt, n, f: "Profit and Loss"
+				if f == "report_type" else None):
+			causes = rtb.causes(row, accounts["39"], "USD", frappe._dict(stock=set(), exchange=set(), round_off=None))
+		self.assertTrue(causes[0].startswith("linked across statements"))
+
 	def test_no_known_cause(self):
 		self.assertEqual(self.cause({"erp_accounts": ["Ads - UTC"]}, qbo_id="7"),
 			["no known cause: compare the account in both general ledgers"])

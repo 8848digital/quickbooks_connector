@@ -657,6 +657,9 @@ def causes(row, qbo_account, home, context):
 	if qbo_account.get("AccountType") == "Cost of Goods Sold" or qbo_account.get("AccountSubType") == "Inventory" \
 			or types & set(STOCK_ACCOUNT_TYPES) or set(row["erp_accounts"]) & context.stock:
 		out.append(_("stock / cost of goods sold: owned by ERPNext, not synced (go-live runbook 2.6)"))
+	if qbo_account.get("Classification") and row["erp_accounts"] and statement_mismatch(qbo_account, row["erp_accounts"]):
+		out.append(_("linked across statements: a Profit and Loss account on one side, a Balance Sheet account on the "
+			"other; check the Account Link (or the same-name match)"))
 	if qbo_account.get("Classification") == "Revenue":
 		out.append(_("income account comes from the QuickBooks item (#75): check the income accounts of the items sold"))
 	if qbo_account.get("AccountSubType") in ("RetainedEarnings", "OpeningBalanceEquity"):
@@ -679,6 +682,26 @@ def causes(row, qbo_account, home, context):
 	if not out:
 		out.append(_("no known cause: compare the account in both general ledgers"))
 	return out
+
+
+def statement_mismatch(qbo_account, erp_accounts):
+	"""
+	Whether ERPNext accounts and their QuickBooks account sit in different
+	statements: a Profit and Loss account linked to a Balance Sheet account.
+
+	Example: ERPNext Depreciation - UTC (expense) matched by name to the
+	QuickBooks fixed asset sub-account Truck:Depreciation.
+
+	Parameters:
+		qbo_account (dict, required): The QuickBooks Account.
+		erp_accounts (list, required): The ERPNext accounts of the row.
+
+	Returns:
+		bool: True when at least one ERPNext account is in the other statement.
+	"""
+	qbo_pl = qbo_account.get("Classification") in ("Revenue", "Expense")
+	types = {frappe.get_cached_value("Account", a, "report_type") for a in erp_accounts}
+	return any((t == "Profit and Loss") != qbo_pl for t in types if t in ("Profit and Loss", "Balance Sheet"))
 
 
 # ------------------------------------------------------------- documents

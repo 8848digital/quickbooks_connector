@@ -5,7 +5,7 @@ What changed in the connector, newest first.
 ## 22 Dec 2026: Trial Balance and Profit and Loss check (0.10.0)
 
 - **New:** a read-only check of every account: the QuickBooks **Trial Balance** (as of a date) or **Profit and Loss** (a date range) against the ERPNext general ledger, per linked account, with the difference, its likely cause (unlinked account, stock and cost of goods sold owned by ERPNext, income account from the QuickBooks item, opening balances, exchange differences, records not synced) and the documents behind it. In the QuickBooks workspace as the report **Trial Balance Check**, and as the last block of `reconcile.run`. Large companies are read in parts, below the QuickBooks 400,000-cell report limit. See [Balance check](balance-check.md#4-trial-balance-and-profit-and-loss).
-- A parent account (with sub-accounts) is compared on its own amount in the Profit and Loss too, and its document list leaves out the sub-accounts. A document that is in both systems but on another account is named as such, not as "not pulled" or "not synced".
+- A parent account (with sub-accounts) is compared on its own amount in the Profit and Loss too, and its document list leaves out the sub-accounts. A document that is in both systems but on another account is named as such, not as "not pulled" or "not synced". A Profit and Loss account linked to a Balance Sheet account gets its own cause.
 - After the update, run `bench migrate` (new report and workspace shortcut).
 
 ## 22 Dec 2026: The tax template survives an edit in QuickBooks (0.9.4)

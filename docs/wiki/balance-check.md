@@ -147,6 +147,7 @@ Both sides are signed the same way, debit positive and credit negative, so incom
 |---|---|---|
 | ERPNext account not linked to QuickBooks / QuickBooks account not linked (unmapped) | The account has no partner on the other side. | Add an **Account Link** in Quickbooks Setting (or give both the same name). |
 | Stock / cost of goods sold, owned by ERPNext | Stock entries, receipts and their cost of goods sold stay in ERPNext (go-live runbook 2.6). | Expected. Write the amount on the sign-off sheet. |
+| Linked across statements | An ERPNext Profit and Loss account is linked (or matched by name) to a QuickBooks Balance Sheet account, or the reverse. Example: ERPNext *Depreciation - UTC* and the QuickBooks fixed asset sub-account *Truck:Depreciation*. | Link the account to a QuickBooks account of the same kind in **Account Links**. |
 | Income account comes from the QuickBooks item (#75) | A QuickBooks invoice line takes its income account from the item, not from the ERPNext row. | Give the QuickBooks item the same income account as the ERPNext item. |
 | Opening balances / earlier years' profit | Opening entries or a Period Closing Voucher differ. | Compare the opening balances and the year-end closing. |
 | Exchange differences / foreign-currency account | Each system books its own exchange gain or loss and revaluation. | Expected; compare the account in its own currency in the **Accounts** check. |
