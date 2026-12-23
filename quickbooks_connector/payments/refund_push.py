@@ -26,7 +26,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_refs
+from quickbooks_connector.core import refs as qb_refs
 
 DOCTYPE = "Payment Entry"
 # (payment type, party type) -> what the refund is
@@ -90,7 +90,7 @@ def push_refund(pe, api, settings):
 		push._take_back(api, spec["entity"], saved["Id"])
 		raise
 	if link:
-		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.core import entity_map as qb_entity_map
 
 		qb_entity_map.record(DOCTYPE, pe.name, spec["link"], link, "Push", origin="ERPNext", role="Credit Link")
 	label = _("Check") if spec["entity"] == "Purchase" else _("Deposit")
@@ -117,7 +117,7 @@ def resend_link(pe, api, settings, row):
 	Returns:
 		dict: The push result, or None when the link is still there.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.pull import deleted as qb_deleted
 	from quickbooks_connector.masters import ensure as qb_masters
 	from quickbooks_connector.payments import push

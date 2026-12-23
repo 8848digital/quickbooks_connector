@@ -11,7 +11,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_entity_map
+from quickbooks_connector.core import entity_map as qb_entity_map
 from quickbooks_connector.tax import masters as tm
 from quickbooks_connector.pull.context import PullContext
 from quickbooks_connector.tests.fixtures import TEST_ABBR, TEST_COMPANY

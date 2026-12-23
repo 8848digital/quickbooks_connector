@@ -7,7 +7,8 @@ linked by name; linked records go through qb_master_pull)."""
 import frappe
 from frappe import _
 
-from quickbooks_connector import qb_address, qb_entity_map
+from quickbooks_connector.core import address as qb_address
+from quickbooks_connector.core import entity_map as qb_entity_map
 from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.core import settings as core_settings
 

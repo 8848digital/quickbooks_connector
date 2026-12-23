@@ -105,7 +105,7 @@ def cancel_deleted(ctx, entity, record):
 	Returns:
 		bool: True when a document was cancelled.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	found = linked(entity, record["Id"])
 	if not found or found[2] != 1:
@@ -130,7 +130,8 @@ def own_record(entity, record):
 	Returns:
 		str | None
 	"""
-	from quickbooks_connector import qb_entity_map, qb_push_registry
+	from quickbooks_connector.core import entity_map as qb_entity_map
+	from quickbooks_connector.core import push_registry as qb_push_registry
 
 	row = qb_entity_map.get(entity, record["Id"])
 	if row and (row.reference_doctype not in DOCTYPES or row.origin == "ERPNext"):
@@ -252,7 +253,7 @@ def account_for(ctx, ref, currency, party_type=None, party=None):
 	Returns:
 		str: Account name. Throws "Missing account: ..." when there is none.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.payments import accounts as qb_payment_accounts
 	from quickbooks_connector.masters import accounts as qb_accounts
 
@@ -353,7 +354,7 @@ def submit(doc, entity, record):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.core.sync_log import log_action
 
 	doc.insert(ignore_permissions=True)

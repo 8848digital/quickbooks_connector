@@ -29,7 +29,7 @@ Checking (35) -> "Checking - UTC", not "Cash - UTC".
 import frappe
 from frappe import _
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 MONEY_TYPES = ("Bank", "Cash")
 
@@ -172,7 +172,7 @@ def create_account(ctx, company, ref, currency):
 	Returns:
 		str: The account. Raises when it can't take this payment.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.masters import accounts as qb_accounts
 
 	account = qb_accounts.ensure_account(ctx, ref)
@@ -234,7 +234,7 @@ def __mapped(qbo_id):
 	Returns:
 		list: Account names.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	row = qb_entity_map.get("Account", qbo_id)
 	return [row.reference_name] if row and row.reference_doctype == "Account" and row.status == "Linked" else []

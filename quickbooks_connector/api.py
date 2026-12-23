@@ -9,7 +9,7 @@ saved links, and the OAuth redirect URI registered with Intuit
 (quickbooks_connector.api.oauth_callback)."""
 
 import frappe  # noqa: F401
-from quickbooks_connector.qb_constants import MINOR_VERSION  # noqa: F401
+from quickbooks_connector.core.constants import MINOR_VERSION  # noqa: F401
 import requests  # noqa: F401
 import copy  # noqa: F401
 import json  # noqa: F401
@@ -20,13 +20,17 @@ from urllib.parse import urlencode, quote  # noqa: F401
 import secrets  # noqa: F401
 from datetime import timedelta  # noqa: F401
 from frappe.utils import cint, flt  # noqa: F401
-from quickbooks_connector import qb_address, qb_currency, qb_entity_map, qb_issues, qb_refs
+from quickbooks_connector.core import address as qb_address
+from quickbooks_connector.core import currency as qb_currency
+from quickbooks_connector.core import entity_map as qb_entity_map
+from quickbooks_connector.core import issues as qb_issues
+from quickbooks_connector.core import refs as qb_refs
 from quickbooks_connector.masters import classes as qb_classes
 from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.tax import totals as qb_totals
 from quickbooks_connector.purchases import expense_push as qb_purchase_push
-from quickbooks_connector import qb_push_registry  # noqa: F401
+from quickbooks_connector.core import push_registry as qb_push_registry
 from quickbooks_connector.sales import sales_receipt_push as qb_sales_receipt_push
 
 from quickbooks_connector.core.settings import (  # noqa: F401

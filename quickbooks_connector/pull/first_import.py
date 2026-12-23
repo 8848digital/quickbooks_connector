@@ -40,7 +40,7 @@ def run_import(since=None):
 	normal pull (one savepoint per record, a Sync Issue when it fails),
 	then records deleted in QuickBooks (CDC, at most 30 days back).
 	Waits for a running pull; doesn't move Last Pull At."""
-	from quickbooks_connector import qb_currency
+	from quickbooks_connector.core import currency as qb_currency
 	from quickbooks_connector.core.client import QuickBooksAPI
 	from quickbooks_connector.core.settings import get_settings
 	from quickbooks_connector.core.sync_log import log_action
@@ -99,7 +99,7 @@ def import_entities(entities, since, dry_run=1):
 	Returns:
 		dict: The plan (dry run) or the pull summary.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.core.client import QuickBooksAPI
 	from quickbooks_connector.core.settings import get_settings
 	from quickbooks_connector.core.sync_log import log_action

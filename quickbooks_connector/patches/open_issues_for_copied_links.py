@@ -8,7 +8,7 @@ import frappe
 
 
 def execute():
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	opened = []
 	for doctype, filters in (("Purchase Invoice", {}), ("Sales Invoice", {"is_return": 1})):

@@ -84,7 +84,7 @@ class TestOnlyTheApiClientCallsQuickBooks(unittest.TestCase):
 					continue
 				path = os.path.join(folder, name)
 				rel = os.path.relpath(path, root)
-				if rel == "test_guard.py":  # test-run guard: wraps requests to block Intuit, never calls it
+				if rel == os.path.join("core", "test_guard.py"):  # test-run guard: wraps requests to block Intuit, never calls it
 					continue
 				tree = ast.parse(open(path).read())
 				found += [(rel, where, line) for where, line in _requests_uses(tree)]
@@ -460,7 +460,7 @@ class TestPhase3Purchase(unittest.TestCase):
 
 class TestPhase4Currency(unittest.TestCase):
 	def test_payload_gets_currency_only_when_foreign(self):
-		from quickbooks_connector import qb_currency
+		from quickbooks_connector.core import currency as qb_currency
 
 		with mock.patch.object(qb_currency, "company_currency", return_value="USD"):
 			eur = qb_currency.apply_to_payload({}, SimpleNamespace(currency="EUR", company="C", conversion_rate=1.09))
@@ -470,7 +470,7 @@ class TestPhase4Currency(unittest.TestCase):
 		self.assertEqual(qb_currency.apply_to_payload({}, SimpleNamespace()), {})  # test doubles without currency
 
 	def test_existing_party_account_in_currency_reused(self):
-		from quickbooks_connector import qb_currency
+		from quickbooks_connector.core import currency as qb_currency
 
 		with mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "get_cached_value", return_value="EUR"):
 			frappe.db.get_value.return_value = "Debtors EUR - C"
@@ -705,7 +705,7 @@ class TestLinkedPaymentsAndImport(unittest.TestCase):
 			mock.patch("quickbooks_connector.pull.fetch.query_changed", side_effect=changed), \
 			mock.patch("quickbooks_connector.pull.run.pull_master", return_value="created") as master, \
 			mock.patch("quickbooks_connector.pull.run.pull_deleted_and_voided") as deleted, \
-			mock.patch("quickbooks_connector.qb_currency.pull_currencies"), mock.patch("quickbooks_connector.core.sync_log.log_action"), \
+			mock.patch("quickbooks_connector.core.currency.pull_currencies"), mock.patch("quickbooks_connector.core.sync_log.log_action"), \
 			mock.patch.object(frappe.db, "commit"):
 			cache.return_value.lock.return_value = lock
 			ctx_class.return_value.summary.return_value = {"failed": 0}
@@ -725,7 +725,7 @@ class TestLinkedPaymentsAndImport(unittest.TestCase):
 		from quickbooks_connector.pull import run as pull_run
 
 		with mock.patch("quickbooks_connector.masters.party_pull.create_or_update_customer", return_value="error"), \
-			mock.patch("quickbooks_connector.qb_issues.record_failure") as failure, mock.patch.object(frappe.db, "commit"), \
+			mock.patch("quickbooks_connector.core.issues.record_failure") as failure, mock.patch.object(frappe.db, "commit"), \
 			mock.patch.object(frappe.db, "savepoint"), mock.patch.object(frappe.db, "rollback"):
 			self.assertEqual(pull_run.pull_master("Customer", {"Id": "7", "DisplayName": "X"}, "create_or_update_customer"), "failed")
 		self.assertEqual(failure.call_args.kwargs["entity"], "Customer")
@@ -738,7 +738,7 @@ class TestLinkedPaymentsAndImport(unittest.TestCase):
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI"), mock.patch("quickbooks_connector.pull.context.PullContext"), \
 			mock.patch("quickbooks_connector.pull.fetch.query_changed", side_effect=lambda api, e, since: seen.append(since) or []), \
-			mock.patch("quickbooks_connector.pull.run.pull_deleted_and_voided"), mock.patch("quickbooks_connector.qb_currency.pull_currencies"), \
+			mock.patch("quickbooks_connector.pull.run.pull_deleted_and_voided"), mock.patch("quickbooks_connector.core.currency.pull_currencies"), \
 			mock.patch("quickbooks_connector.core.sync_log.log_action"), mock.patch.object(frappe.db, "set_value"), mock.patch.object(frappe.db, "commit"):
 			pull_run._run_pull()
 		self.assertTrue(str(seen[0]).startswith("2024-12-31 23:"))  # minus the overlap
@@ -775,8 +775,8 @@ class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
 		doc = frappe._dict(name="PE-1", quickbooks_payment_id="367", flags=frappe._dict())
 		with mock.patch.object(qb_payment_hooks, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=client), \
-			mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=[]), \
-			mock.patch("quickbooks_connector.qb_entity_map.set_status") as set_status, \
+			mock.patch("quickbooks_connector.core.entity_map.rows_for_document", return_value=[]), \
+			mock.patch("quickbooks_connector.core.entity_map.set_status") as set_status, \
 			mock.patch("quickbooks_connector.core.sync_log.log_action"), mock.patch.object(frappe.db, "set_value") as set_value:
 			qb_payment_hooks.on_payment_entry_cancel(doc)
 		post = client.make_request.call_args_list[1]
@@ -808,8 +808,8 @@ class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
 		frappe.local.message_log = []
 		with mock.patch.object(qb_payment_hooks, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=client), \
-			mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=[]), \
-			mock.patch("quickbooks_connector.qb_entity_map.set_status"), mock.patch("quickbooks_connector.qb_entity_map.record"), \
+			mock.patch("quickbooks_connector.core.entity_map.rows_for_document", return_value=[]), \
+			mock.patch("quickbooks_connector.core.entity_map.set_status"), mock.patch("quickbooks_connector.core.entity_map.record"), \
 			mock.patch("quickbooks_connector.core.sync_log.log_action"), mock.patch.object(frappe.db, "set_value"):
 			qb_payment_hooks.on_payment_entry_cancel(doc)
 		self.assertEqual(posts, ["void", None])
@@ -828,7 +828,7 @@ class TestOpenIssuesForFailedSyncs(unittest.TestCase):
 		with mock.patch.object(frappe.db, "has_column", return_value=True), \
 			mock.patch.object(frappe, "get_all", side_effect=lambda dt, **kw: failed.get(dt, [])), \
 			mock.patch.object(frappe.db, "exists", side_effect=lambda dt, f: f["reference_name"] == "PINV-31"), \
-			mock.patch("quickbooks_connector.qb_issues.record_failure", return_value="ISSUE-1") as record, \
+			mock.patch("quickbooks_connector.core.issues.record_failure", return_value="ISSUE-1") as record, \
 			mock.patch.object(frappe.db, "commit"), mock.patch("builtins.print"):
 			opened = patch.execute()
 		self.assertEqual(opened, ["Purchase Invoice PINV-30-1"])
@@ -842,7 +842,7 @@ class TestCopiedLinks(unittest.TestCase):
 		return frappe._dict(doctype=doctype, name="PINV-16-1", amended_from="PINV-16", quickbooks_id="180", is_return=is_return)
 
 	def test_detected_only_when_original_record_was_deleted(self):
-		from quickbooks_connector import qb_issues
+		from quickbooks_connector.core import issues as qb_issues
 
 		with mock.patch.object(frappe.db, "get_value", return_value=frappe._dict(quickbooks_id="180", quickbooks_sync_status="Deleted")):
 			self.assertTrue(qb_issues.copied_link(self._doc()))
@@ -852,7 +852,7 @@ class TestCopiedLinks(unittest.TestCase):
 			self.assertFalse(qb_issues.copied_link(self._doc()))
 
 	def test_retry_pushes_it_as_an_amendment(self):
-		from quickbooks_connector import qb_issues
+		from quickbooks_connector.core import issues as qb_issues
 		from quickbooks_connector.purchases import invoice_hooks as qb_purchase_hooks
 
 		doc = mock.MagicMock(doctype="Purchase Invoice", docstatus=1)
@@ -871,12 +871,12 @@ class TestImportFixes(unittest.TestCase):
 		from quickbooks_connector.payments import pull as qb_payments
 
 		with mock.patch.object(frappe.db, "get_value", return_value=None) as get_value, \
-			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None):
+			mock.patch("quickbooks_connector.core.entity_map.get", return_value=None):
 			qb_payments.linked_payment(qb_payments.PAY_SPECS["Payment"], "32", "US Test Co")
 		self.assertEqual(get_value.call_args.args[1]["company"], "US Test Co")
 
 	def test_payment_link_falls_back_to_entity_map(self):
-		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.core import entity_map as qb_entity_map
 		from quickbooks_connector.payments import pull as qb_payments
 
 		def get_value(doctype, filters, fields=None, **kw):
@@ -939,7 +939,7 @@ class TestPushedCreditApplied(unittest.TestCase):
 
 		api_.make_request.side_effect = request
 		with mock.patch.object(frappe.db, "get_value", return_value="417"), \
-			mock.patch("quickbooks_connector.qb_entity_map.realm_id", return_value="123"):
+			mock.patch("quickbooks_connector.core.entity_map.realm_id", return_value="123"):
 			result = qb_credits.apply_pushed_credit(api_, doc, "418")
 		return result, posted
 
@@ -1000,7 +1000,7 @@ class TestInactiveBlockedByBalance(unittest.TestCase):
 			qb_master_push.post_master(api_, "Vendor", {"Id": "311", "Active": False}, SimpleNamespace(name="X"))
 
 	def test_retry_repushes_a_master(self):
-		from quickbooks_connector import qb_issues
+		from quickbooks_connector.core import issues as qb_issues
 		from quickbooks_connector.masters import push as qb_master_push
 
 		doc = mock.MagicMock(doctype="Supplier", docstatus=0)

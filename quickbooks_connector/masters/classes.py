@@ -43,7 +43,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 LOCATION_DOCTYPE = "QuickBooks Location"
 DIMENSION_LABEL = "QuickBooks Location"
@@ -821,7 +821,7 @@ def _api(api=None):
 
 def _linked_id(entity, doctype, name):
 	"""QuickBooks Id the Entity Map links to an ERPNext record, in this realm."""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	return frappe.db.get_value(qb_entity_map.DOCTYPE, {"realm_id": qb_entity_map.realm_id(), "qbo_entity": entity,
 		"reference_doctype": doctype, "reference_name": name, "status": "Linked"}, "qbo_id")
@@ -829,7 +829,7 @@ def _linked_id(entity, doctype, name):
 
 def _linked_name(entity, qbo_id, doctype):
 	"""ERPNext record the Entity Map links to a QuickBooks Id, in this realm."""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	row = qb_entity_map.get(entity, qbo_id)
 	if row and row.reference_doctype == doctype and row.status == "Linked":
@@ -839,7 +839,7 @@ def _linked_name(entity, qbo_id, doctype):
 
 def _link(entity, record, doctype, name, origin):
 	"""Record the pair in the Entity Map."""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	qb_entity_map.record(doctype, name, entity, record, "Pull" if origin == "QuickBooks" else "Push", origin=origin)
 

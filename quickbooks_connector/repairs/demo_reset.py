@@ -337,7 +337,7 @@ def _cancel(api, doc):
 	Returns:
 		str: What happened.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	current = frappe.get_doc(doc["doctype"], doc["name"])
 	if current.docstatus == 2:
@@ -368,7 +368,7 @@ def _delete_in_quickbooks(api, entity, qbo_id):
 	Returns:
 		str: "deleted", "voided" or "was already gone".
 	"""
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core.constants import MINOR_VERSION
 	from quickbooks_connector.pull.fetch import fetch_one
 
 	current = fetch_one(api, entity, qbo_id)
@@ -412,7 +412,7 @@ def _disable_account(api, name):
 	Returns:
 		str: What happened.
 	"""
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core.constants import MINOR_VERSION
 	from quickbooks_connector.pull.fetch import fetch_one
 
 	frappe.db.set_value("Account", name, "disabled", 1)
@@ -440,7 +440,7 @@ def _resolve(name, note):
 	Returns:
 		str: What happened.
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	if frappe.db.get_value(SYNC_ISSUE, name, "resolution") != "Open":
 		return "already closed"

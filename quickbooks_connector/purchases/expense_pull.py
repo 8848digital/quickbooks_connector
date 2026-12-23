@@ -33,7 +33,7 @@ def linked(record_id):
 				"docstatus": docstatus}, "name", order_by="creation desc")
 			if name:
 				return doctype, name, docstatus
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	return qb_entity_map.linked_document(ENTITY, record_id, ("Purchase Invoice", "Journal Entry"))
 
@@ -96,7 +96,8 @@ def pushed_refund(record):
 	Returns:
 		str | None
 	"""
-	from quickbooks_connector import qb_entity_map, qb_push_registry
+	from quickbooks_connector.core import entity_map as qb_entity_map
+	from quickbooks_connector.core import push_registry as qb_push_registry
 
 	row = qb_entity_map.get(ENTITY, record["Id"])
 	if row and row.reference_doctype == "Payment Entry":
@@ -115,7 +116,7 @@ def cancel_deleted(ctx, record):
 	doc = frappe.get_doc(doctype, name)
 	cancel(doc)
 	doc.db_set("quickbooks_sync_token", None)
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	qb_entity_map.record(doctype, name, ENTITY, record, "Pull", status="Deleted in QuickBooks")
 	doc.add_comment("Comment", _("Cancelled because the expense was deleted in QuickBooks (Id {0}).").format(record.get("Id")))
@@ -129,7 +130,7 @@ def cancel(doc):
 
 
 def _record(doc, record):
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.core.sync_log import log_action
 
 	qb_entity_map.record(doc.doctype, doc.name, ENTITY, record, "Pull", origin="QuickBooks")

@@ -27,9 +27,12 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime
 
-from quickbooks_connector import qb_entity_map, qb_issues, qb_push_registry, qb_refs
+from quickbooks_connector.core import entity_map as qb_entity_map
+from quickbooks_connector.core import issues as qb_issues
+from quickbooks_connector.core import push_registry as qb_push_registry
+from quickbooks_connector.core import refs as qb_refs
 from quickbooks_connector.payments import links as qb_links
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 from quickbooks_connector.payments.push import not_supported
 
 DOCTYPE = "Journal Entry"
@@ -54,7 +57,7 @@ def push(journal_entry, api=None):
 	Returns:
 		dict: status ("synced" / "skipped"), entity, qb_id and message.
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.core.client import QuickBooksAPI
 	from quickbooks_connector.core.settings import get_settings
 
@@ -139,7 +142,7 @@ def remove_from_quickbooks(je, api=None):
 	Returns:
 		list: What was removed, as (entity, id).
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.core.client import QuickBooksAPI
 
 	# wait for a running push, then read its rows too (no commit inside on_cancel)

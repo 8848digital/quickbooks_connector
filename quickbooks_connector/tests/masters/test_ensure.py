@@ -9,7 +9,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_address
+from quickbooks_connector.core import address as qb_address
 from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.purchases import bill_push as bill_push

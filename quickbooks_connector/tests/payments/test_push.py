@@ -8,7 +8,7 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector.payments import push as pp
-from quickbooks_connector import qb_refs
+from quickbooks_connector.core import refs as qb_refs
 
 M = "quickbooks_connector.payments.push"
 
@@ -340,7 +340,7 @@ class TestNotSupported(Base):
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=FakeAPI()), \
 			mock.patch(f"{M}.main_row", return_value=None), \
-			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure:
+			mock.patch("quickbooks_connector.core.issues.record_failure") as record_failure:
 			with self.assertRaises(pp.NotSupported):
 				pp.push(pe)
 		self.assertIn("Not supported yet", record_failure.call_args.args[1])
@@ -354,7 +354,7 @@ class TestNotSupported(Base):
 		api = FakeAPI()
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings), \
 			mock.patch("quickbooks_connector.payments.checks.qbo_account_type", return_value="Bank"), \
-			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure:
+			mock.patch("quickbooks_connector.core.issues.record_failure") as record_failure:
 			with self.assertRaises(qb_payment_checks.QuickBooksRule):
 				pp.push(pe, api=api)
 		self.assertEqual(api.calls, [])
@@ -531,7 +531,7 @@ class TestCancel(Base):
 		rows = self.rows(("BillPayment", "467", "Main"), ("JournalEntry", "461", "Deduction"))
 		with mock.patch(f"{M}.qb_entity_map.rows_for_document", return_value=rows), \
 			mock.patch(f"{M}.qb_entity_map.set_status"), mock.patch("quickbooks_connector.core.cancel._record_qb_deletion"), \
-			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure, \
+			mock.patch("quickbooks_connector.core.issues.record_failure") as record_failure, \
 			mock.patch.object(frappe, "log_error") as log_error:
 			done = pp.remove_from_quickbooks(pe, api)
 		self.assertEqual(done, [])
@@ -555,7 +555,7 @@ class TestEchoAndLoopGuard(unittest.TestCase):
 		from quickbooks_connector.payments import pull as qb_payments
 
 		ctx = mock.MagicMock()
-		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=True), \
+		with mock.patch("quickbooks_connector.core.entity_map.is_own_push", return_value=True), \
 			mock.patch.object(qb_payments, "linked_payment") as linked:
 			qb_payments.apply_payment(ctx, "Payment", {"Id": "459", "SyncToken": "5", "TotalAmt": 120})
 		linked.assert_not_called()
@@ -582,7 +582,7 @@ class TestEchoAndLoopGuard(unittest.TestCase):
 		for auto, queued in ((0, False), (1, True)):
 			settings = SimpleNamespace(is_connected=1, company="US Test Co", get=lambda k, a=auto: {"auto_push_payment_entry": a}.get(k))
 			with mock.patch.object(hooks, "get_settings", return_value=settings), \
-				mock.patch("quickbooks_connector.qb_push_lock.queue") as queue, mock.patch.object(frappe.db, "set_value"):
+				mock.patch("quickbooks_connector.core.push_lock.queue") as queue, mock.patch.object(frappe.db, "set_value"):
 				hooks.on_payment_entry_submit(doc)
 			self.assertEqual(queue.called, queued)
 			if queued:  # after commit: qb_push_lock.queue registers on frappe.db.after_commit
@@ -626,8 +626,8 @@ class TestReissueKeepsQuickBooksRecords(unittest.TestCase):
 		new.get.side_effect = lambda f: {"quickbooks_journal_id": "1010"}.get(f)
 		with mock.patch.object(qb_payments, "_draft_copy", return_value=new), \
 			mock.patch.object(frappe.db, "get_value", return_value=106.25), \
-			mock.patch("quickbooks_connector.qb_entity_map.move_rows", return_value=2) as move, \
-			mock.patch("quickbooks_connector.qb_entity_map.record") as record:
+			mock.patch("quickbooks_connector.core.entity_map.move_rows", return_value=2) as move, \
+			mock.patch("quickbooks_connector.core.entity_map.record") as record:
 			out = qb_payments.reissue_payments([old], {"PINV-1": "PINV-1-1"})
 		self.assertEqual(out, [new])
 		move.assert_called_once_with("Payment Entry", "ACC-PAY-2026-00185", "ACC-PAY-2026-00185-1")

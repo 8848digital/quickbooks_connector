@@ -207,7 +207,7 @@ class TestRuleIssue(unittest.TestCase):
 		frappe.db.commit()
 
 	def record(self, message):
-		from quickbooks_connector import qb_issues
+		from quickbooks_connector.core import issues as qb_issues
 
 		qb_issues.record_failure("Push", message, reference_doctype="Payment Entry", reference_name=self.NAME)
 		return frappe.get_all("QuickBooks Sync Issue", filters={"reference_name": self.NAME, "resolution": "Open"},

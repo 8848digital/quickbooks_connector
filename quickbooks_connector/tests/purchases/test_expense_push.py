@@ -98,7 +98,7 @@ class PushBase(CheckBase):
 		self.qbo_account_for = self.patch("quickbooks_connector.masters.accounts.qbo_account_for",
 			side_effect=lambda api, settings, account, create=False: QBO_ACCOUNTS[account])
 		# the registry has its own tests (test_push_registry): no Redis here
-		self.registered = self.patch("quickbooks_connector.qb_push_registry._set", return_value=None)
+		self.registered = self.patch("quickbooks_connector.core.push_registry._set", return_value=None)
 
 	def push(self, pi, **kwargs):
 		with Capture() as cap:
@@ -183,7 +183,7 @@ class TestPaidReturn(unittest.TestCase):
 		with mock.patch.object(frappe, "get_doc", return_value=pi), \
 				mock.patch("quickbooks_connector.purchases.bill_push._mark_purchase_invoice_sync_error") as mark, \
 				mock.patch("quickbooks_connector.core.client.QuickBooksAPI") as client, \
-				mock.patch("quickbooks_connector.qb_issues._push_failed"):
+				mock.patch("quickbooks_connector.core.issues._push_failed"):
 			result = purchase_manual.manual_create_vendor_credit("PINV-0002")
 		self.assertFalse(result["success"])
 		self.assertIn("a paid return", result["error"])
@@ -260,8 +260,8 @@ class TestAmend(PushBase):
 class TestPullEchoGuard(unittest.TestCase):
 	def test_purchase_pushed_for_a_purchase_invoice_is_not_pulled(self):
 		record = {"Id": "400", "DocNumber": "PINV-0001", "PrivateNote": "ERPNext PINV-0001: Office paper"}
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \
-				mock.patch("quickbooks_connector.qb_push_registry.pushed_from_erpnext",
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=None), \
+				mock.patch("quickbooks_connector.core.push_registry.pushed_from_erpnext",
 					return_value=("Purchase Invoice", "PINV-0001")) as origin:
 			reason = qb_expenses.pushed_refund(record)
 		self.assertIn("pushed from ERPNext Purchase Invoice PINV-0001", reason)
@@ -269,8 +269,8 @@ class TestPullEchoGuard(unittest.TestCase):
 
 	def test_linked_purchase_goes_through_the_token_check(self):
 		row = frappe._dict(reference_doctype="Purchase Invoice", reference_name="PINV-0001")
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
-				mock.patch("quickbooks_connector.qb_push_registry.pushed_from_erpnext",
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=row), \
+				mock.patch("quickbooks_connector.core.push_registry.pushed_from_erpnext",
 					return_value=("Purchase Invoice", "PINV-0001")):
 			self.assertIsNone(qb_expenses.pushed_refund({"Id": "400"}))
 

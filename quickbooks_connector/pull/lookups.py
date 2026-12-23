@@ -9,7 +9,7 @@ from frappe import _
 
 from quickbooks_connector.tax import masters as qb_tax_masters
 from quickbooks_connector.pull import specs as pull_specs
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 class PullLookups:
@@ -40,7 +40,7 @@ class PullLookups:
 			frappe.throw(_("{0} {1} was not created").format(_(doctype), ref.get("name")))
 		currency = (qbo.get("CurrencyRef") or {}).get("value")
 		if currency and currency != frappe.get_cached_value("Company", self.company, "default_currency"):
-			from quickbooks_connector import qb_currency
+			from quickbooks_connector.core import currency as qb_currency
 
 			qb_currency.party_account(doctype, name, self.company, currency)
 		return name

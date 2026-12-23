@@ -7,7 +7,7 @@ from unittest import mock
 import frappe
 from rq.job import JobStatus
 
-from quickbooks_connector import qb_push_lock
+from quickbooks_connector.core import push_lock as qb_push_lock
 
 JOB = "quickbooks_connector.payments.push.push_in_background"
 
@@ -80,7 +80,7 @@ class TestHold(unittest.TestCase):
 		order = []
 		with mock.patch.object(qb_push_lock, "hold", side_effect=lambda *a, **k: order.append("hold")), \
 			mock.patch.object(frappe, "get_doc", side_effect=lambda *a, **k: order.append("read") or (_ for _ in ()).throw(RuntimeError("stop"))), \
-			mock.patch("quickbooks_connector.qb_issues._push_failed"):
+			mock.patch("quickbooks_connector.core.issues._push_failed"):
 			with self.assertRaises(RuntimeError):
 				qb_payment_push.push("PE-LOCK-4")
 		self.assertEqual(order, ["hold", "read"])
@@ -97,7 +97,7 @@ class TestHold(unittest.TestCase):
 
 class TestLatestRows(unittest.TestCase):
 	def test_locking_read_returns_the_same_rows(self):
-		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.core import entity_map as qb_entity_map
 
 		name = f"PE-LOCK-ROWS-{frappe.generate_hash(length=6)}"  # its own rows: no site data needed
 		for qbo_id, role in (("8101", "Main"), ("8102", "Deduction")):
@@ -136,7 +136,7 @@ class TestPullGuard(unittest.TestCase):
 		self.assertTrue(other.acquire(blocking=False))  # the other pull holds it
 		ran = []
 		try:
-			with mock.patch.object(qb_push_lock, "WAIT_SECONDS", 1), mock.patch("quickbooks_connector.qb_issues.record_failure") as issue:
+			with mock.patch.object(qb_push_lock, "WAIT_SECONDS", 1), mock.patch("quickbooks_connector.core.issues.record_failure") as issue:
 				ctx.run_in_savepoint("Payment", record, lambda: ran.append(1))
 		finally:
 			other.release()
@@ -157,7 +157,7 @@ class TestPullGuard(unittest.TestCase):
 		self.assertEqual(held, [False])
 
 	def test_linked_lookups_fall_back_to_the_entity_map(self):
-		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.core import entity_map as qb_entity_map
 		from quickbooks_connector.purchases import expense_pull as qb_expenses
 		from quickbooks_connector.journals import pull as qb_journal_pull
 

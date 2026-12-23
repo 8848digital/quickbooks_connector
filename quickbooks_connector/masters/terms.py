@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 PARAMS = {"minorversion": MINOR_VERSION}
 DAYS_AFTER_INVOICE = "Day(s) after invoice date"

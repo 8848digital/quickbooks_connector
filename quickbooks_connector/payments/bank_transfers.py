@@ -208,7 +208,7 @@ def sales_tax_payments(api, since):
 	from frappe.utils import add_days, today
 
 	from quickbooks_connector.pull import fetch as pull_fetch
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core.constants import MINOR_VERSION
 
 	report = api.make_request("reports/TransactionList", params={"minorversion": MINOR_VERSION,
 		"start_moddate": str(getdate(since)), "end_moddate": str(add_days(today(), 1)),

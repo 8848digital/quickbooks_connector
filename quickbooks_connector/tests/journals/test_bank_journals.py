@@ -113,7 +113,7 @@ class TestApply(unittest.TestCase):
 	def test_deleted_record_cancels_the_journal(self):
 		doc = mock.MagicMock()
 		with mock.patch.object(bj, "linked", return_value=("Journal Entry", "ACC-JV-1", 1)), mock.patch.object(frappe, "get_doc", return_value=doc), \
-			mock.patch("quickbooks_connector.qb_entity_map.record"):
+			mock.patch("quickbooks_connector.core.entity_map.record"):
 			self.assertTrue(bj.cancel_deleted(self.ctx, "Deposit", {"Id": "121"}))
 		self.mocks["cancel"].assert_called_once_with(doc)
 
@@ -128,5 +128,5 @@ class TestAmends(unittest.TestCase):
 class TestOwnRecord(unittest.TestCase):
 	def test_record_pushed_from_a_payment_entry_is_not_pulled(self):
 		row = SimpleNamespace(reference_doctype="Payment Entry", reference_name="ACC-PAY-1", origin="ERPNext")
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row):
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=row):
 			self.assertIn("ACC-PAY-1", bj.own_record("Deposit", {"Id": "5"}))

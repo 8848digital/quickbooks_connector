@@ -22,7 +22,7 @@ from unittest import mock
 import frappe
 from frappe.utils import flt, today
 
-from quickbooks_connector import qb_entity_map
+from quickbooks_connector.core import entity_map as qb_entity_map
 from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import specs as pull_specs

@@ -5,7 +5,7 @@ themselves are in qb_master_sync."""
 
 import frappe
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 OPEN_DOCUMENTS = {"Vendor": "bills", "Customer": "invoices"}
 
@@ -31,7 +31,7 @@ def post_master(api, entity, payload, doc):
 
 
 def report_inactive_blocked(doc, entity, reason):
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	qb_issues.record_failure("Push", reason, entity=entity, qbo_id=doc.get("quickbooks_id"),
 		reference_doctype=doc.doctype, reference_name=doc.name, operation="Update", status="Partial",

@@ -65,14 +65,14 @@ class PushBase(unittest.TestCase):
 				"PINV-RET": ("VendorCredit", "22"), "SINV-1": ("Invoice", "11")}[name]),
 			mock.patch.object(pp, "main_row", return_value=None),
 			mock.patch.object(pp, "_delete_quietly"),
-			mock.patch("quickbooks_connector.qb_entity_map.forget"),
+			mock.patch("quickbooks_connector.core.entity_map.forget"),
 			mock.patch.object(pp.qb_entity_map, "record"),
-			mock.patch("quickbooks_connector.qb_entity_map.record"),
+			mock.patch("quickbooks_connector.core.entity_map.record"),
 			mock.patch.object(frappe.db, "set_value"),
 			mock.patch.object(frappe, "get_cached_value", return_value="USD"),
 			mock.patch("quickbooks_connector.core.sync_log.log_action"),
-			mock.patch("quickbooks_connector.qb_push_registry.remember_pending", return_value=None),
-			mock.patch("quickbooks_connector.qb_push_registry.remember", return_value=True),
+			mock.patch("quickbooks_connector.core.push_registry.remember_pending", return_value=None),
+			mock.patch("quickbooks_connector.core.push_registry.remember", return_value=True),
 		]
 		self.mocks = {}
 		for p in patches:
@@ -139,7 +139,7 @@ class TestSupplierRefund(PushBase):
 class TestPushedCheckIsNotPulledBack(unittest.TestCase):
 	def test_check_linked_to_a_payment_entry_is_skipped(self):
 		row = SimpleNamespace(reference_doctype="Payment Entry", reference_name="ACC-PAY-9")
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row):
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=row):
 			self.assertIn("ACC-PAY-9", qb_expenses.pushed_refund({"Id": "981"}))
 
 	def test_vendor_entity_in_capitals_is_a_supplier(self):
@@ -157,7 +157,7 @@ class TestRefundReceiptPull(unittest.TestCase):
 	def test_created_credit_note_gets_its_refund_payment(self):
 		ctx = pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		doc = mock.MagicMock(grand_total=-87.5)
-		with mock.patch.object(rr, "make_refund_payment") as make, mock.patch("quickbooks_connector.qb_entity_map.record"), \
+		with mock.patch.object(rr, "make_refund_payment") as make, mock.patch("quickbooks_connector.core.entity_map.record"), \
 			mock.patch("quickbooks_connector.core.sync_log.log_action"), mock.patch("quickbooks_connector.pull.edits.check_totals", return_value=""):
 			ctx.after_create(pull_specs.SPECS["RefundReceipt"], doc, {"Id": "66", "TotalAmt": 87.5})
 		make.assert_called_once_with(ctx, doc, {"Id": "66", "TotalAmt": 87.5})
@@ -181,7 +181,7 @@ class TestRefundReceiptPull(unittest.TestCase):
 			mock.patch.object(rr, "cancel_refunds", side_effect=lambda n: order.append("refund")), \
 			mock.patch("quickbooks_connector.payments.pull.payments_of", return_value=[]), \
 			mock.patch("quickbooks_connector.payments.pull.reissue_payments", return_value=[]) as reissue, \
-			mock.patch("quickbooks_connector.qb_entity_map.record"), mock.patch("quickbooks_connector.core.sync_log.log_action"):
+			mock.patch("quickbooks_connector.core.entity_map.record"), mock.patch("quickbooks_connector.core.sync_log.log_action"):
 			ctx.cancel_linked(pull_specs.SPECS["RefundReceipt"], "SI-RET", {"Id": "66"}, "Deleted")
 		self.assertEqual(order, ["refund", "credit note"])
 		self.assertEqual(reissue.call_args.args[0], [])

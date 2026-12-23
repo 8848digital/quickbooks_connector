@@ -119,7 +119,7 @@ def __apply_one(item, result):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.payments import pull as qb_payments
 
 	pe = frappe.get_doc("Payment Entry", item["payment_entry"])

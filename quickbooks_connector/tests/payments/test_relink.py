@@ -154,7 +154,7 @@ class TestPaymentRelink(unittest.TestCase):
 
 	def _apply(self, total, lines, journal=None, **changes):
 		record = {**_record(self.ids[2], total, lines, journal), **changes}
-		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False):
+		with mock.patch("quickbooks_connector.core.entity_map.is_own_push", return_value=False):
 			qb_payments.apply_payment(self.ctx, "Payment", record)
 
 	def _amendment(self, pe):
@@ -241,7 +241,7 @@ class TestPaymentRelink(unittest.TestCase):
 			"qbo_entity": "JournalEntry", "qbo_id": jid, "link_role": "Deduction", "status": "Linked", "origin": "ERPNext"}).insert(ignore_permissions=True)
 		self.assertEqual(flt(frappe.db.get_value("Payment Entry", pe.name, "unallocated_amount")), 5)
 		record = _record(f"z{self.ids[2]}", 0, [(self.ids[1], 5)], journal=(jid, 5))
-		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False):
+		with mock.patch("quickbooks_connector.core.entity_map.is_own_push", return_value=False):
 			qb_payments.apply_payment(self.ctx, "Payment", record)
 			self.assertEqual(self._refs(pe.name), {self.si1.name: 45, self.si2.name: 5})
 			self.assertEqual(flt(frappe.db.get_value("Sales Invoice", self.si2.name, "outstanding_amount")), 45)
@@ -254,7 +254,7 @@ class TestPaymentRelink(unittest.TestCase):
 		jid = f"j{self.ids[2]}"
 		frappe.get_doc({"doctype": "QuickBooks Entity Map", "reference_doctype": "Payment Entry", "reference_name": pe.name,
 			"qbo_entity": "JournalEntry", "qbo_id": jid, "link_role": "Deduction", "status": "Linked", "origin": "ERPNext"}).insert(ignore_permissions=True)
-		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False):
+		with mock.patch("quickbooks_connector.core.entity_map.is_own_push", return_value=False):
 			qb_payments.apply_payment(self.ctx, "Payment", _record(f"z{self.ids[2]}", 0, [(self.ids[1], 5)], journal=(jid, 5)))
 			qb_payments.apply_payment(self.ctx, "Payment", _record(self.ids[2], 45, [(self.ids[0], 45)]))
 		self.assertEqual(self._refs(pe.name), {self.si1.name: 45, self.si2.name: 5})

@@ -20,7 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, strip_html
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 DUPLICATE_NAME_CODE = "6240"
 
@@ -132,7 +132,7 @@ def ensure_master(doctype, name, api=None):
 		qb_id = _create(api, doctype, doc, display)
 
 	frappe.db.set_value(doctype, name, "quickbooks_id", qb_id, update_modified=False)
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	qb_entity_map.record(doctype, name, spec["entity"], qb_id, "Push",
 		origin="ERPNext" if action == "Created" else "QuickBooks")
@@ -196,7 +196,7 @@ def _contact_fields(doc, payload):
 def _primary_bill_addr(doctype, doc, settings):
 	from frappe.contacts.doctype.address.address import get_default_address
 
-	from quickbooks_connector.qb_address import bill_addr
+	from quickbooks_connector.core.address import bill_addr
 
 	address_name = doc.get(f"{doctype.lower()}_primary_address") or get_default_address(doctype, doc.name)
 	if not address_name:

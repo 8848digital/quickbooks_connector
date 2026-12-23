@@ -155,7 +155,7 @@ def template_tax_code(doc, api):
 	Returns:
 		str | None: The TaxCode Id.
 	"""
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core.constants import MINOR_VERSION
 	from quickbooks_connector.tax.masters import TEMPLATE_PREFIX
 
 	template = getattr(doc, "taxes_and_charges", None)

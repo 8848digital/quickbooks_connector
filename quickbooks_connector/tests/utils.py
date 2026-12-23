@@ -202,11 +202,11 @@ class Capture:
 		p(mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="token"))
 		self.log_action = p(mock.patch("quickbooks_connector.core.sync_log.log_action"))
 		# the Entity Map has its own tests (test_entity_map)
-		p(mock.patch("quickbooks_connector.qb_entity_map.record"))
-		p(mock.patch("quickbooks_connector.qb_entity_map.set_status"))
+		p(mock.patch("quickbooks_connector.core.entity_map.record"))
+		p(mock.patch("quickbooks_connector.core.entity_map.set_status"))
 		# Sync Issues have their own tests (test_sync_issues)
-		p(mock.patch("quickbooks_connector.qb_issues.record_failure"))
-		p(mock.patch("quickbooks_connector.qb_issues.resolve"))
+		p(mock.patch("quickbooks_connector.core.issues.record_failure"))
+		p(mock.patch("quickbooks_connector.core.issues.resolve"))
 		# applying a pushed credit to its original has its own tests (test_sandbox_complete)
 		self.apply_pushed_credit = p(mock.patch("quickbooks_connector.payments.credits.apply_pushed_credit", return_value=None))
 		p(mock.patch("quickbooks_connector.sales.invoice_push._mark_sales_invoice_sync_error"))
@@ -300,7 +300,7 @@ def reset_controllers():
 
 	frappe.controllers.pop(frappe.local.site, None)
 	is_virtual_doctype.clear_cache()
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	setattr(frappe.local, qb_issues._PENDING, None)
 

@@ -13,7 +13,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_issues
+from quickbooks_connector.core import issues as qb_issues
 from quickbooks_connector.tax import totals as qb_totals
 
 SI = frappe._dict(doctype="Sales Invoice", name="SINV-1", grand_total=95.4, rounded_total=0)
@@ -31,7 +31,7 @@ class Base(unittest.TestCase):
 		self.docs = {("Sales Invoice", "SINV-1"): SI}
 		self.set_value = self.patch("frappe.db.set_value")
 		self.get_value = self.patch("frappe.db.get_value", return_value="")
-		self.record_failure = self.patch("quickbooks_connector.qb_issues.record_failure")
+		self.record_failure = self.patch("quickbooks_connector.core.issues.record_failure")
 		self.patch("frappe.get_doc", side_effect=lambda doctype, name: self.docs[(doctype, name)])
 		self.patch("frappe.get_cached_value", return_value="USD")
 
@@ -96,7 +96,7 @@ class TestCheck(Base):
 
 class TestEntityMapFeedsTheCheck(Base):
 	def test_a_pushed_record_is_kept_and_a_pulled_one_is_not(self):
-		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.core import entity_map as qb_entity_map
 
 		with mock.patch.object(qb_entity_map, "_record"), mock.patch.object(qb_entity_map, "_keep_on_rollback"), \
 				mock.patch.object(qb_entity_map, "realm_id", return_value="1"):
@@ -137,8 +137,8 @@ class TestTrackPush(Base):
 
 	def setUp(self):
 		super().setUp()
-		self.resolve = self.patch("quickbooks_connector.qb_issues.resolve")
-		self.patch("quickbooks_connector.qb_issues._push_failed")
+		self.resolve = self.patch("quickbooks_connector.core.issues.resolve")
+		self.patch("quickbooks_connector.core.issues._push_failed")
 
 	def push(self, result=None, error=None, total=105.4):
 		@qb_issues.track_push("Sales Invoice")

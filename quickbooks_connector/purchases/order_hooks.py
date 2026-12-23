@@ -24,7 +24,7 @@ from frappe import _
 from frappe.utils import cint
 
 from quickbooks_connector.core.settings import get_settings
-from quickbooks_connector.qb_doc_hooks import pull_in_progress
+from quickbooks_connector.core.doc_hooks import pull_in_progress
 
 DOCTYPE = "Purchase Order"
 PUSH_JOB = "quickbooks_connector.purchases.order_hooks.push_in_background"
@@ -135,7 +135,7 @@ def push_in_background(purchase_order):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.purchases import order_push as qb_purchase_order_push
 
 	try:
@@ -163,7 +163,8 @@ def sync_status_in_background(purchase_order):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_issues, qb_push_lock
+	from quickbooks_connector.core import issues as qb_issues
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.purchases import order_push as qb_purchase_order_push
 	from quickbooks_connector.tax import totals as qb_totals
 
@@ -295,7 +296,7 @@ def should_push(doc, settings):
 	Returns:
 		bool: True to queue the push.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	if doc.get("amended_from") and qb_entity_map.rows_for_document(DOCTYPE, doc.amended_from, status=None):
 		return True  # the amendment updates the original's QuickBooks PO
@@ -312,7 +313,7 @@ def queue_push(name):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 
 	frappe.db.set_value(DOCTYPE, name, "quickbooks_sync_status", "Pending", update_modified=False)
 	qb_push_lock.queue(DOCTYPE, name, PUSH_JOB, purchase_order=name)
@@ -328,6 +329,6 @@ def queue_status(name):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 
 	qb_push_lock.queue(f"{DOCTYPE} status", name, STATUS_JOB, purchase_order=name)

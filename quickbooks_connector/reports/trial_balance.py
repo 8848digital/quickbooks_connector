@@ -44,7 +44,7 @@ from frappe import _
 from frappe.utils import add_days, flt, get_last_day, getdate, today
 
 from quickbooks_connector.masters import accounts as qb_accounts
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 TOLERANCE = 0.01
 CELL_LIMIT = 400000  # QuickBooks report limit

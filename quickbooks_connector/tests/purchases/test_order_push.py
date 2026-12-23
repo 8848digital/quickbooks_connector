@@ -11,7 +11,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_issues
+from quickbooks_connector.core import issues as qb_issues
 from quickbooks_connector.purchases import order_hooks as hooks
 from quickbooks_connector.purchases import order_push as pop
 from quickbooks_connector.tax import totals as qb_totals
@@ -106,20 +106,20 @@ class Base(unittest.TestCase):
 			"get_value": mock.patch.object(frappe.db, "get_value", side_effect=self.get_value),
 			"set_value": mock.patch.object(frappe.db, "set_value"),
 			"cached": mock.patch.object(frappe, "get_cached_value", return_value="USD"),
-			"for_document": mock.patch("quickbooks_connector.qb_entity_map.for_document",
+			"for_document": mock.patch("quickbooks_connector.core.entity_map.for_document",
 				side_effect=lambda dt, name, role="Main": self.map_rows.get(name)),
-			"record": mock.patch("quickbooks_connector.qb_entity_map.record"),
-			"set_status": mock.patch("quickbooks_connector.qb_entity_map.set_status"),
+			"record": mock.patch("quickbooks_connector.core.entity_map.record"),
+			"set_status": mock.patch("quickbooks_connector.core.entity_map.set_status"),
 			"bills_of": mock.patch(f"{M}.bills_of", side_effect=lambda name: self.bills),
-			"hold": mock.patch("quickbooks_connector.qb_push_lock.hold"),
+			"hold": mock.patch("quickbooks_connector.core.push_lock.hold"),
 			"log": mock.patch("quickbooks_connector.core.sync_log.log_action"),
-			"resolve": mock.patch("quickbooks_connector.qb_issues.resolve"),
-			"record_failure": mock.patch("quickbooks_connector.qb_issues.record_failure"),
-			"push_failed": mock.patch("quickbooks_connector.qb_issues._push_failed"),
-			"registry": mock.patch("quickbooks_connector.qb_push_registry.remember_deleted"),
-			"remember_pending": mock.patch("quickbooks_connector.qb_push_registry.remember_pending", return_value="k"),
-			"remember_id": mock.patch("quickbooks_connector.qb_push_registry.remember", return_value=True),
-			"forget": mock.patch("quickbooks_connector.qb_push_registry.forget"),
+			"resolve": mock.patch("quickbooks_connector.core.issues.resolve"),
+			"record_failure": mock.patch("quickbooks_connector.core.issues.record_failure"),
+			"push_failed": mock.patch("quickbooks_connector.core.issues._push_failed"),
+			"registry": mock.patch("quickbooks_connector.core.push_registry.remember_deleted"),
+			"remember_pending": mock.patch("quickbooks_connector.core.push_registry.remember_pending", return_value="k"),
+			"remember_id": mock.patch("quickbooks_connector.core.push_registry.remember", return_value=True),
+			"forget": mock.patch("quickbooks_connector.core.push_registry.forget"),
 		}
 		self.m = {key: p.start() for key, p in patches.items()}
 		for p in patches.values():
@@ -160,7 +160,7 @@ class TestPayload(Base):
 		address = frappe._dict(address_line1="1 Broadway", city="Oakland", state="California", pincode="94607",
 			country="United States")
 		with mock.patch.object(frappe.db, "exists", return_value=True), mock.patch.object(frappe, "get_doc", return_value=address), \
-				mock.patch("quickbooks_connector.qb_address.subdivision_code", return_value="CA"):
+				mock.patch("quickbooks_connector.core.address.subdivision_code", return_value="CA"):
 			payload = pop.build_payload(make_po(currency="EUR", conversion_rate=1.1, shipping_address="Gate - Shipping"),
 				FakeAPI(), self.settings)
 		self.assertEqual((payload["CurrencyRef"], payload["ExchangeRate"]), ({"value": "EUR"}, 1.1))
@@ -332,8 +332,8 @@ class TestCancel(Base):
 class TestHooks(Base):
 	def setUp(self):
 		super().setUp()
-		for target, attr, value in (("quickbooks_connector.qb_push_lock.queue", "queue", None),
-				("quickbooks_connector.qb_entity_map.rows_for_document", "rows", [])):
+		for target, attr, value in (("quickbooks_connector.core.push_lock.queue", "queue", None),
+				("quickbooks_connector.core.entity_map.rows_for_document", "rows", [])):
 			patcher = mock.patch(target, return_value=value)
 			setattr(self, attr, patcher.start())
 			self.addCleanup(patcher.stop)

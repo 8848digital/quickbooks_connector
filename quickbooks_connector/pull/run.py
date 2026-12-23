@@ -40,7 +40,7 @@ from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import documents as pull_docs
 from quickbooks_connector.pull import fetch as pull_fetch
 from quickbooks_connector.pull import specs as pull_specs
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 @frappe.whitelist()
@@ -83,7 +83,7 @@ def _run_pull():
 	frappe.flags.in_quickbooks_pull = True
 	try:
 		try:
-			from quickbooks_connector import qb_currency
+			from quickbooks_connector.core import currency as qb_currency
 
 			qb_currency.pull_currencies(ctx)
 			frappe.db.commit()
@@ -113,7 +113,7 @@ def _run_pull():
 def pull_master(entity, record, fn_name):
 	"""One QuickBooks Customer / Vendor / Item, in its own savepoint; a
 	failure opens a Sync Issue (retried like any pull issue)."""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 	from quickbooks_connector.masters import item_pull, party_pull
 
 	frappe.db.savepoint("qb_pull_master")
@@ -239,7 +239,7 @@ def _cancel_deleted_payment(ctx, entity, record):
 
 	from quickbooks_connector.payments import credits as qb_credits
 
-	from quickbooks_connector import qb_push_registry
+	from quickbooks_connector.core import push_registry as qb_push_registry
 
 	pay_spec = qb_payments.PAY_SPECS[entity]
 	pushed = qb_push_registry.deleted_by_push(entity, record.get("Id"))

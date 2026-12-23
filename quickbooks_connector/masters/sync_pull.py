@@ -35,7 +35,7 @@ from frappe.utils import cint, flt, strip_html
 
 from quickbooks_connector.masters import sync_push as ms
 from quickbooks_connector.masters import contractor
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 DOCTYPES = {"Customer": "Customer", "Vendor": "Supplier", "Item": "Item"}
 
@@ -89,7 +89,7 @@ def update_existing(entity, record, name, force=False):
 	Returns:
 		str: "updated", "skipped" or "conflict".
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	doctype = DOCTYPES[entity]
 	row = qb_entity_map.get(entity, record["Id"])
@@ -260,7 +260,7 @@ def __address(doc, spec, qbo_address, shipping):
 	from frappe.contacts.doctype.address.address import get_default_address
 
 	from quickbooks_connector.core.settings import get_settings
-	from quickbooks_connector.qb_address import normalize_country
+	from quickbooks_connector.core.address import normalize_country
 
 	if not qbo_address or not any(qbo_address.get(k) for k in ms.ADDRESS_KEYS):
 		return
@@ -463,7 +463,7 @@ def __partial(doc, message, error_type):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	qb_issues.record_failure("Pull", message, entity=DOCTYPE_ENTITY[doc.doctype], qbo_id=doc.get("quickbooks_id"),
 		reference_doctype=doc.doctype, reference_name=doc.name, operation="Update", status="Partial",

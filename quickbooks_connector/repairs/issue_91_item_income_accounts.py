@@ -171,9 +171,9 @@ def fix(api, settings, step):
 	Returns:
 		dict: What changed.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.masters import sync_push as ms
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core.constants import MINOR_VERSION
 
 	record = qb_item_accounts.qbo_item(api, step["qbo_id"])
 	if step["action"] == TO_QBO:

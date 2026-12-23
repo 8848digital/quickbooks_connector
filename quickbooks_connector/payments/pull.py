@@ -13,7 +13,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
-from quickbooks_connector import qb_push_registry, qb_refs
+from quickbooks_connector.core import push_registry as qb_push_registry
+from quickbooks_connector.core import refs as qb_refs
 from quickbooks_connector.journals import links as qb_journal_links
 
 
@@ -61,7 +62,7 @@ def linked_payment(spec, qb_id, company):
 	# The Entity Map keeps the link even when the id field was cleared (the
 	# removed "void payment" action did that while leaving the Payment Entry
 	# submitted).
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	row = qb_entity_map.get(spec.entity, qb_id)
 	if row and row.reference_doctype == "Payment Entry" and row.status == "Linked":
@@ -75,7 +76,7 @@ def linked_payment(spec, qb_id, company):
 
 
 def apply_payment(ctx, entity, record):
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	spec = PAY_SPECS[entity]
 	if qb_entity_map.is_own_push(entity, record):
@@ -219,7 +220,7 @@ def __cancel_payment_entry(ctx, spec, name, record, how):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	pe = frappe.get_doc("Payment Entry", name)
 	pe.flags.from_quickbooks = True
@@ -249,8 +250,9 @@ def __delete_deduction_journals(ctx, spec, pe, record, how):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map, qb_issues
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core import entity_map as qb_entity_map
+	from quickbooks_connector.core import issues as qb_issues
+	from quickbooks_connector.core.constants import MINOR_VERSION
 
 	for row in qb_entity_map.rows_for_document("Payment Entry", pe.name):
 		if row.qbo_entity != "JournalEntry" or row.link_role != "Deduction":
@@ -274,7 +276,7 @@ def __delete_deduction_journals(ctx, spec, pe, record, how):
 
 
 def _after(ctx, spec, pe, record, bucket, note=None):
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.core.sync_log import log_action
 
 	qb_entity_map.record("Payment Entry", pe.name, spec.entity, record, "Pull")
@@ -392,7 +394,7 @@ def header_changes(ctx, spec, pe, record, party):
 	if party != pe.party or currency != frappe.get_cached_value("Account", pe.get(party_field), "account_currency"):
 		party_account = get_party_account(spec.party_type, party, pe.company)
 		if currency != company_currency:
-			from quickbooks_connector import qb_currency
+			from quickbooks_connector.core import currency as qb_currency
 
 			party_account = qb_currency.party_account(spec.party_type, party, pe.company, currency)
 		out.update({"party": party, party_field: party_account})
@@ -466,7 +468,7 @@ def build_payment_entry(ctx, spec, record, party, allocations):
 	rate = flt(record.get("ExchangeRate")) or 1
 	party_account = get_party_account(spec.party_type, party, company)
 	if currency != company_currency:
-		from quickbooks_connector import qb_currency
+		from quickbooks_connector.core import currency as qb_currency
 
 		party_account = qb_currency.party_account(spec.party_type, party, company, currency)
 	from quickbooks_connector.payments import accounts as qb_payment_accounts
@@ -604,7 +606,7 @@ def cancel_payments(pe_names):
 def reissue_payments(cancelled, repoint):
 	"""Amend cancelled payments: allocations moved per repoint ({old: new or
 	None}); amounts without a target stay unallocated (advance)."""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	out = []
 	for pe in cancelled:

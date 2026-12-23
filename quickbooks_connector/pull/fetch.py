@@ -10,7 +10,7 @@ import frappe
 from frappe.utils import flt, get_datetime, get_system_timezone
 
 from quickbooks_connector.pull import specs as pull_specs
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 def fetch_changed(ctx, entity, since):

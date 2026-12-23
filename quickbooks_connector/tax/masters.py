@@ -40,7 +40,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 ENTITY_RATE = "TaxRate"
 TEMPLATE_PREFIX = "QBO - "
@@ -270,7 +270,7 @@ def mapped_account(rate_id, company):
 	Returns:
 		str | None: The account name.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	if not rate_id:
 		return None
@@ -292,7 +292,7 @@ def link_rate(rate_id, account, origin="QuickBooks"):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	if rate_id:
 		qb_entity_map.record("Account", account, ENTITY_RATE, str(rate_id), "Pull", origin=origin)

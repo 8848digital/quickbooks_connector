@@ -18,7 +18,7 @@ from quickbooks_connector.pull import edits as pull_edits
 from quickbooks_connector.pull import fetch as pull_fetch
 from quickbooks_connector.pull import lookups as pull_lookups
 from quickbooks_connector.pull import specs as pull_specs
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
@@ -44,7 +44,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 		}
 
 	def note(self, bucket, entity, record, reason, name=None, doctype=None):
-		from quickbooks_connector.qb_entity_map import ENTITY_DOCTYPE
+		from quickbooks_connector.core.entity_map import ENTITY_DOCTYPE
 
 		spec = pull_specs.SPECS.get(entity) or frappe._dict(doctype=doctype or ENTITY_DOCTYPE.get(entity))
 		getattr(self, bucket).append({
@@ -99,10 +99,10 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 			return self.apply(entity, payment)
 
 	def run_in_savepoint(self, entity, record, fn, operation=None):
-		from quickbooks_connector import qb_issues
+		from quickbooks_connector.core import issues as qb_issues
 		from quickbooks_connector.core.sync_log import log_action
 
-		from quickbooks_connector import qb_push_lock
+		from quickbooks_connector.core import push_lock as qb_push_lock
 
 		qb_id = str(record.get("Id"))
 		try:
@@ -147,7 +147,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 
 	def partial(self, spec, record, doc_name, message, error_type):
 		"""The record synced, but someone should look at it (Partial issue)."""
-		from quickbooks_connector import qb_issues
+		from quickbooks_connector.core import issues as qb_issues
 
 		self._partial.add((spec.entity, str(record.get("Id"))))
 		qb_issues.record_failure("Pull", message, entity=spec.entity, qbo_id=record.get("Id"),
@@ -223,7 +223,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 			if memo and memo != doc.get("remarks"):
 				values["remarks"] = memo
 			doc.db_set(values)
-			from quickbooks_connector import qb_entity_map
+			from quickbooks_connector.core import entity_map as qb_entity_map
 
 			qb_entity_map.record(spec.doctype, name, spec.entity, record, "Pull")
 			self.note("updated", spec.entity, record, "edited in QuickBooks (not financial): remarks/token updated", name)
@@ -265,7 +265,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 		submit it from QuickBooks, then amend the payments against the new
 		document. One savepoint: if any step fails, all of it is rolled back
 		and a Sync Issue is opened. Nothing is sent to QuickBooks."""
-		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.core import entity_map as qb_entity_map
 		from quickbooks_connector.payments import pull as qb_payments
 		from quickbooks_connector.core.sync_log import log_action
 
@@ -301,7 +301,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 		new = self.build(spec, record, amended_from=doc.name)
 		new.insert(ignore_permissions=True)
 		new.submit()
-		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.core import entity_map as qb_entity_map
 
 		qb_entity_map.record(spec.doctype, new.name, spec.entity, record, "Pull")
 		new.add_comment("Comment", _("Amended from {0} because the {1} was edited in QuickBooks ({2}).").format(
@@ -335,7 +335,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 			doc.add_comment("Comment", _("Its payments are kept as unallocated advances: {0}. They are applied "
 				"again when QuickBooks links them to an invoice.").format(", ".join(p.name for p in advances)))
 		doc.db_set({"quickbooks_sync_status": how, "quickbooks_last_sync": now_datetime()})
-		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.core import entity_map as qb_entity_map
 
 		qb_entity_map.record(spec.doctype, name, spec.entity, record, "Pull",
 			status="Deleted in QuickBooks" if how == "Deleted" else "Cancelled")
@@ -347,7 +347,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 		self.note("updated", spec.entity, record, f"{how.lower()} in QuickBooks: cancelled", name)
 
 	def after_create(self, spec, doc, record):
-		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.core import entity_map as qb_entity_map
 		from quickbooks_connector.core.sync_log import log_action
 
 		qb_entity_map.record(spec.doctype, doc.name, spec.entity, record, "Pull", origin="QuickBooks")

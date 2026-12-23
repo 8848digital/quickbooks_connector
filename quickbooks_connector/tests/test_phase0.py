@@ -4,7 +4,7 @@ import pathlib
 import re
 import unittest
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 PACKAGE = pathlib.Path(__file__).resolve().parents[1]
 
@@ -585,7 +585,7 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 	def test_every_quickbooks_field_is_no_copy(self):
 		import frappe
 
-		from quickbooks_connector.qb_doc_hooks import quickbooks_fields
+		from quickbooks_connector.core.doc_hooks import quickbooks_fields
 
 		for doctype, values in self.VALUES.items():
 			meta = frappe.get_meta(doctype)
@@ -618,7 +618,7 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 	def test_pull_amendment_keeps_fields(self):
 		import frappe
 
-		from quickbooks_connector.qb_doc_hooks import clear_quickbooks_fields_on_amend
+		from quickbooks_connector.core.doc_hooks import clear_quickbooks_fields_on_amend
 
 		amended = frappe.copy_doc(self._synced("Sales Invoice"))
 		amended.amended_from = "TEST-Sales Invoice"
@@ -629,7 +629,7 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 	def test_new_document_untouched(self):
 		import frappe
 
-		from quickbooks_connector.qb_doc_hooks import clear_quickbooks_fields_on_amend
+		from quickbooks_connector.core.doc_hooks import clear_quickbooks_fields_on_amend
 
 		doc = frappe.new_doc("Sales Invoice")
 		doc.quickbooks_id = "999"  # e.g. set on purpose by a pull

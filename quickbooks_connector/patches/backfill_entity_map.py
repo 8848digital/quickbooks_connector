@@ -2,6 +2,6 @@
 
 
 def execute():
-	from quickbooks_connector.qb_entity_map import run_backfill
+	from quickbooks_connector.core.entity_map import run_backfill
 
 	run_backfill()

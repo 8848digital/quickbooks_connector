@@ -6,8 +6,8 @@ SyncToken, the masters a document needs before it is sent."""
 
 import frappe
 
-from quickbooks_connector import qb_entity_map
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core import entity_map as qb_entity_map
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 def _earlier_push(api, doctype, name, entity):

@@ -22,8 +22,10 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_entity_map, qb_push_registry, qb_refs
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core import entity_map as qb_entity_map
+from quickbooks_connector.core import push_registry as qb_push_registry
+from quickbooks_connector.core import refs as qb_refs
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 PARAMS = {"minorversion": MINOR_VERSION}
 # ERPNext party type -> (QuickBooks payment entity, its party reference)

@@ -85,11 +85,11 @@ def customer_doc(**overrides):
 
 class Base(unittest.TestCase):
 	def setUp(self):
-		self.issues = mock.patch("quickbooks_connector.qb_issues.record_failure").start()
-		self.resolve = mock.patch("quickbooks_connector.qb_issues.resolve").start()
+		self.issues = mock.patch("quickbooks_connector.core.issues.record_failure").start()
+		self.resolve = mock.patch("quickbooks_connector.core.issues.resolve").start()
 		mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1,
 			get=lambda key, default=None: default)).start()
-		mock.patch("quickbooks_connector.qb_entity_map.record").start()
+		mock.patch("quickbooks_connector.core.entity_map.record").start()
 		self.set_fp = mock.patch(f"{M}.set_snapshots").start()
 
 	def tearDown(self):
@@ -98,7 +98,7 @@ class Base(unittest.TestCase):
 	def push(self, doc, values, record, row, entity="Customer"):
 		api = FakeAPI(record, entity)
 		with mock.patch(f"{M}.erp_values", return_value=values), \
-			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
+			mock.patch("quickbooks_connector.core.entity_map.get", return_value=row), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=api), \
 			mock.patch("quickbooks_connector.masters.terms.term_ref", return_value={"value": "3", "name": "Net 30"}), \
 			mock.patch.object(ms, "__pull_later", create=True) as later:
@@ -165,7 +165,7 @@ class TestPush(Base):
 		api = mock.MagicMock()
 		api.make_request.side_effect = [{"Customer": qbo_customer()}, frappe.ValidationError("QuickBooks error 6240: Duplicate Name Exists")]
 		with mock.patch(f"{M}.erp_values", return_value=party_values(name="Acme Vendor")), \
-			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \
+			mock.patch("quickbooks_connector.core.entity_map.get", return_value=None), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=api):
 			self.assertEqual(ms.push(customer_doc()), "failed")
 		message = self.issues.call_args.args[1]
@@ -177,7 +177,7 @@ class TestPush(Base):
 		api.make_request.side_effect = [{"Customer": qbo_customer()}, frappe.ValidationError(
 			"QuickBooks error 6000: Business Validation Error: This name is being used by another customer, vendor or employee")]
 		with mock.patch(f"{M}.erp_values", return_value=party_values(name="ABC")), \
-			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \
+			mock.patch("quickbooks_connector.core.entity_map.get", return_value=None), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=api):
 			ms.push(customer_doc())
 		self.assertIn("already used by another QuickBooks customer", self.issues.call_args.args[1])
@@ -205,7 +205,7 @@ class TestHooks(unittest.TestCase):
 		push.assert_called_once_with(renamed)
 
 	def test_merge_is_not_supported(self):
-		with mock.patch.object(ms, "push") as push, mock.patch("quickbooks_connector.qb_issues.record_failure") as issue:
+		with mock.patch.object(ms, "push") as push, mock.patch("quickbooks_connector.core.issues.record_failure") as issue:
 			ms.on_master_rename(customer_doc(), "after_rename", "A", "B", True)
 		push.assert_not_called()
 		self.assertIn("Not supported yet: merging", issue.call_args.args[1])
@@ -216,21 +216,21 @@ class TestHooks(unittest.TestCase):
 			frappe._dict(link_doctype="Customer", link_name="Not Synced"),
 			frappe._dict(link_doctype="Lead", link_name="L-1")])
 		with mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, n, f: "58" if n == "Bay Gardens" else None), \
-			mock.patch("quickbooks_connector.qb_push_lock.queue") as queue:
+			mock.patch("quickbooks_connector.core.push_lock.queue") as queue:
 			ms.on_linked_change(address)
 		self.assertEqual([c.args[:2] for c in queue.call_args_list], [("Customer", "Bay Gardens")])
 
 	def test_address_saved_by_the_pull_is_not_sent(self):
 		address = frappe._dict(doctype="Address", flags=frappe._dict(from_quickbooks=True),
 			links=[frappe._dict(link_doctype="Customer", link_name="Bay Gardens")])
-		with mock.patch("quickbooks_connector.qb_push_lock.queue") as queue:
+		with mock.patch("quickbooks_connector.core.push_lock.queue") as queue:
 			ms.on_linked_change(address)
 		queue.assert_not_called()
 
 	def test_item_price_only_standard_lists(self):
 		with mock.patch.object(ms, "price_lists", return_value=("Standard Selling", "Standard Buying")), \
 			mock.patch.object(frappe.db, "get_value", return_value="75"), \
-			mock.patch("quickbooks_connector.qb_push_lock.queue") as queue:
+			mock.patch("quickbooks_connector.core.push_lock.queue") as queue:
 			ms.on_item_price_change(frappe._dict(flags=frappe._dict(), price_list="Wholesale", item_code="HOSE"))
 			queue.assert_not_called()
 			ms.on_item_price_change(frappe._dict(flags=frappe._dict(), price_list="Standard Selling", item_code="HOSE"))
@@ -241,7 +241,7 @@ class TestPullUpdate(Base):
 	def update(self, record, row, doc, erp=None, setting=0):
 		mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1,
 			get=lambda key, default=None: setting if key == "rename_documents_from_quickbooks" else default)).start()
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=row), \
 			mock.patch("frappe.get_doc", return_value=doc), \
 			mock.patch.object(ms, "erp_values", return_value=erp or party_values()), \
 			mock.patch.object(mp, "__apply", create=True, side_effect=lambda entity, d, r, keys=None, origin=None: d) as apply, \
@@ -337,9 +337,9 @@ class TestSnapshots(unittest.TestCase):
 
 	def test_first_pull_without_snapshot_applies_only_filled_fields(self):
 		record = qbo_customer()
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=frappe._dict(origin="ERPNext")), \
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=frappe._dict(origin="ERPNext")), \
 			mock.patch("frappe.get_doc", return_value=customer_doc()), mock.patch.object(ms, "set_snapshots"), \
-			mock.patch("quickbooks_connector.qb_entity_map.record"), \
+			mock.patch("quickbooks_connector.core.entity_map.record"), \
 			mock.patch.object(mp, "__apply", create=True, side_effect=lambda e, d, r, keys=None, origin=None: d) as apply:
 			self.assertEqual(mp.update_existing("Customer", record, "Bay Gardens"), "updated")
 		self.assertEqual(sorted(apply.call_args.args[3]), ["active", "name"])

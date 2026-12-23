@@ -10,7 +10,7 @@ else the standard group below). Currency follows the QuickBooks account.
 import frappe
 from frappe import _
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 # QuickBooks AccountType -> (standard ERPNext parent group name, ERPNext account_type)
 DEFAULTS = {
@@ -208,7 +208,7 @@ def qbo_account_for(api, settings, account, create=False):
 	5. create=True: a new QuickBooks account (type from the ERPNext account);
 	6. else frappe.throw with the fix to make (a Missing Mapping Sync Issue).
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	cache = api.__dict__.setdefault("_qbo_account_for", {})
 	if account in cache:
@@ -261,7 +261,7 @@ def find_qbo_account(api, settings, account):
 	Returns:
 		dict: The QuickBooks Account, or None.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	qbo_id = next((str(row.qbo_account_id) for row in settings.get("account_links") or []
 		if row.erpnext_account == account and row.qbo_account_id), None)
@@ -303,7 +303,7 @@ def _qbo_account_by_name(api, acc):
 
 def _remember(settings, account, qbo, origin):
 	"""Account Link row + Entity Map row, so the next lookup is direct."""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	qb_entity_map.record("Account", account, "Account", {"Id": qbo["Id"], "SyncToken": qbo.get("SyncToken")},
 		"Push", origin=origin)

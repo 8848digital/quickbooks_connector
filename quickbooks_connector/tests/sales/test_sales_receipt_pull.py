@@ -103,7 +103,7 @@ class TestPosInvoicePush(unittest.TestCase):
 
 		si = frappe._dict(name="SI-POS", is_pos=1, quickbooks_id=None, outstanding_amount=10)
 		with mock.patch("quickbooks_connector.sales.invoice_push._mark_sales_invoice_sync_error") as mark, mock.patch("quickbooks_connector.core.client.QuickBooksAPI") as client, \
-			mock.patch("quickbooks_connector.qb_issues._push_failed") as push_failed:  # no real Sync Issue from a test
+			mock.patch("quickbooks_connector.core.issues._push_failed") as push_failed:  # no real Sync Issue from a test
 			with self.assertRaises(frappe.ValidationError) as cm:
 				invoice_push.create_qb_invoice_from_sales_invoice(si)
 		self.assertIn("Not supported yet: a POS invoice that is not fully paid", str(cm.exception))

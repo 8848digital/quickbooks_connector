@@ -30,7 +30,7 @@ from collections import defaultdict
 import frappe
 from frappe.utils import flt
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 TOLERANCE = 0.01
 SIDES = (

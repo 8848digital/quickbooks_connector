@@ -25,9 +25,12 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime
 
-from quickbooks_connector import qb_entity_map, qb_issues, qb_push_registry, qb_refs
+from quickbooks_connector.core import entity_map as qb_entity_map
+from quickbooks_connector.core import issues as qb_issues
+from quickbooks_connector.core import push_registry as qb_push_registry
+from quickbooks_connector.core import refs as qb_refs
 from quickbooks_connector.pull import deleted as qb_deleted
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 DOCTYPE = "Payment Entry"
 ROLES = ("System Manager", "Accounts Manager")
@@ -77,7 +80,7 @@ def push_payment_entry(payment_entry):
 def push_in_background(payment_entry):
 	"""Job queued after commit by the submit / update hooks. When another
 	push still holds the document after the wait, the job is queued again."""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 
 	try:
 		push(payment_entry)
@@ -127,7 +130,7 @@ def run_bulk_push(names):
 def push(payment_entry, api=None):
 	"""Send a submitted Payment Entry to QuickBooks: create it, or (when it
 	is already there) bring its allocations up to date."""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.core.client import QuickBooksAPI
 	from quickbooks_connector.core.settings import get_settings
 
@@ -730,7 +733,7 @@ def remove_from_quickbooks(pe, api=None):
 	sandbox V5); BillPayments and JournalEntries are deleted, after a comment
 	and Sync Log entry recording what they were. Never raises: failures
 	become Sync Issues."""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.core.client import QuickBooksAPI
 
 	# wait for a running push, then read its rows too (no commit inside on_cancel)

@@ -42,7 +42,7 @@ def journal_lines(spec, record):
 	Returns:
 		list: (Journal Entry, QuickBooks id, amount, "credit" | "charge"), in line order.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	out = []
 	for line in record.get("Line", []):
@@ -131,7 +131,8 @@ def is_from_erpnext(spec, record):
 	Returns:
 		bool
 	"""
-	from quickbooks_connector import qb_entity_map, qb_push_registry
+	from quickbooks_connector.core import entity_map as qb_entity_map
+	from quickbooks_connector.core import push_registry as qb_push_registry
 
 	row = qb_entity_map.get(spec.entity, record.get("Id"))
 	if row and row.origin == "ERPNext":
@@ -152,7 +153,7 @@ def record_link(spec, record, journals):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	qb_entity_map.record("Journal Entry", journals[0], spec.entity, record, "Pull", origin="QuickBooks", role=ROLE)
 
@@ -168,7 +169,7 @@ def linked_journal(entity, qbo_id):
 	Returns:
 		str | None: The Journal Entry name.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	row = qb_entity_map.get(entity, qbo_id)
 	if row and row.link_role == ROLE and row.reference_doctype == "Journal Entry" and row.status == "Linked":
@@ -192,7 +193,7 @@ def deleted(entity, record):
 	"""
 	from quickbooks_connector.payments.push import not_supported
 
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	je = linked_journal(entity, record.get("Id"))
 	if not je:

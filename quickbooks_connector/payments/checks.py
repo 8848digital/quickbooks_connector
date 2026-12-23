@@ -27,7 +27,7 @@ import frappe
 from frappe import _
 from frappe.utils import getdate
 
-from quickbooks_connector.qb_doc_hooks import pull_in_progress
+from quickbooks_connector.core.doc_hooks import pull_in_progress
 
 CREDIT_CARD = "Credit Card"
 
@@ -72,7 +72,7 @@ def on_cancel(doc, method=None):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	qb_issues.close_rule_issues(doc.doctype, doc.name, _("The Payment Entry was cancelled; nothing is sent to QuickBooks."))
 
@@ -90,7 +90,7 @@ def check_before_push(doc):
 	"""
 	found = problems(doc)
 	if found:
-		from quickbooks_connector.qb_issues import NO_RETRY_PREFIX
+		from quickbooks_connector.core.issues import NO_RETRY_PREFIX
 
 		raise QuickBooksRule(" ".join(_("{0} {1} How to fix: cancel {2}, amend it, {3}, and submit it again.").format(
 			NO_RETRY_PREFIX, p.rule, doc.name, p.fix) for p in found))

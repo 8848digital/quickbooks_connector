@@ -11,7 +11,7 @@ from quickbooks_connector.pull import edits as pull_edits
 from quickbooks_connector.pull import fetch as pull_fetch
 from quickbooks_connector.pull import run as pull_run
 from quickbooks_connector.pull import specs as pull_specs
-from quickbooks_connector.qb_doc_hooks import pull_in_progress
+from quickbooks_connector.core.doc_hooks import pull_in_progress
 
 
 class TestPullGuard(unittest.TestCase):
@@ -78,7 +78,7 @@ class TestHelpers(unittest.TestCase):
 
 		with mock.patch.object(ctx, "apply", side_effect=lambda entity, inv: apply(inv)), \
 			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch("quickbooks_connector.core.sync_log.log_action") as log, \
-			mock.patch("quickbooks_connector.qb_issues.ignored_issue", return_value=None):
+			mock.patch("quickbooks_connector.core.issues.ignored_issue", return_value=None):
 			for i in ("1", "2", "3"):
 				ctx.process("Invoice", {"Id": i, "DocNumber": f"D{i}"})
 			rollback = frappe.db.rollback.call_args_list

@@ -17,7 +17,7 @@ import frappe
 from frappe.utils import cint
 
 from quickbooks_connector.core.settings import get_settings
-from quickbooks_connector.qb_doc_hooks import pull_in_progress
+from quickbooks_connector.core.doc_hooks import pull_in_progress
 
 DOCTYPE = "Journal Entry"
 JOB = "quickbooks_connector.journals.hooks.push_in_background"
@@ -85,7 +85,7 @@ def on_unreconcile_submit(doc, method=None):
 	settings = get_settings()
 	if not settings.is_connected or doc.company != settings.company:
 		return
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	if not qb_entity_map.rows_for_document(doc.voucher_type, doc.voucher_no):
 		return  # never sent: nothing in QuickBooks to change
@@ -108,7 +108,7 @@ def push_in_background(journal_entry):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.journals import push as qb_journal_push
 
 	try:
@@ -161,7 +161,7 @@ def __should_push(doc, settings):
 	Returns:
 		bool: True to queue the push.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.journals import push as qb_journal_push
 
 	if qb_journal_push.is_reconciliation_entry(doc):
@@ -198,7 +198,7 @@ def __queue(name):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 
 	frappe.db.set_value(DOCTYPE, name, "quickbooks_sync_status", "Pending", update_modified=False)
 	qb_push_lock.queue(DOCTYPE, name, JOB, journal_entry=name)

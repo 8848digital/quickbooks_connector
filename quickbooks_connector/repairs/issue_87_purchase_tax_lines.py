@@ -28,7 +28,7 @@ Dry run by default (lists the plan, changes nothing):
 import frappe
 from frappe.utils import cint, flt
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 MAP_DOCTYPE = "QuickBooks Entity Map"
 DOCTYPES = ("Purchase Invoice", "Purchase Order")
@@ -224,7 +224,7 @@ def fix(api, settings, step):
 	Returns:
 		dict: The QuickBooks record, its new SyncToken and the new lines.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.tax import totals as qb_totals
 	from quickbooks_connector.core.sync_log import log_action
 

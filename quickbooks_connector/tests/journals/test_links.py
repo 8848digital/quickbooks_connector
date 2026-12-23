@@ -31,13 +31,13 @@ class Base(unittest.TestCase):
 		self.rows = [frappe._dict(name="row1", account="Debtors - UTC", reference_type=None, reference_name=None,
 			credit_in_account_currency=15, cost_center="Main - UTC", exchange_rate=1)]
 		patches = [
-			mock.patch("quickbooks_connector.qb_entity_map.linked_document",
+			mock.patch("quickbooks_connector.core.entity_map.linked_document",
 				side_effect=lambda e, i, d: self.journals.get(str(i))),
 			mock.patch.object(frappe.db, "get_value", side_effect=self.get_value),
 			mock.patch.object(frappe, "get_all", side_effect=lambda *a, **k: self.rows),
 			mock.patch.object(frappe, "get_doc"),
-			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None),
-			mock.patch("quickbooks_connector.qb_push_registry.lookup", return_value=None),
+			mock.patch("quickbooks_connector.core.entity_map.get", return_value=None),
+			mock.patch("quickbooks_connector.core.push_registry.lookup", return_value=None),
 		]
 		for p in patches:
 			p.start()
@@ -97,7 +97,7 @@ class TestCredits(Base):
 		self.assertEqual(jl.journal_lines(SPEC, payment(0, ("Invoice", "640", 15), ("JournalEntry", "841", 15))), [])
 
 	def test_payment_pushed_from_erpnext_is_left_alone(self):
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=SimpleNamespace(origin="ERPNext")):
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=SimpleNamespace(origin="ERPNext")):
 			self.assertTrue(jl.is_from_erpnext(SPEC, payment(0)))
 		self.assertFalse(jl.is_from_erpnext(SPEC, payment(0)))
 
@@ -119,19 +119,19 @@ class TestCharges(Base):
 class TestDeleted(unittest.TestCase):
 	def test_deleted_link_payment_opens_not_supported(self):
 		row = SimpleNamespace(link_role=jl.ROLE, status="Linked", reference_doctype="Journal Entry", reference_name="JE-41")
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=row), \
 			mock.patch.object(jl, "__still_linked", return_value=True), self.assertRaises(NotSupported) as e:
 			jl.deleted("Payment", {"Id": "842"})
 		self.assertIn("Unreconcile Payment on JE-41", str(e.exception))
 
 	def test_links_removed_by_hand_close_the_case(self):
 		row = SimpleNamespace(link_role=jl.ROLE, status="Linked", reference_doctype="Journal Entry", reference_name="JE-41")
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=row), \
 			mock.patch.object(jl, "__still_linked", return_value=False), \
-			mock.patch("quickbooks_connector.qb_entity_map.set_status") as status:
+			mock.patch("quickbooks_connector.core.entity_map.set_status") as status:
 			self.assertTrue(jl.deleted("Payment", {"Id": "842"}))
 		status.assert_called_once_with("Payment", "842", "Cancelled")
 
 	def test_other_payment_is_not_a_link(self):
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None):
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=None):
 			self.assertFalse(jl.deleted("Payment", {"Id": "842"}))

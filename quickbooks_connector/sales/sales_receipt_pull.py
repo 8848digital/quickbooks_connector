@@ -151,7 +151,7 @@ def known_account(settings, company, ref, currency):
 	Returns:
 		str | None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.payments import accounts as qb_payment_accounts
 
 	linked = qb_payment_accounts.linked_account(settings, company, ref, currency)

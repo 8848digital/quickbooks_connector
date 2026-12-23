@@ -9,7 +9,10 @@ from frappe import _
 from frappe.utils import cint
 from frappe.utils import now_datetime
 
-from quickbooks_connector import qb_address, qb_currency, qb_issues, qb_refs
+from quickbooks_connector.core import address as qb_address
+from quickbooks_connector.core import currency as qb_currency
+from quickbooks_connector.core import issues as qb_issues
+from quickbooks_connector.core import refs as qb_refs
 from quickbooks_connector.masters import classes as qb_classes
 from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.tax import payloads as qb_tax
@@ -19,7 +22,7 @@ from quickbooks_connector.core import client as core_client
 from quickbooks_connector.core import push_state as push_state
 from quickbooks_connector.core import settings as core_settings
 from quickbooks_connector.core import sync_log as sync_log
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 @frappe.whitelist()

@@ -17,7 +17,7 @@ import frappe
 from frappe.utils import cint, getdate
 
 from quickbooks_connector.core.settings import get_settings
-from quickbooks_connector.qb_doc_hooks import pull_in_progress
+from quickbooks_connector.core.doc_hooks import pull_in_progress
 
 JOB = "quickbooks_connector.payments.push.push_in_background"
 
@@ -64,7 +64,7 @@ def _queue(doc):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 
 	frappe.db.set_value("Payment Entry", doc.name, "quickbooks_sync_status", "Pending", update_modified=False)
 	qb_push_lock.queue("Payment Entry", doc.name, JOB, payment_entry=doc.name)

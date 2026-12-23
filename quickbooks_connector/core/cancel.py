@@ -7,12 +7,13 @@ record, after recording what it was."""
 import frappe
 from frappe import _
 
-from quickbooks_connector import qb_entity_map, qb_issues
-from quickbooks_connector import qb_push_registry
+from quickbooks_connector.core import entity_map as qb_entity_map
+from quickbooks_connector.core import issues as qb_issues
+from quickbooks_connector.core import push_registry as qb_push_registry
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.core import settings as core_settings
 from quickbooks_connector.core import sync_log as sync_log
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 QB_ENTITY_ENDPOINT = {

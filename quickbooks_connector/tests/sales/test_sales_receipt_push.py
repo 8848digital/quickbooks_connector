@@ -159,7 +159,7 @@ class TestPosReturn(unittest.TestCase):
 		with mock.patch.object(frappe, "get_doc", return_value=si), \
 				mock.patch("quickbooks_connector.sales.invoice_push._mark_sales_invoice_sync_error") as mark, \
 				mock.patch("quickbooks_connector.core.client.QuickBooksAPI") as client, \
-				mock.patch("quickbooks_connector.qb_issues._push_failed") as push_failed:
+				mock.patch("quickbooks_connector.core.issues._push_failed") as push_failed:
 			result = sales_manual.manual_create_credit_memo("SINV-0002")
 		self.assertFalse(result["success"])
 		self.assertIn("RefundReceipt", result["error"])

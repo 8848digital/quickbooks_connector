@@ -7,7 +7,9 @@ or amend the QuickBooks bill."""
 import frappe
 from frappe.utils import cint
 
-from quickbooks_connector import qb_currency, qb_issues, qb_refs
+from quickbooks_connector.core import currency as qb_currency
+from quickbooks_connector.core import issues as qb_issues
+from quickbooks_connector.core import refs as qb_refs
 from quickbooks_connector.masters import classes as qb_classes
 from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.tax import payloads as qb_tax
@@ -18,7 +20,7 @@ from quickbooks_connector.core import push_state as push_state
 from quickbooks_connector.core import settings as core_settings
 from quickbooks_connector.purchases import bill_lines as bill_lines
 from quickbooks_connector.purchases import bill_push as bill_push
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 from quickbooks_connector.sales import manual as sales_manual
 
 

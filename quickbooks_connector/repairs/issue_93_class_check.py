@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import frappe
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 MAP_DOCTYPE = "QuickBooks Entity Map"
 DOCTYPES = ("Sales Invoice", "Purchase Invoice", "Journal Entry")

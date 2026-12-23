@@ -11,7 +11,7 @@ from unittest import mock
 import frappe
 from frappe.utils import flt, today
 
-from quickbooks_connector import qb_entity_map
+from quickbooks_connector.core import entity_map as qb_entity_map
 from quickbooks_connector.journals import pull as qb_journal_pull
 
 CO = "US Test Co"
@@ -165,7 +165,7 @@ class TestPushedJournalEdit(TestJournalPull):
 		# the ERPNext account is linked to the same QuickBooks account as EXPENSE (Account Links)
 		self.ctx.settings = frappe._dict(account_links=[frappe._dict(erpnext_account=self.alt, qbo_account_id=self.exp_id)])
 		self.cost_center = frappe.get_cached_value("Company", CO, "cost_center")
-		self.issue = mock.patch("quickbooks_connector.qb_issues.record_failure").start()
+		self.issue = mock.patch("quickbooks_connector.core.issues.record_failure").start()
 		self.remove = mock.patch("quickbooks_connector.journals.push.remove_from_quickbooks").start()
 		self.addCleanup(mock.patch.stopall)
 		self.je = self._pushed_journal()

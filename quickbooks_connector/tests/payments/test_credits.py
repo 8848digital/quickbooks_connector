@@ -30,7 +30,7 @@ class TestCancelForPayment(unittest.TestCase):
 		ctx = make_ctx()
 		with mock.patch.object(qb_credits, "entries_of_payment", return_value=["JE-C1"]), \
 			mock.patch("frappe.get_doc", return_value=je), \
-			mock.patch("quickbooks_connector.qb_entity_map.record") as record:
+			mock.patch("quickbooks_connector.core.entity_map.record") as record:
 			self.assertEqual(qb_credits.cancel_for_payment(ctx, SPEC, {"Id": "900"}, "Deleted"), ["JE-C1"])
 		je.cancel.assert_called_once()
 		self.assertTrue(je.flags.from_quickbooks)  # no push / delete back to QuickBooks
@@ -39,7 +39,7 @@ class TestCancelForPayment(unittest.TestCase):
 
 	def test_cancel_payment_also_cancels_credits_and_the_payment_entry(self):
 		with mock.patch.object(qb_credits, "cancel_for_payment") as credits, \
-			mock.patch("frappe.get_doc") as get_doc, mock.patch("quickbooks_connector.qb_entity_map.record"):
+			mock.patch("frappe.get_doc") as get_doc, mock.patch("quickbooks_connector.core.entity_map.record"):
 			qb_payments.cancel_payment(make_ctx(), SPEC, "PE-1", {"Id": "900"}, "Voided")
 			credits.assert_called_once()
 			get_doc.return_value.cancel.assert_called_once()
@@ -68,7 +68,7 @@ class TestCreditOnlyPayment(unittest.TestCase):
 	def test_voided_credit_only_payment_cancels_its_credit(self):
 		ctx = make_ctx()
 		record = {"Id": "903", "TotalAmt": 0, "PrivateNote": "Voided"}
-		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False), \
+		with mock.patch("quickbooks_connector.core.entity_map.is_own_push", return_value=False), \
 			mock.patch.object(qb_payments, "linked_payment", return_value=None), \
 			mock.patch.object(qb_credits, "entries_of_payment", return_value=["JE-C2"]), \
 			mock.patch.object(qb_payments, "cancel_payment") as cancel:

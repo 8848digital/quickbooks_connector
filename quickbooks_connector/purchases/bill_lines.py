@@ -10,7 +10,7 @@ from frappe.utils import strip_html
 
 from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.core import client as core_client
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 def _purchase_item_id(row):

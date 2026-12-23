@@ -17,7 +17,7 @@ from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.core import oauth as core_oauth
 from quickbooks_connector.core import settings as core_settings
 from quickbooks_connector.core import sync_log as sync_log
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 @frappe.whitelist()

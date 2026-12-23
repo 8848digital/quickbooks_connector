@@ -8,7 +8,7 @@ from unittest import mock
 import frappe
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
-from quickbooks_connector import qb_issues as qi
+from quickbooks_connector.core import issues as qi
 
 T = "TISSUE-"
 

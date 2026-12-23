@@ -18,7 +18,7 @@ import frappe
 
 from quickbooks_connector.core.cancel import QB_ENTITY_ENDPOINT, qb_entity_of
 from quickbooks_connector.core.client import QuickBooksAPI
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 FIELDS = ["name", "quickbooks_id", "quickbooks_entity", "is_return", "quickbooks_sync_status", "grand_total", "posting_date"]
 

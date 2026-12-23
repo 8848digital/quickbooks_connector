@@ -14,7 +14,7 @@ import frappe
 
 from quickbooks_connector.core import push_state as push_state
 from quickbooks_connector.sales import invoice_push as invoice_push
-from quickbooks_connector import qb_entity_map
+from quickbooks_connector.core import entity_map as qb_entity_map
 from quickbooks_connector.payments import push as pp
 from quickbooks_connector.payments import refund_push as rp
 from quickbooks_connector.tests.payments import test_push as tpp
@@ -147,7 +147,7 @@ class TestRefund(trf.PushBase):
 		super().setUp()
 		self.map = MapRows()
 		for target, fn in (("record", self.map.record), ("for_document", self.map.for_document), ("forget", self.map.forget)):
-			p = mock.patch(f"quickbooks_connector.qb_entity_map.{target}", side_effect=fn)
+			p = mock.patch(f"quickbooks_connector.core.entity_map.{target}", side_effect=fn)
 			p.start()
 			self.addCleanup(p.stop)
 		self.mocks["main_row"].side_effect = lambda name: self.map.rows.get("Main")
@@ -263,8 +263,8 @@ class TestJournalEntry(unittest.TestCase):
 				mock.patch.object(jp.qb_entity_map, "for_document", side_effect=rows.for_document), \
 				mock.patch.object(frappe.db, "set_value"), \
 				mock.patch("quickbooks_connector.pull.deleted.after_push"), \
-				mock.patch("quickbooks_connector.qb_refs.doc_number", return_value="JV-T31"), \
-				mock.patch("quickbooks_connector.qb_refs.private_note", return_value="ERPNext ACC-JV-T31"):
+				mock.patch("quickbooks_connector.core.refs.doc_number", return_value="JV-T31"), \
+				mock.patch("quickbooks_connector.core.refs.private_note", return_value="ERPNext ACC-JV-T31"):
 			push_journal = getattr(jp, "_" + "_push_journal")
 			with self.assertRaisesRegex(frappe.ValidationError, "link refused"):
 				push_journal(je, api, SimpleNamespace())

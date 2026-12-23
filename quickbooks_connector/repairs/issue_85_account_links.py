@@ -28,7 +28,7 @@ Dry run by default (lists the plan, changes nothing):
 import frappe
 from frappe.utils import cint
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 LINK_DOCTYPE = "QuickBooks Account Link"
 MAP_DOCTYPE = "QuickBooks Entity Map"

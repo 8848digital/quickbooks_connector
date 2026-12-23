@@ -27,7 +27,7 @@ HOSE-P3 made in ERPNext on Sales - UTC -> QuickBooks IncomeAccountRef
 
 import frappe
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 CHARGE_ITEM_PREFIX = "ERPNext charge - "
 
@@ -55,7 +55,7 @@ def origin(item_code):
 	Returns:
 		str: "ERPNext", "QuickBooks" or None.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	return frappe.db.get_value(qb_entity_map.DOCTYPE, {"reference_doctype": "Item", "reference_name": item_code,
 		"qbo_entity": "Item", "status": "Linked"}, "origin")
@@ -131,7 +131,7 @@ def erpnext_account_for(ctx, qbo_id, create=True):
 	Returns:
 		str: The account, or None.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.masters import accounts as qb_accounts
 	from quickbooks_connector.core.settings import get_settings
 

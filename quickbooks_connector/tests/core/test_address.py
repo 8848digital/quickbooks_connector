@@ -6,7 +6,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_address
+from quickbooks_connector.core import address as qb_address
 from quickbooks_connector.tests.utils import Capture, make_settings, make_si
 
 

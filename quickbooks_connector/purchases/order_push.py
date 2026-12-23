@@ -36,8 +36,11 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime, strip_html
 
-from quickbooks_connector import qb_entity_map, qb_issues, qb_push_registry, qb_refs
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core import entity_map as qb_entity_map
+from quickbooks_connector.core import issues as qb_issues
+from quickbooks_connector.core import push_registry as qb_push_registry
+from quickbooks_connector.core import refs as qb_refs
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 DOCTYPE = "Purchase Order"
 ENTITY = "PurchaseOrder"
@@ -64,7 +67,7 @@ def push(purchase_order, api=None):
 	Returns:
 		dict: status ("synced" / "skipped"), entity, qb_id and message.
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.core.client import QuickBooksAPI
 	from quickbooks_connector.core.settings import get_settings
 
@@ -114,7 +117,7 @@ def build_payload(po, api, settings):
 	Returns:
 		dict: The payload (without Id / SyncToken).
 	"""
-	from quickbooks_connector import qb_currency
+	from quickbooks_connector.core import currency as qb_currency
 	from quickbooks_connector.masters import classes as qb_classes
 	from quickbooks_connector.masters import ensure as qb_masters
 	from quickbooks_connector.tax import payloads as qb_tax
@@ -252,7 +255,7 @@ def ship_addr(po, settings):
 	Returns:
 		dict: The address, {} when there is none.
 	"""
-	from quickbooks_connector import qb_address
+	from quickbooks_connector.core import address as qb_address
 
 	name = po.get("shipping_address")
 	if not name or not frappe.db.exists("Address", name):
@@ -379,7 +382,7 @@ def sync_status(purchase_order, api=None):
 	Returns:
 		dict: status ("synced" / "unchanged" / "skipped") and POStatus.
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.core.client import QuickBooksAPI
 
 	qb_push_lock.hold(DOCTYPE, purchase_order)
@@ -450,7 +453,7 @@ def remove_from_quickbooks(po, api=None):
 	Returns:
 		str: "closed", "deleted" or None when nothing was done.
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.core.cancel import _record_qb_deletion
 	from quickbooks_connector.core.client import QuickBooksAPI
 

@@ -15,7 +15,7 @@ from quickbooks_connector.pull import documents as pull_docs
 from quickbooks_connector.pull import edits as pull_edits
 from quickbooks_connector.pull import specs as pull_specs
 from quickbooks_connector.pull import taxes as pull_taxes
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 
 class PullBuilder:
@@ -56,7 +56,7 @@ class PullBuilder:
 		home_currency = frappe.get_cached_value("Company", self.company, "default_currency")
 		party_account = None
 		if currency != home_currency:
-			from quickbooks_connector import qb_currency
+			from quickbooks_connector.core import currency as qb_currency
 
 			party_account = qb_currency.party_account(spec.party_type, party, self.company, currency)
 			doc.plc_conversion_rate = doc.conversion_rate  # price list is in the document currency

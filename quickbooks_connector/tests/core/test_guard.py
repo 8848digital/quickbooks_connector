@@ -10,7 +10,7 @@ from unittest import mock
 import frappe
 import requests
 
-from quickbooks_connector import test_guard as tg
+from quickbooks_connector.core import test_guard as tg
 
 
 def run_as_test_runner(scheduler_disabled_by_user, func):

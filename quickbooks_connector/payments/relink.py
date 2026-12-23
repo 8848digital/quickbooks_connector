@@ -63,7 +63,7 @@ def apply_journal_credits(ctx, spec, record):
 	Returns:
 		bool: True when the record was such a payment (handled or noted).
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	credits = __journal_credits(record)
 	if not credits:

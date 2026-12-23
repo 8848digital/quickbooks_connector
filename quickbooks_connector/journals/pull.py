@@ -38,7 +38,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_push_registry
+from quickbooks_connector.core import push_registry as qb_push_registry
 from quickbooks_connector.masters import classes as qb_classes
 
 ENTITY = "JournalEntry"
@@ -105,7 +105,7 @@ def cancel_deleted(ctx, record):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	found = linked(record["Id"])
 	if not found or found[1] != 1:
@@ -133,7 +133,7 @@ def linked(record_id):
 			"docstatus": docstatus}, "name", order_by="creation desc")
 		if name:
 			return name, docstatus
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	row = qb_entity_map.linked_document(ENTITY, record_id, (DOCTYPE,))
 	return row[1:] if row else None
@@ -204,7 +204,7 @@ def __own_journal(record):
 	Returns:
 		str | None: The skip reason.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	row = qb_entity_map.get(ENTITY, record["Id"])
 	if not row:
@@ -225,7 +225,7 @@ def __pushed_row(record):
 	Returns:
 		Document | None: The Entity Map row.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	row = qb_entity_map.get(ENTITY, record["Id"])
 	if row and row.reference_doctype == DOCTYPE and row.origin != "QuickBooks":
@@ -246,7 +246,7 @@ def __apply_pushed(ctx, record, name):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	token = str(record.get("SyncToken"))
 	values = frappe.db.get_value(DOCTYPE, name, ["docstatus", "quickbooks_sync_token"], as_dict=True)
@@ -420,7 +420,7 @@ def __ask_manual_amend(ctx, doc, record, token):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	message = _("QuickBooks JournalEntry {0} was edited in QuickBooks, but {1} references other documents, so it "
 		"was not amended automatically. Amend it in ERPNext to match QuickBooks.").format(record.get("Id"), doc.name)
@@ -547,7 +547,7 @@ def __account(ctx, detail, party_type, party, currency):
 	Returns:
 		str: Account name.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.masters import accounts as qb_accounts
 
 	ref = detail["AccountRef"]
@@ -578,7 +578,7 @@ def __party_account(ctx, party_type, party, currency):
 	from erpnext.accounts.party import get_party_account
 
 	if currency != frappe.get_cached_value("Company", ctx.company, "default_currency"):
-		from quickbooks_connector import qb_currency
+		from quickbooks_connector.core import currency as qb_currency
 
 		return qb_currency.party_account(party_type, party, ctx.company, currency)
 	return get_party_account(party_type, party, ctx.company)
@@ -597,7 +597,7 @@ def __submit(je, record, origin="QuickBooks"):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.core.sync_log import log_action
 
 	je.insert(ignore_permissions=True)

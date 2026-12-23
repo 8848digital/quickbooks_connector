@@ -59,15 +59,15 @@ class PullBase(unittest.TestCase):
 	def setUp(self):
 		self.doc = mock.MagicMock()
 		patches = {
-			"get": mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row()),
-			"set_status": mock.patch("quickbooks_connector.qb_entity_map.set_status"),
-			"own_push": mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False),
-			"by_push": mock.patch("quickbooks_connector.qb_push_registry.deleted_by_push", return_value=None),
+			"get": mock.patch("quickbooks_connector.core.entity_map.get", return_value=row()),
+			"set_status": mock.patch("quickbooks_connector.core.entity_map.set_status"),
+			"own_push": mock.patch("quickbooks_connector.core.entity_map.is_own_push", return_value=False),
+			"by_push": mock.patch("quickbooks_connector.core.push_registry.deleted_by_push", return_value=None),
 			"docstatus": mock.patch.object(frappe.db, "get_value", return_value=1),
 			"set_value": mock.patch.object(frappe.db, "set_value"),
 			"get_doc": mock.patch.object(frappe, "get_doc", return_value=self.doc),
 			"meta": mock.patch.object(frappe, "get_meta", return_value=SimpleNamespace(has_field=lambda f: True)),
-			"record_failure": mock.patch("quickbooks_connector.qb_issues.record_failure", return_value="QBI-1"),
+			"record_failure": mock.patch("quickbooks_connector.core.issues.record_failure", return_value="QBI-1"),
 		}
 		self.mocks = {k: p.start() for k, p in patches.items()}
 		self.addCleanup(mock.patch.stopall)
@@ -173,8 +173,8 @@ class TestOwnVoids(PullBase):
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1)), \
 				mock.patch.object(qd, "own_record_gone", return_value=False), \
 				mock.patch("quickbooks_connector.core.client.QuickBooksAPI"), mock.patch("quickbooks_connector.core.sync_log.log_action"), \
-				mock.patch("quickbooks_connector.qb_issues.resolve"), \
-				mock.patch("quickbooks_connector.qb_push_registry.remember_deleted",
+				mock.patch("quickbooks_connector.core.issues.resolve"), \
+				mock.patch("quickbooks_connector.core.push_registry.remember_deleted",
 					side_effect=lambda *a: order.append(("register",) + a)), \
 				mock.patch("quickbooks_connector.core.cancel.remove_qb_transaction", side_effect=lambda *a, **k: order.append(("void",)) or "void"):
 			qb_cancel.on_cancel_remove_from_qb(doc)
@@ -185,13 +185,13 @@ class TestOwnVoids(PullBase):
 			quickbooks_journal_id="997")
 		linked = [row(reference_doctype="Payment Entry", qbo_entity="JournalEntry", qbo_id="997", link_role="Deduction")]
 		voided = [row(reference_doctype="Payment Entry", qbo_entity="Payment", qbo_id="800", status=qd.VOIDED)]
-		with mock.patch("quickbooks_connector.qb_push_lock.hold"), \
-				mock.patch("quickbooks_connector.qb_entity_map.rows_for_document",
+		with mock.patch("quickbooks_connector.core.push_lock.hold"), \
+				mock.patch("quickbooks_connector.core.entity_map.rows_for_document",
 					side_effect=lambda d, n, status="Linked", latest=False: linked if status == "Linked" else linked + voided), \
-				mock.patch("quickbooks_connector.qb_entity_map.set_status"), \
-				mock.patch("quickbooks_connector.qb_issues.resolve"), \
+				mock.patch("quickbooks_connector.core.entity_map.set_status"), \
+				mock.patch("quickbooks_connector.core.issues.resolve"), \
 				mock.patch.object(frappe.db, "set_value"), \
-				mock.patch("quickbooks_connector.qb_push_registry.remember_deleted") as register, \
+				mock.patch("quickbooks_connector.core.push_registry.remember_deleted") as register, \
 				mock.patch.object(pp, "_remove", return_value="deleted") as remove:
 			pp.remove_from_quickbooks(pe, api=object())
 		remove.assert_called_once_with(mock.ANY, pe, "JournalEntry", "997", "Deduction")
@@ -250,9 +250,9 @@ class TestPullRouting(unittest.TestCase):
 class TestPushAgain(unittest.TestCase):
 	def setUp(self):
 		patches = {
-			"for_document": mock.patch("quickbooks_connector.qb_entity_map.for_document", return_value=row(status=qd.VOIDED)),
-			"rows": mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=[]),
-			"set_status": mock.patch("quickbooks_connector.qb_entity_map.set_status"),
+			"for_document": mock.patch("quickbooks_connector.core.entity_map.for_document", return_value=row(status=qd.VOIDED)),
+			"rows": mock.patch("quickbooks_connector.core.entity_map.rows_for_document", return_value=[]),
+			"set_status": mock.patch("quickbooks_connector.core.entity_map.set_status"),
 			"exists": mock.patch.object(qd, "exists"),
 		}
 		self.mocks = {k: p.start() for k, p in patches.items()}
@@ -274,7 +274,7 @@ class TestPushAgain(unittest.TestCase):
 	def test_payment_push_creates_a_new_payment(self):
 		pe = mock.MagicMock(docstatus=1, company="US Test Co", payment_type="Receive")
 		pe.name = "ACC-PAY-1"
-		with mock.patch("quickbooks_connector.qb_push_lock.hold"), \
+		with mock.patch("quickbooks_connector.core.push_lock.hold"), \
 				mock.patch("quickbooks_connector.core.settings.get_settings",
 					return_value=SimpleNamespace(is_connected=1, company="US Test Co")), \
 				mock.patch("quickbooks_connector.payments.checks.check_before_push"), \
@@ -307,7 +307,7 @@ class TestPushAgain(unittest.TestCase):
 class TestCancelInErpnext(unittest.TestCase):
 	def test_cancel_closes_the_voided_issue_too(self):
 		with mock.patch.object(frappe, "get_all", return_value=["QBI-1"]) as get_all, \
-				mock.patch("quickbooks_connector.qb_issues._close") as close:
+				mock.patch("quickbooks_connector.core.issues._close") as close:
 			qd.on_cancel(SimpleNamespace(doctype="Sales Invoice", name="ACC-SINV-1"))
 		self.assertEqual(get_all.call_args.kwargs["filters"]["error_type"], ["in", qd.REMOVED])
 		close.assert_called_once_with("QBI-1", "Resolved", mock.ANY)
@@ -318,7 +318,7 @@ class TestCancelInErpnext(unittest.TestCase):
 		doc = frappe._dict(doctype="Sales Invoice", name="ACC-SINV-1", quickbooks_id="700",
 			quickbooks_sync_status="Voided in QuickBooks")
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1)), \
-				mock.patch("quickbooks_connector.qb_entity_map.for_document", return_value=row(status=qd.VOIDED)), \
+				mock.patch("quickbooks_connector.core.entity_map.for_document", return_value=row(status=qd.VOIDED)), \
 				mock.patch("quickbooks_connector.core.cancel.remove_qb_transaction") as remove:
 			qb_cancel.on_cancel_remove_from_qb(doc)
 		remove.assert_not_called()

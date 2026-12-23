@@ -6,7 +6,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_issues
+from quickbooks_connector.core import issues as qb_issues
 from quickbooks_connector.payments import accounts as pa
 
 COMPANY = "US Test Co"
@@ -31,7 +31,7 @@ class TestPaymentAccount(unittest.TestCase):
 	def setUp(self):
 		if not frappe.db.exists("Account", "Checking - UTC"):
 			self.skipTest("test company accounts missing")
-		for target in ("quickbooks_connector.qb_entity_map.get", "quickbooks_connector.qb_entity_map.record"):
+		for target in ("quickbooks_connector.core.entity_map.get", "quickbooks_connector.core.entity_map.record"):
 			patcher = mock.patch(target, return_value=None)
 			self.addCleanup(patcher.stop)
 			setattr(self, target.rsplit(".", 1)[1], patcher.start())

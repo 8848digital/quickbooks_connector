@@ -28,7 +28,7 @@ Dry run by default (lists the plan, changes nothing):
 import frappe
 from frappe.utils import cint, flt
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 DOCTYPE = "Purchase Invoice"
 FIX = "delete Bill, push as Purchase"
@@ -127,7 +127,8 @@ def fix(api, name, bill_id):
 	from quickbooks_connector.core import cancel as qb_cancel
 	from quickbooks_connector.core import sync_log as sync_log
 	from quickbooks_connector.purchases import bill_push as bill_push
-	from quickbooks_connector import qb_entity_map, qb_push_registry
+	from quickbooks_connector.core import entity_map as qb_entity_map
+	from quickbooks_connector.core import push_registry as qb_push_registry
 
 	pi = frappe.get_doc(DOCTYPE, name)
 	qb_push_registry.remember_deleted("Bill", bill_id, DOCTYPE, name)  # the pull must not flag the delete

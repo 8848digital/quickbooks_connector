@@ -6,7 +6,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_entity_map as em
+from quickbooks_connector.core import entity_map as em
 
 REALM = "TEST-REALM-1"
 

@@ -23,10 +23,10 @@ class TestDeletedDeduction(unittest.TestCase):
 		pe = mock.MagicMock()
 		pe.name = "ACC-PAY-1"
 		with mock.patch.object(frappe, "get_doc", return_value=pe), \
-			mock.patch("quickbooks_connector.qb_entity_map.record"), \
-			mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=ROWS), \
-			mock.patch("quickbooks_connector.qb_entity_map.set_status") as status, \
-			mock.patch("quickbooks_connector.qb_issues.record_failure") as failure:
+			mock.patch("quickbooks_connector.core.entity_map.record"), \
+			mock.patch("quickbooks_connector.core.entity_map.rows_for_document", return_value=ROWS), \
+			mock.patch("quickbooks_connector.core.entity_map.set_status") as status, \
+			mock.patch("quickbooks_connector.core.issues.record_failure") as failure:
 			getattr(qb_payments, "__cancel_payment_entry")(ctx, qb_payments.PAY_SPECS["Payment"], "ACC-PAY-1",
 				{"Id": "921"}, "Deleted")
 		pe.cancel.assert_called_once()

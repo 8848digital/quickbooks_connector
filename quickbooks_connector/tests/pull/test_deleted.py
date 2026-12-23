@@ -37,14 +37,14 @@ class PullBase(unittest.TestCase):
 	def setUp(self):
 		self.doc = mock.MagicMock()
 		patches = {
-			"get": mock.patch("quickbooks_connector.qb_entity_map.get"),
-			"set_status": mock.patch("quickbooks_connector.qb_entity_map.set_status"),
-			"by_push": mock.patch("quickbooks_connector.qb_push_registry.deleted_by_push", return_value=None),
+			"get": mock.patch("quickbooks_connector.core.entity_map.get"),
+			"set_status": mock.patch("quickbooks_connector.core.entity_map.set_status"),
+			"by_push": mock.patch("quickbooks_connector.core.push_registry.deleted_by_push", return_value=None),
 			"docstatus": mock.patch.object(frappe.db, "get_value", return_value=1),
 			"set_value": mock.patch.object(frappe.db, "set_value"),
 			"get_doc": mock.patch.object(frappe, "get_doc", return_value=self.doc),
 			"meta": mock.patch.object(frappe, "get_meta", return_value=SimpleNamespace(has_field=lambda f: True)),
-			"record_failure": mock.patch("quickbooks_connector.qb_issues.record_failure", return_value="QBI-1"),
+			"record_failure": mock.patch("quickbooks_connector.core.issues.record_failure", return_value="QBI-1"),
 		}
 		self.mocks = {k: p.start() for k, p in patches.items()}
 		self.addCleanup(mock.patch.stopall)
@@ -157,9 +157,9 @@ class TestPullRouting(unittest.TestCase):
 class TestResendCheck(unittest.TestCase):
 	def setUp(self):
 		patches = {
-			"for_document": mock.patch("quickbooks_connector.qb_entity_map.for_document"),
-			"rows": mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=[]),
-			"set_status": mock.patch("quickbooks_connector.qb_entity_map.set_status"),
+			"for_document": mock.patch("quickbooks_connector.core.entity_map.for_document"),
+			"rows": mock.patch("quickbooks_connector.core.entity_map.rows_for_document", return_value=[]),
+			"set_status": mock.patch("quickbooks_connector.core.entity_map.set_status"),
 			"exists": mock.patch.object(qd, "exists"),
 			"delete": mock.patch.object(qd, "_delete_quietly"),
 		}
@@ -242,7 +242,7 @@ class TestPaymentPushResends(unittest.TestCase):
 		self.pe.name = "ACC-PAY-2026-00180"
 		settings = SimpleNamespace(is_connected=1, company="US Test Co")
 		patches = [
-			mock.patch("quickbooks_connector.qb_push_lock.hold"),
+			mock.patch("quickbooks_connector.core.push_lock.hold"),
 			mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings),
 			mock.patch("quickbooks_connector.payments.refund_push.is_refund", return_value=False),
 		]
@@ -276,7 +276,7 @@ class TestPaymentPushResends(unittest.TestCase):
 class TestCancelInErpnext(unittest.TestCase):
 	def test_cancel_closes_the_deleted_issue(self):
 		with mock.patch.object(frappe, "get_all", return_value=["QBI-1"]), \
-			mock.patch("quickbooks_connector.qb_issues._close") as close:
+			mock.patch("quickbooks_connector.core.issues._close") as close:
 			qd.on_cancel(SimpleNamespace(doctype="Payment Entry", name="PE-1"))
 		close.assert_called_once_with("QBI-1", "Resolved", mock.ANY)
 
@@ -285,7 +285,7 @@ class TestCancelInErpnext(unittest.TestCase):
 
 		doc = frappe._dict(doctype="Sales Invoice", name="ACC-SINV-1", quickbooks_id="700", quickbooks_sync_status="Deleted")
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1)), \
-			mock.patch("quickbooks_connector.qb_entity_map.for_document", return_value=row(status=qd.GONE)), \
+			mock.patch("quickbooks_connector.core.entity_map.for_document", return_value=row(status=qd.GONE)), \
 			mock.patch("quickbooks_connector.core.cancel.remove_qb_transaction") as remove:
 			qb_cancel.on_cancel_remove_from_qb(doc)
 		remove.assert_not_called()

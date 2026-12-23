@@ -22,7 +22,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_refs
+from quickbooks_connector.core import refs as qb_refs
 
 ENTITY = "Transfer"
 CURRENCY_REFUSED = _("QuickBooks doesn't allow transfers between currencies — use a Journal Entry")

@@ -55,8 +55,8 @@ class PushBase(unittest.TestCase):
 			mock.patch.object(frappe.db, "set_value"),
 			mock.patch.object(frappe, "get_cached_value", return_value="USD"),
 			mock.patch("quickbooks_connector.core.sync_log.log_action"),
-			mock.patch("quickbooks_connector.qb_push_registry.remember_pending", return_value=None),
-			mock.patch("quickbooks_connector.qb_push_registry.remember", return_value=True),
+			mock.patch("quickbooks_connector.core.push_registry.remember_pending", return_value=None),
+			mock.patch("quickbooks_connector.core.push_registry.remember", return_value=True),
 		]
 		self.mocks = {p.attribute: p.start() for p in patches}
 		for p in patches:
@@ -105,8 +105,8 @@ class TestTransferPush(PushBase):
 	def test_internal_transfer_is_no_longer_not_supported(self):
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=TransferAPI()), \
-			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure, \
-			mock.patch("quickbooks_connector.qb_issues.resolve"):
+			mock.patch("quickbooks_connector.core.issues.record_failure") as record_failure, \
+			mock.patch("quickbooks_connector.core.issues.resolve"):
 			result = pp.push(transfer_pe())
 		self.assertEqual(result["entity"], "Transfer")
 		record_failure.assert_not_called()
@@ -115,7 +115,7 @@ class TestTransferPush(PushBase):
 class TestTransferCancel(unittest.TestCase):
 	def test_cancel_deletes_the_transfer_from_the_quickbooks_id(self):
 		pe = transfer_pe(quickbooks_id="958", quickbooks_entity="Transfer")
-		with mock.patch("quickbooks_connector.qb_push_lock.hold"), \
+		with mock.patch("quickbooks_connector.core.push_lock.hold"), \
 			mock.patch.object(pp.qb_entity_map, "rows_for_document", return_value=[]), \
 			mock.patch.object(pp.qb_entity_map, "set_status"), \
 			mock.patch.object(pp, "_remove", return_value="deleted") as remove, \
@@ -203,7 +203,7 @@ class TestCardPaymentResponseKey(unittest.TestCase):
 
 class TestBankRetry(unittest.TestCase):
 	def _retry(self, record, operation="Create / Update"):
-		from quickbooks_connector import qb_issues
+		from quickbooks_connector.core import issues as qb_issues
 
 		ctx = mock.MagicMock(failed=[])
 		ctx.run_in_savepoint.side_effect = lambda e, r, fn, operation=None: fn()

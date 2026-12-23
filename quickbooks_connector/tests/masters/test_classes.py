@@ -13,7 +13,7 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector.masters import classes as qc
-from quickbooks_connector import qb_entity_map
+from quickbooks_connector.core import entity_map as qb_entity_map
 from quickbooks_connector.tests.fixtures import TEST_ABBR, TEST_COMPANY
 
 PER_LINE = {"ClassTrackingPerTxnLine": True, "ClassTrackingPerTxn": False, "TrackDepartments": True}

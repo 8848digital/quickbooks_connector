@@ -42,7 +42,7 @@ from frappe import _
 from frappe.utils import cint, flt, strip_html
 
 from quickbooks_connector.masters import contractor
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 PARAMS = {"minorversion": MINOR_VERSION}
 SPECS = {
@@ -92,7 +92,7 @@ def on_master_rename(doc, method=None, old=None, new=None, merge=False):
 	if __skip(doc):
 		return
 	if merge:
-		from quickbooks_connector import qb_issues
+		from quickbooks_connector.core import issues as qb_issues
 
 		qb_issues.record_failure("Push", _("Not supported yet: merging {0} {1} into {2} in QuickBooks. Merge the two "
 			"records in QuickBooks by hand.").format(_(doc.doctype), old, new), entity=SPECS[doc.doctype].entity,
@@ -171,7 +171,7 @@ def push(doc, force=False):
 	Returns:
 		str: "sent", "unchanged", "conflict", "skipped" or "failed".
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 	from quickbooks_connector.core.settings import get_settings
 
 	spec = SPECS[doc.doctype]
@@ -200,7 +200,9 @@ def __push(doc, spec, force):
 	Returns:
 		str: The outcome.
 	"""
-	from quickbooks_connector import qb_entity_map, qb_issues, qb_push_lock
+	from quickbooks_connector.core import entity_map as qb_entity_map
+	from quickbooks_connector.core import issues as qb_issues
+	from quickbooks_connector.core import push_lock as qb_push_lock
 	from quickbooks_connector.core.client import QuickBooksAPI
 	from quickbooks_connector.masters.push import post_master, report_inactive_blocked
 
@@ -315,7 +317,7 @@ def __add_terms(doc, spec, values, payload, api):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 	from quickbooks_connector.masters import terms as qb_terms
 
 	if not values["terms"]:
@@ -341,7 +343,7 @@ def __check_currency(doc, spec, values, current):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	qbo_currency = (current.get("CurrencyRef") or {}).get("value")
 	if values["currency"] and qbo_currency and values["currency"] != qbo_currency:
@@ -526,7 +528,7 @@ def set_snapshots(entity, qbo_id, values, record):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	row = qb_entity_map.get(entity, qbo_id)
 	if row:
@@ -550,7 +552,7 @@ def record_conflict(direction, doc, entity, values, record, origin):
 	Returns:
 		str: The winner: "ERPNext" or "QuickBooks".
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	winner = "QuickBooks" if origin == "QuickBooks" else "ERPNext"
 	qb_issues.record_failure(direction, _("{0} {1} changed in ERPNext and in QuickBooks since the last sync. The record "
@@ -639,7 +641,7 @@ def __address(doc, spec, shipping):
 	from frappe.contacts.doctype.address.address import get_default_address
 
 	from quickbooks_connector.core.settings import get_settings
-	from quickbooks_connector.qb_address import bill_addr
+	from quickbooks_connector.core.address import bill_addr
 
 	name = shipping_address(doc.doctype, doc.name) if shipping else (
 		doc.get(spec.address_field) or get_default_address(doc.doctype, doc.name))
@@ -690,7 +692,7 @@ def __pull_in_progress(doc):
 	Returns:
 		bool
 	"""
-	from quickbooks_connector.qb_doc_hooks import pull_in_progress
+	from quickbooks_connector.core.doc_hooks import pull_in_progress
 
 	return pull_in_progress(doc)
 
@@ -706,7 +708,7 @@ def __push_later(doctype, name):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_push_lock
+	from quickbooks_connector.core import push_lock as qb_push_lock
 
 	# skipped only while a job for the record still waits; never dropped once started (gap audit G3)
 	qb_push_lock.queue(doctype, name, "quickbooks_connector.masters.sync_push.push_by_name", record_doctype=doctype,

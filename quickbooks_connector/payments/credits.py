@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_push_registry
+from quickbooks_connector.core import push_registry as qb_push_registry
 
 ENTITY = "CreditApplication"
 
@@ -111,7 +111,7 @@ def cancel_for_payment(ctx, spec, record, how):
 	Returns:
 		list: The cancelled Journal Entry names.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	names = entries_of_payment(record.get("Id"))
 	for name in names:
@@ -146,7 +146,7 @@ def already_applied(note_name, target):
 
 
 def _allocation_entry(spec, note_name, target, amount, record, key):
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	note = frappe.get_doc(spec.ref_doctype, note_name)
 	selling = spec.ref_doctype == "Sales Invoice"
@@ -204,7 +204,7 @@ def apply_pushed_credit(api, doc, credit_id):
 	Returns the QuickBooks payment id, or None when there is nothing to do."""
 	from frappe.utils import cint
 
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core.constants import MINOR_VERSION
 
 	if not doc.get("is_return") or not doc.get("return_against") or cint(doc.get("update_outstanding_for_self")):
 		return None
@@ -243,7 +243,7 @@ def apply_pushed_credit(api, doc, credit_id):
 
 def _bank_account_id(api):
 	"""A QuickBooks bank account for the $0 bill payment (no money moves)."""
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core.constants import MINOR_VERSION
 
 	rows = api.make_request("query", params={"query": "SELECT * FROM Account WHERE AccountType = 'Bank' MAXRESULTS 1",
 		"minorversion": MINOR_VERSION}).get("QueryResponse", {}).get("Account", [])

@@ -44,7 +44,7 @@ from frappe.utils import flt
 
 from quickbooks_connector.masters import classes as qb_classes
 from quickbooks_connector.tax import payloads as qb_tax
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 CHARGE_ITEM_PREFIX = "ERPNext charge - "
 ITEM_NAME_LENGTH = 100  # QuickBooks Item.Name
@@ -575,7 +575,7 @@ def warn(doctype, name, entity, qbo, message):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	error = frappe.db.get_value(doctype, name, "quickbooks_sync_error") or ""
 	if error and "Total check:" not in error:  # keep the US sales tax warning

@@ -5,7 +5,7 @@
 
 import frappe
 
-from quickbooks_connector import qb_entity_map
+from quickbooks_connector.core import entity_map as qb_entity_map
 from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.core import settings as core_settings

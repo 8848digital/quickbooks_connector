@@ -93,7 +93,8 @@ def handle(ctx, entity, record, kind=GONE, savepoint=True):
 	Returns:
 		bool: True when handled here; False lets the normal pull handle it.
 	"""
-	from quickbooks_connector import qb_entity_map, qb_push_registry
+	from quickbooks_connector.core import entity_map as qb_entity_map
+	from quickbooks_connector.core import push_registry as qb_push_registry
 
 	row = qb_entity_map.get(entity, record.get("Id"))
 	if not row or row.origin != "ERPNext":
@@ -181,7 +182,7 @@ def flag(ctx, row, entity, record, kind=GONE):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	doctype, name, qbo_id = row.reference_doctype, row.reference_name, str(record.get("Id"))
 	verb = KINDS[kind].verb
@@ -217,7 +218,7 @@ def cancel(ctx, row, entity, record, kind=GONE):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.payments import pull as qb_payments
 	from quickbooks_connector.pull import specs as pull_specs
 
@@ -254,7 +255,7 @@ def open_issue(doctype, name, entity, qbo_id, message, kind=GONE):
 	Returns:
 		str: The Sync Issue name, or None.
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	issue = qb_issues.record_failure("Push", message, entity=entity, qbo_id=qbo_id, reference_doctype=doctype,
 		reference_name=name, operation=KINDS[kind].operation, status="Partial", error_type=kind)
@@ -276,7 +277,7 @@ def close_issue(doctype, name, note):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	for issue in frappe.get_all(qb_issues.DOCTYPE, filters={"resolution": "Open", "error_type": ["in", REMOVED],
 			"reference_doctype": doctype, "reference_name": name}, pluck="name"):
@@ -314,7 +315,7 @@ def own_record_gone(doc):
 	Returns:
 		bool
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	row = qb_entity_map.for_document(doc.doctype, doc.name)
 	return bool(row and row.status in REMOVED and doc.get("quickbooks_sync_status") in ("Deleted", VOIDED))
@@ -333,7 +334,7 @@ def removed_in_quickbooks(doctype, name):
 	Returns:
 		bool
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	if not name:
 		return False
@@ -360,13 +361,13 @@ def rescan(since, dry_run=1):
 	Returns:
 		dict: plan (list of changes) and, after a real run, the pull summary.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 	from quickbooks_connector.core.client import QuickBooksAPI
 	from quickbooks_connector.core.settings import get_settings
 	from quickbooks_connector.pull.context import PullContext
 	from quickbooks_connector.pull.fetch import qbo_datetime, records_of
 	from quickbooks_connector.pull.specs import CDC_MAX_DAYS, PULL_ORDER
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core.constants import MINOR_VERSION
 
 	settings = get_settings()
 	since = max(get_datetime(since), add_to_date(now_datetime(), days=-CDC_MAX_DAYS))
@@ -418,7 +419,7 @@ def resend_check(doctype, name, api):
 		frappe._dict: The deleted or voided Main row (the push creates the
 		document again), or None.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	main = qb_entity_map.for_document(doctype, name)
 	if not main:
@@ -539,7 +540,7 @@ def _delete_quietly(api, entity, qbo_id):
 		None
 	"""
 	from quickbooks_connector.pull.fetch import fetch_one
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core.constants import MINOR_VERSION
 
 	try:
 		current = fetch_one(api, entity, qbo_id)

@@ -32,7 +32,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 ENTITY = "Purchase"
 PAYMENT_TYPES = {"Credit Card": "CreditCard", "Bank": "Check"}
@@ -109,7 +109,7 @@ def apply_to_payload(payload, pi, api, settings):
 	Returns:
 		dict: The payload.
 	"""
-	from quickbooks_connector import qb_refs
+	from quickbooks_connector.core import refs as qb_refs
 	from quickbooks_connector.masters import accounts as qb_accounts
 
 	check(pi)
