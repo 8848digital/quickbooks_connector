@@ -151,7 +151,7 @@ def build_payload(po, api, settings):
 	memo = memo_text(po)
 	if memo:
 		payload["Memo"] = memo
-	qb_tax.apply_purchase_tax(payload, po, settings, account_id)
+	qb_tax.apply_purchase_tax(payload, po, settings, account_id, api=api, classes=classes)
 	qb_totals.apply_purchase_charges(payload, po, settings, api, classes)
 	qb_totals.apply_purchase_rounding(payload, po, settings, api, classes)
 	qb_currency.apply_to_payload(payload, po)
