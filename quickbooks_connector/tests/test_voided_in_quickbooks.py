@@ -14,7 +14,9 @@ import frappe
 
 from quickbooks_connector import qb_deleted as qd
 from quickbooks_connector import qb_payment_push as pp
-from quickbooks_connector import qb_pull
+from quickbooks_connector.pull import context as pull_context
+from quickbooks_connector.pull import run as pull_run
+from quickbooks_connector.pull import specs as pull_specs
 
 INVOICE = {"Id": "700", "SyncToken": "3", "TotalAmt": 0, "PrivateNote": "Voided - ERPNext ACC-SINV-1"}
 
@@ -164,18 +166,18 @@ class TestOwnVoids(PullBase):
 		self.mocks["set_status"].assert_not_called()
 
 	def test_invoice_cancel_registers_its_void_first(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.core import cancel as qb_cancel
 
 		doc = frappe._dict(doctype="Sales Invoice", name="ACC-SINV-1", quickbooks_id="700", quickbooks_entity="Invoice")
 		order = []
-		with mock.patch.object(api, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1)), \
 				mock.patch.object(qd, "own_record_gone", return_value=False), \
-				mock.patch.object(api, "QuickBooksAPI"), mock.patch.object(api, "log_action"), \
+				mock.patch("quickbooks_connector.core.client.QuickBooksAPI"), mock.patch("quickbooks_connector.core.sync_log.log_action"), \
 				mock.patch("quickbooks_connector.qb_issues.resolve"), \
 				mock.patch("quickbooks_connector.qb_push_registry.remember_deleted",
 					side_effect=lambda *a: order.append(("register",) + a)), \
-				mock.patch.object(api, "remove_qb_transaction", side_effect=lambda *a, **k: order.append(("void",)) or "void"):
-			api.on_cancel_remove_from_qb(doc)
+				mock.patch("quickbooks_connector.core.cancel.remove_qb_transaction", side_effect=lambda *a, **k: order.append(("void",)) or "void"):
+			qb_cancel.on_cancel_remove_from_qb(doc)
 		self.assertEqual(order, [("register", "Invoice", "700", "Sales Invoice", "ACC-SINV-1"), ("void",)])
 
 	def test_payment_cancel_registers_each_record_and_skips_a_voided_one(self):
@@ -200,7 +202,7 @@ class TestCancelSetting(PullBase):
 	def test_invoice_is_cancelled_as_voided(self):
 		ctx = fake_ctx(qd.CANCEL)
 		qd.handle_void(ctx, "Invoice", INVOICE)
-		ctx.cancel_linked.assert_called_once_with(qb_pull.SPECS["Invoice"], "ACC-SINV-1", INVOICE, "Voided")
+		ctx.cancel_linked.assert_called_once_with(pull_specs.SPECS["Invoice"], "ACC-SINV-1", INVOICE, "Voided")
 		self.mocks["record_failure"].assert_not_called()
 
 	def test_payment_is_cancelled_through_the_payment_path(self):
@@ -225,7 +227,7 @@ class TestPullRouting(unittest.TestCase):
 		ctx = mock.MagicMock()
 		with mock.patch.object(qd, "handle_void", return_value=True) as handle, \
 				mock.patch("quickbooks_connector.qb_payments.apply_payment") as apply_payment:
-			qb_pull.PullContext.apply(ctx, "Payment", {"Id": "800"})
+			pull_context.PullContext.apply(ctx, "Payment", {"Id": "800"})
 		handle.assert_called_once_with(ctx, "Payment", {"Id": "800"}, savepoint=False)
 		apply_payment.assert_not_called()
 
@@ -233,14 +235,14 @@ class TestPullRouting(unittest.TestCase):
 		ctx = mock.MagicMock()
 		with mock.patch.object(qd, "handle_void", return_value=False), \
 				mock.patch("quickbooks_connector.qb_payments.apply_payment") as apply_payment:
-			qb_pull.PullContext.apply(ctx, "Payment", {"Id": "800"})
+			pull_context.PullContext.apply(ctx, "Payment", {"Id": "800"})
 		apply_payment.assert_called_once_with(ctx, "Payment", {"Id": "800"})
 
 	def test_cdc_void_of_an_erpnext_invoice_is_not_cancelled(self):
 		ctx = mock.MagicMock()
 		ctx.api.make_request.return_value = {"CDCResponse": [{"QueryResponse": [{"Invoice": [INVOICE]}]}]}
 		with mock.patch.object(qd, "handle_void", return_value=True) as handle:
-			qb_pull.pull_deleted_and_voided(ctx, frappe.utils.now_datetime())
+			pull_run.pull_deleted_and_voided(ctx, frappe.utils.now_datetime())
 		handle.assert_called_once_with(ctx, "Invoice", INVOICE)
 		ctx.run_in_savepoint.assert_not_called()
 
@@ -273,7 +275,7 @@ class TestPushAgain(unittest.TestCase):
 		pe = mock.MagicMock(docstatus=1, company="US Test Co", payment_type="Receive")
 		pe.name = "ACC-PAY-1"
 		with mock.patch("quickbooks_connector.qb_push_lock.hold"), \
-				mock.patch("quickbooks_connector.api.get_settings",
+				mock.patch("quickbooks_connector.core.settings.get_settings",
 					return_value=SimpleNamespace(is_connected=1, company="US Test Co")), \
 				mock.patch("quickbooks_connector.qb_payment_checks.check_before_push"), \
 				mock.patch("quickbooks_connector.qb_refund_push.is_refund", return_value=False), \
@@ -311,14 +313,14 @@ class TestCancelInErpnext(unittest.TestCase):
 		close.assert_called_once_with("QBI-1", "Resolved", mock.ANY)
 
 	def test_invoice_cancel_does_not_void_it_again(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.core import cancel as qb_cancel
 
 		doc = frappe._dict(doctype="Sales Invoice", name="ACC-SINV-1", quickbooks_id="700",
 			quickbooks_sync_status="Voided in QuickBooks")
-		with mock.patch.object(api, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1)), \
 				mock.patch("quickbooks_connector.qb_entity_map.for_document", return_value=row(status=qd.VOIDED)), \
-				mock.patch.object(api, "remove_qb_transaction") as remove:
-			api.on_cancel_remove_from_qb(doc)
+				mock.patch("quickbooks_connector.core.cancel.remove_qb_transaction") as remove:
+			qb_cancel.on_cancel_remove_from_qb(doc)
 		remove.assert_not_called()
 
 

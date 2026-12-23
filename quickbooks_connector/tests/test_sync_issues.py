@@ -140,13 +140,14 @@ class TestTrackPush(Base):
 class TestPullIntegration(Base):
 	def _ctx(self):
 		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import context as pull_context
 
-		return qb_pull, qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		return qb_pull, pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 
 	def test_failed_pull_opens_issue_and_later_success_resolves(self):
 		qb_pull, ctx = self._ctx()
 		record = {"Id": f"{T}10", "DocNumber": "Q-10"}
-		with mock.patch("quickbooks_connector.api.log_action"):
+		with mock.patch("quickbooks_connector.core.sync_log.log_action"):
 			ctx.run_in_savepoint("Invoice", record, lambda: frappe.throw("Closed accounting period"))
 			row = issues()[0]
 			self.assertEqual((row.direction, row.resolution, row.error_type), ("Pull", "Open", "Closed Period"))
@@ -156,7 +157,7 @@ class TestPullIntegration(Base):
 	def test_ignored_record_is_skipped_without_new_issue_and_cursor_moves(self):
 		qb_pull, ctx = self._ctx()
 		record = {"Id": f"{T}12", "DocNumber": "Q-12", "MetaData": {"LastUpdatedTime": "2026-10-31T10:00:00-07:00"}}
-		with mock.patch("quickbooks_connector.api.log_action"):
+		with mock.patch("quickbooks_connector.core.sync_log.log_action"):
 			ctx.run_in_savepoint("Invoice", record, lambda: frappe.throw("Item not found"))
 			qi._close(issues()[0].name, "Ignored")
 			ctx = self._ctx()[1]
@@ -168,13 +169,13 @@ class TestPullIntegration(Base):
 		self.assertEqual(ctx.next_cursor(started), started)
 
 	def test_ignored_master_is_skipped_without_new_issue(self):
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import run as pull_run
 
 		record = {"Id": f"{T}13", "DisplayName": "X"}
-		with mock.patch("quickbooks_connector.api.create_or_update_customer", side_effect=Exception("boom"), create=True):
-			self.assertEqual(qb_pull.pull_master("Customer", record, "create_or_update_customer"), "failed")
+		with mock.patch("quickbooks_connector.masters.party_pull.create_or_update_customer", side_effect=Exception("boom"), create=True):
+			self.assertEqual(pull_run.pull_master("Customer", record, "create_or_update_customer"), "failed")
 			qi._close(issues()[0].name, "Ignored")
-			self.assertEqual(qb_pull.pull_master("Customer", record, "create_or_update_customer"), "skipped")
+			self.assertEqual(pull_run.pull_master("Customer", record, "create_or_update_customer"), "skipped")
 		self.assertEqual([r.resolution for r in issues()], ["Ignored"])
 
 	def test_partial_stays_open(self):
@@ -193,14 +194,14 @@ class TestRetryDue(Base):
 		later = frappe.db.get_value(qi.DOCTYPE, {"qbo_id": f"{T}21"})
 		frappe.db.set_value(qi.DOCTYPE, due, "next_retry_at", add_to_date(now_datetime(), minutes=-1))
 		settings = SimpleNamespace(is_connected=1, get=lambda k: 1)
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), \
 			mock.patch.object(qi, "_retry") as retry, mock.patch.object(qi, "RETRY_BATCH", 500):
 			qi.retry_due()
 		retried = [c.args[0] for c in retry.call_args_list]
 		self.assertIn(due, retried)
 		self.assertNotIn(later, retried)
 		settings.get = lambda k: 0
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), mock.patch.object(qi, "_retry") as retry:
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), mock.patch.object(qi, "_retry") as retry:
 			qi.retry_due()
 		retry.assert_not_called()
 
@@ -221,7 +222,7 @@ class TestFailedRetryIsCounted(Base):
 				return [name]
 			return real_get_all(doctype, *args, **kwargs)
 
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), \
 				mock.patch.object(frappe, "get_all", side_effect=only_this_issue), \
 				mock.patch.object(qi, "_retry", side_effect=frappe.ValidationError("more credits than bills due")):
 			qi.retry_due()
@@ -239,7 +240,7 @@ class TestFailedRetryIsCounted(Base):
 		frappe.db.set_value(qi.DOCTYPE, paused, "next_retry_at", None)
 		frappe.db.set_value(qi.DOCTYPE, due, "next_retry_at", add_to_date(now_datetime(), minutes=-1))
 		settings = SimpleNamespace(is_connected=1, get=lambda k: 1)
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), \
 				mock.patch.object(qi, "_retry") as retry, mock.patch.object(qi, "_count_if_still_due"), \
 				mock.patch.object(qi, "RETRY_BATCH", 500):
 			qi.retry_due()
@@ -286,10 +287,11 @@ class TestDashboardData(Base):
 
 class TestPartialStaysOpenOnSkip(Base):
 	def test_skip_does_not_resolve_partial_but_real_sync_does(self):
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import context as pull_context
+		from quickbooks_connector.pull import specs as pull_specs
 
-		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
-		spec = qb_pull.SPECS["Bill"]
+		ctx = pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		spec = pull_specs.SPECS["Bill"]
 		record = {"Id": f"{T}40", "DocNumber": "Q-40"}
 		ctx.run_in_savepoint("Bill", record, lambda: ctx.partial(spec, record, "PINV-X", "Edited in QuickBooks, has payments", "Has Payments"))
 		# next pull: record unchanged -> skipped
@@ -300,11 +302,11 @@ class TestPartialStaysOpenOnSkip(Base):
 		self.assertEqual(issues()[0].resolution, "Resolved")
 
 	def test_skip_still_resolves_a_failure(self):
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import context as pull_context
 
-		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		ctx = pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		record = {"Id": f"{T}41", "DocNumber": "Q-41"}
-		with mock.patch("quickbooks_connector.api.log_action"):
+		with mock.patch("quickbooks_connector.core.sync_log.log_action"):
 			ctx.run_in_savepoint("Bill", record, lambda: frappe.throw("Network error while calling QuickBooks"))
 		ctx.run_in_savepoint("Bill", record, lambda: ctx.note("skipped", "Bill", record, "already in ERPNext"))
 		self.assertEqual(issues()[0].resolution, "Resolved")

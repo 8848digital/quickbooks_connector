@@ -61,8 +61,8 @@ class TestPushPayload(unittest.TestCase):
 class TestPullIncome(unittest.TestCase):
 	def pull(self, name="Design", mapped="Design income - UTC"):
 		settings = SimpleNamespace(company="US Test Co")
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
-			mock.patch("quickbooks_connector.api.QuickBooksAPI"), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), \
+			mock.patch("quickbooks_connector.core.client.QuickBooksAPI"), \
 			mock.patch.object(ia, "erpnext_account_for", return_value=mapped) as account_for, \
 			mock.patch.object(ia, "set_item_income_account") as set_account:
 			PULL_INCOME(item_doc(name), QBO_ITEM)
@@ -96,7 +96,7 @@ class TestErpnextAccountFor(unittest.TestCase):
 		settings = SimpleNamespace(get=lambda key, default=None: [frappe._dict(erpnext_account=a, qbo_account_id=i)
 			for a, i in links])
 		ctx = SimpleNamespace(company="US Test Co", api=None, _qbo_accounts={"82": self.QBO})
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), \
 			mock.patch.object(frappe, "get_all", return_value=list(mapped)), \
 			mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, name, fields, as_dict=False: accounts.get(name)), \
 			mock.patch("quickbooks_connector.qb_accounts.ensure_account", return_value="Design income - UTC") as ensure, \

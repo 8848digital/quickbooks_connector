@@ -360,7 +360,7 @@ def retry_all_failed():
 def retry_due():
 	"""Scheduler (every 5 minutes): retry open issues whose next retry time
 	has come, when "Retry Failed Syncs Automatically" is on."""
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	settings = get_settings()
 	if not settings.is_connected or not cint(settings.get("auto_retry_failed") if settings.get("auto_retry_failed") is not None else 1):
@@ -443,24 +443,28 @@ def _retry(name):
 
 
 def _retry_pull(issue):
-	from quickbooks_connector import qb_pull
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.pull import context as pull_context
+	from quickbooks_connector.pull import documents as pull_docs
+	from quickbooks_connector.pull import run as pull_run
+	from quickbooks_connector.pull import specs as pull_specs
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 	from quickbooks_connector.qb_constants import MINOR_VERSION
 
-	ctx = qb_pull.PullContext(QuickBooksAPI(), get_settings())
-	master = dict(qb_pull.MASTER_PULL).get(issue.qbo_entity)
+	ctx = pull_context.PullContext(QuickBooksAPI(), get_settings())
+	master = dict(pull_specs.MASTER_PULL).get(issue.qbo_entity)
 	if master:
 		record = ctx.api.make_request(f"{issue.qbo_entity.lower()}/{issue.qbo_id}",
 			params={"minorversion": MINOR_VERSION}).get(issue.qbo_entity)
 		frappe.flags.in_quickbooks_pull = True
 		try:
-			qb_pull.pull_master(issue.qbo_entity, record, master)
+			pull_run.pull_master(issue.qbo_entity, record, master)
 		finally:
 			frappe.flags.in_quickbooks_pull = False
 		return
-	if issue.qbo_entity in qb_pull.BANK_ENTITIES:
+	if issue.qbo_entity in pull_specs.BANK_ENTITIES:
 		return _retry_bank_pull(ctx, issue)
-	spec = qb_pull.SPECS.get(issue.qbo_entity)
+	spec = pull_specs.SPECS.get(issue.qbo_entity)
 	if not spec:
 		frappe.throw(_("Retry is not available for QuickBooks {0}").format(issue.qbo_entity))
 	frappe.flags.in_quickbooks_pull = True
@@ -471,15 +475,15 @@ def _retry_pull(issue):
 			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
 			ctx.run_in_savepoint(spec.entity, record, lambda: qb_journal_pull.cancel_deleted(ctx, record), operation="Delete")
 			return
-		if issue.operation in ("Delete", "Void") and spec.entity in qb_pull.PAYMENT_ENTITIES:
+		if issue.operation in ("Delete", "Void") and spec.entity in pull_specs.PAYMENT_ENTITIES:
 			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
-			qb_pull._cancel_deleted_payment(ctx, spec.entity, record)  # Payment Entry and credit entries
+			pull_run._cancel_deleted_payment(ctx, spec.entity, record)  # Payment Entry and credit entries
 			if not frappe.db.get_value(DOCTYPE, {"name": issue.name, "resolution": "Open"}) or ctx.failed:
 				return
 			resolve("Pull", entity=spec.entity, qbo_id=issue.qbo_id, note=_("Nothing left to cancel."))
 			return
 		if issue.operation in ("Delete", "Void"):
-			linked = qb_pull.linked_doc(spec, issue.qbo_id)
+			linked = pull_docs.linked_doc(spec, issue.qbo_id)
 			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
 			if linked and linked.docstatus == 1:
 				ctx.run_in_savepoint(spec.entity, record, lambda: ctx.cancel_linked(spec, linked.name, record,
@@ -506,10 +510,11 @@ def _retry_bank_pull(ctx, issue):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_bank_journals, qb_pull
+	from quickbooks_connector import qb_bank_journals
+	from quickbooks_connector.pull import fetch as pull_fetch
 
 	entity = issue.qbo_entity
-	record = None if issue.operation in ("Delete", "Void") else qb_pull.fetch_one(ctx.api, entity, issue.qbo_id)
+	record = None if issue.operation in ("Delete", "Void") else pull_fetch.fetch_one(ctx.api, entity, issue.qbo_id)
 	frappe.flags.in_quickbooks_pull = True
 	try:
 		if record:
@@ -526,7 +531,11 @@ def _retry_bank_pull(ctx, issue):
 
 
 def _retry_push(issue):
-	from quickbooks_connector import api, qb_invoice_hooks, qb_purchase_hooks
+	from quickbooks_connector import qb_invoice_hooks, qb_purchase_hooks
+	from quickbooks_connector.purchases import bill_push as bill_push
+	from quickbooks_connector.purchases import manual as purchase_manual
+	from quickbooks_connector.sales import invoice_push as invoice_push
+	from quickbooks_connector.sales import manual as sales_manual
 
 	if not (issue.reference_doctype and issue.reference_name):
 		frappe.throw(_("The issue has no ERPNext document to push"))
@@ -571,9 +580,9 @@ def _retry_push(issue):
 		(qb_invoice_hooks.sync_amended_sales_invoice if doctype == "Sales Invoice"
 			else qb_purchase_hooks.sync_amended_purchase_invoice)(doc)
 	elif doctype == "Sales Invoice":
-		(api.manual_create_credit_memo if doc.is_return else api.push_sales_invoice_to_quickbooks)(doc.name)
+		(sales_manual.manual_create_credit_memo if doc.is_return else invoice_push.push_sales_invoice_to_quickbooks)(doc.name)
 	elif doctype == "Purchase Invoice":
-		(api.manual_create_vendor_credit if doc.is_return else api.push_purchase_invoice_to_quickbooks)(doc.name)
+		(purchase_manual.manual_create_vendor_credit if doc.is_return else bill_push.push_purchase_invoice_to_quickbooks)(doc.name)
 	else:
 		frappe.throw(_("Retry is not available for {0}").format(doctype))
 
@@ -594,7 +603,7 @@ def copied_link(doc):
 
 def tracked_cancel(doc):
 	"""Remove the cancelled document's QuickBooks record again."""
-	from quickbooks_connector.api import on_cancel_remove_from_qb
+	from quickbooks_connector.core.cancel import on_cancel_remove_from_qb
 
 	on_cancel_remove_from_qb(doc)
 
@@ -604,7 +613,7 @@ def tracked_cancel(doc):
 
 @frappe.whitelist()
 def quickbooks_url(name):
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	issue = frappe.get_doc(DOCTYPE, name)
 	base = "https://app.sandbox.qbo.intuit.com/app" if get_settings().environment == "Sandbox" else "https://app.qbo.intuit.com/app"
@@ -622,7 +631,7 @@ def quickbooks_url(name):
 def get_dashboard_data():
 	"""Everything the QuickBooks Sync Dashboard page shows."""
 	frappe.only_for(("System Manager", "Accounts Manager"))
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	settings = get_settings()
 	open_filter = {"resolution": "Open"}

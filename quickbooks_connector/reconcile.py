@@ -41,7 +41,8 @@ SIDES = (
 
 
 def run(company=None):
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	settings = get_settings()
 	company = company or settings.company
@@ -151,7 +152,7 @@ def _qbo_state(api, entity, qbo_id, cache):
 
 
 def _compare(label, entity, party_ref, doctype, party_doctype, party_field, qbo_docs, erp_docs, home):
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	names = _party_names(party_doctype, {d[party_ref]["value"] for d in qbo_docs})
 	qbo_by_key, erp_by_key = defaultdict(list), defaultdict(list)

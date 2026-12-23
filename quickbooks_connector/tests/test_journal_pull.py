@@ -64,7 +64,7 @@ class TestJournalPull(unittest.TestCase):
 			self.skipTest(f"needs company {CO}")
 		frappe.flags.in_quickbooks_pull = True
 		self.patches = [mock.patch("requests.request", side_effect=AssertionError("HTTP called")),
-			mock.patch("quickbooks_connector.api.log_action")]
+			mock.patch("quickbooks_connector.core.sync_log.log_action")]
 		for p in self.patches:
 			p.start()
 		tag = frappe.generate_hash(length=8)

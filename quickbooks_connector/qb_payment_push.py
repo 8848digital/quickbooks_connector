@@ -127,7 +127,8 @@ def push(payment_entry, api=None):
 	"""Send a submitted Payment Entry to QuickBooks: create it, or (when it
 	is already there) bring its allocations up to date."""
 	from quickbooks_connector import qb_push_lock
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	# one push per document: a second one waits, then sees the first one's map rows
 	qb_push_lock.hold(DOCTYPE, payment_entry if isinstance(payment_entry, str) else payment_entry.name)
@@ -203,7 +204,10 @@ def _currency_fields(pe, currency, rate):
 def ensure_reference(doctype, name, api):
 	"""(QuickBooks entity, id) of an invoice / bill / note, pushing it now
 	when it isn't in QuickBooks yet."""
-	from quickbooks_connector import api as qb_api
+	from quickbooks_connector.purchases import bill_push as bill_push
+	from quickbooks_connector.purchases import manual as purchase_manual
+	from quickbooks_connector.sales import invoice_push as invoice_push
+	from quickbooks_connector.sales import manual as sales_manual
 
 	fields = ["quickbooks_id", "quickbooks_entity", "is_return", "docstatus"]
 	values = frappe.db.get_value(doctype, name, fields, as_dict=True)
@@ -212,9 +216,9 @@ def ensure_reference(doctype, name, api):
 	if not values.quickbooks_id:
 		doc = frappe.get_doc(doctype, name)
 		if doctype == "Sales Invoice":
-			result = qb_api.manual_create_credit_memo(name) if values.is_return else qb_api.create_qb_invoice_from_sales_invoice(doc)
+			result = sales_manual.manual_create_credit_memo(name) if values.is_return else invoice_push.create_qb_invoice_from_sales_invoice(doc)
 		else:
-			result = qb_api.manual_create_vendor_credit(name) if values.is_return else qb_api.create_qb_bill_from_purchase_invoice(doc)
+			result = purchase_manual.manual_create_vendor_credit(name) if values.is_return else bill_push.create_qb_bill_from_purchase_invoice(doc)
 		if isinstance(result, dict) and result.get("success") is False:
 			frappe.throw(_("Could not send {0} {1} to QuickBooks first: {2}").format(doctype, name, result.get("error")))
 		values = frappe.db.get_value(doctype, name, fields, as_dict=True)
@@ -724,7 +728,7 @@ def remove_from_quickbooks(pe, api=None):
 	and Sync Log entry recording what they were. Never raises: failures
 	become Sync Issues."""
 	from quickbooks_connector import qb_push_lock
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	# wait for a running push, then read its rows too (no commit inside on_cancel)
 	qb_push_lock.hold(DOCTYPE, pe.name, fresh=False)
@@ -803,7 +807,7 @@ def _zero_payment(api, pe, qb_id):
 
 def _delete(api, pe, entity, qb_id):
 	"""Delete with a record of what it was (comment + Sync Log), like bills."""
-	from quickbooks_connector.api import _record_qb_deletion
+	from quickbooks_connector.core.cancel import _record_qb_deletion
 
 	current = _get(api, entity, qb_id, missing_ok=True)
 	if not current:
@@ -988,7 +992,7 @@ def _mark(pe, status, error):
 
 
 def _log(action, pe, entity, saved, details):
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	log_action(action, {"payment_entry": pe.name, "qb_id": saved.get("Id"), "sync_token": saved.get("SyncToken"),
 		"total": saved.get("TotalAmt"), **details}, status="Success", entity_type=entity, entity_id=saved.get("Id"))

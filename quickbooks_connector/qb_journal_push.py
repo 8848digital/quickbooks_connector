@@ -54,7 +54,8 @@ def push(journal_entry, api=None):
 		dict: status ("synced" / "skipped"), entity, qb_id and message.
 	"""
 	from quickbooks_connector import qb_push_lock
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	# one push per document: a second one waits, then sees the first one's map rows
 	qb_push_lock.hold(DOCTYPE, journal_entry if isinstance(journal_entry, str) else journal_entry.name)
@@ -138,7 +139,7 @@ def remove_from_quickbooks(je, api=None):
 		list: What was removed, as (entity, id).
 	"""
 	from quickbooks_connector import qb_push_lock
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	# wait for a running push, then read its rows too (no commit inside on_cancel)
 	qb_push_lock.hold(DOCTYPE, je.name, fresh=False)
@@ -526,7 +527,7 @@ def __remove(api, je, row):
 	Returns:
 		None
 	"""
-	from quickbooks_connector.api import _record_qb_deletion
+	from quickbooks_connector.core.cancel import _record_qb_deletion
 
 	current = api.make_request(f"{row.qbo_entity.lower()}/{row.qbo_id}", params=PARAMS, missing_ok=True).get(row.qbo_entity)
 	if current:
@@ -566,7 +567,7 @@ def __log(action, je, saved):
 	Returns:
 		None
 	"""
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	log_action(action, {"journal_entry": je.name, "qb_id": saved.get("Id"), "doc_number": saved.get("DocNumber"),
 		"lines": len(saved.get("Line") or []), "at": str(now_datetime())}, status="Success",

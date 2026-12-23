@@ -19,7 +19,10 @@ from unittest import mock
 import frappe
 from frappe.utils import flt
 
-from quickbooks_connector import api as qb_api
+from quickbooks_connector.purchases import bill_push as bill_push
+from quickbooks_connector.purchases import manual as purchase_manual
+from quickbooks_connector.sales import invoice_push as invoice_push
+from quickbooks_connector.sales import manual as sales_manual
 from quickbooks_connector import qb_totals
 from quickbooks_connector.tests.utils import FREIGHT_ACCOUNT, TAX_ACCOUNT, Capture, make_pi, make_settings, make_si
 
@@ -124,22 +127,22 @@ class PushBase(unittest.TestCase):
 			cap.docs[("Sales Invoice", doc.name)] = doc
 			cap.docs[("Purchase Invoice", doc.name)] = doc
 			if builder in ("invoice", "salesreceipt"):
-				qb_api.create_qb_invoice_from_sales_invoice(doc)
+				invoice_push.create_qb_invoice_from_sales_invoice(doc)
 			elif builder == "amend_invoice":
-				result = qb_api.manual_amend_invoice(doc.name)
+				result = sales_manual.manual_amend_invoice(doc.name)
 				self.assertTrue(result["success"], result)
 				builder = "invoice"
 			elif builder == "amend_bill":
-				result = qb_api.manual_amend_bill(doc.name)
+				result = purchase_manual.manual_amend_bill(doc.name)
 				self.assertTrue(result["success"], result)
 				builder = "bill"
 			elif builder == "creditmemo":
-				result = qb_api.manual_create_credit_memo(doc.name)
+				result = sales_manual.manual_create_credit_memo(doc.name)
 				self.assertTrue(result["success"], result)
 			elif builder == "bill":
-				qb_api.create_qb_bill_from_purchase_invoice(doc)
+				bill_push.create_qb_bill_from_purchase_invoice(doc)
 			elif builder == "vendorcredit":
-				result = qb_api.manual_create_vendor_credit(doc.name)
+				result = purchase_manual.manual_create_vendor_credit(doc.name)
 				self.assertTrue(result["success"], result)
 			return cap.posted(builder)
 

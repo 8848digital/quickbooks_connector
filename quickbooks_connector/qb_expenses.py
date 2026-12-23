@@ -129,7 +129,7 @@ def cancel(doc):
 
 def _record(doc, record):
 	from quickbooks_connector import qb_entity_map
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	qb_entity_map.record(doc.doctype, doc.name, ENTITY, record, "Pull", origin="QuickBooks")
 	log_action(f"QuickBooks Expense -> ERPNext {doc.doctype}",
@@ -193,7 +193,7 @@ def _common(record):
 
 
 def _build_purchase_invoice(ctx, record, amended_from):
-	from quickbooks_connector.qb_pull import SPECS
+	from quickbooks_connector.pull.specs import SPECS
 
 	pay_account = qb_accounts.ensure_account(ctx, record["AccountRef"])
 	bill_like = dict(record)

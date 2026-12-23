@@ -24,7 +24,7 @@ def execute(filters=None):
 		tuple: (columns, data, message).
 	"""
 	filters = frappe._dict(filters or {})
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	settings = get_settings()
 	if not settings.is_connected:

@@ -109,7 +109,7 @@ def applies(doc):
 	"""
 	if pull_in_progress(doc):
 		return False
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	try:
 		settings = get_settings()

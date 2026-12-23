@@ -37,7 +37,8 @@ def run():
 		list: One dict per document that differs.
 	"""
 	from quickbooks_connector import qb_classes
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	settings = get_settings()
 	api = QuickBooksAPI()

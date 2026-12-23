@@ -23,7 +23,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from quickbooks_connector.api import get_settings
+from quickbooks_connector.core.settings import get_settings
 from quickbooks_connector.qb_doc_hooks import pull_in_progress
 
 DOCTYPE = "Purchase Order"

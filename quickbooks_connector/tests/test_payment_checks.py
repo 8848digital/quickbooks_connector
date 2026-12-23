@@ -110,7 +110,7 @@ class TestApplies(unittest.TestCase):
 		return frappe._dict(base)
 
 	def run_applies(self, doc, settings):
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings):
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings):
 			return pc.applies(doc)
 
 	def test_connected_company_applies(self):

@@ -12,7 +12,8 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import api as qb_api
+from quickbooks_connector.core import push_state as push_state
+from quickbooks_connector.sales import invoice_push as invoice_push
 from quickbooks_connector import qb_entity_map
 from quickbooks_connector import qb_payment_push as pp
 from quickbooks_connector import qb_refund_push as rp
@@ -176,14 +177,14 @@ class TestRefund(trf.PushBase):
 class TestInvoice(unittest.TestCase):
 	def test_id_saved_before_the_tax_override_and_retry_updates(self):
 		si = make_si(20)
-		with Capture() as cap, mock.patch.object(qb_api, "_complete_us_ast_override",
+		with Capture() as cap, mock.patch("quickbooks_connector.sales.invoice_push._complete_us_ast_override",
 				side_effect=frappe.ValidationError("override refused")):
 			with self.assertRaises(frappe.ValidationError):
-				qb_api.create_qb_invoice_from_sales_invoice(si)
+				invoice_push.create_qb_invoice_from_sales_invoice(si)
 			self.assertEqual(cap.set_values("Sales Invoice", si.name).get("quickbooks_id"), "100")
-		with Capture() as cap, mock.patch.object(qb_api, "_earlier_push", return_value={"Id": "100", "SyncToken": "3"}):
+		with Capture() as cap, mock.patch("quickbooks_connector.core.push_state._earlier_push", return_value={"Id": "100", "SyncToken": "3"}):
 			si.quickbooks_id = None  # the failed push's db_set was rolled back
-			qb_api.create_qb_invoice_from_sales_invoice(si)
+			invoice_push.create_qb_invoice_from_sales_invoice(si)
 			first = cap.posted("invoice")
 		self.assertEqual((first.get("Id"), first.get("SyncToken")), ("100", "3"))
 
@@ -192,10 +193,10 @@ class TestInvoice(unittest.TestCase):
 		api.make_request.return_value = {}
 		with mock.patch.object(frappe.db, "get_value", return_value="100"), \
 				mock.patch.object(qb_entity_map, "realm_id", return_value=TEST_REALM):
-			self.assertIsNone(qb_api._earlier_push(api, "Sales Invoice", "SINV-X", "Invoice"))  # deleted in QuickBooks
+			self.assertIsNone(push_state._earlier_push(api, "Sales Invoice", "SINV-X", "Invoice"))  # deleted in QuickBooks
 		with mock.patch.object(frappe.db, "get_value", return_value=None), \
 				mock.patch.object(qb_entity_map, "realm_id", return_value=TEST_REALM):
-			self.assertIsNone(qb_api._earlier_push(api, "Sales Invoice", "SINV-X", "Invoice"))
+			self.assertIsNone(push_state._earlier_push(api, "Sales Invoice", "SINV-X", "Invoice"))
 
 
 class TestEntityMapSurvivesRollback(unittest.TestCase):

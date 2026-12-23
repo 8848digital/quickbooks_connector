@@ -65,7 +65,8 @@ def push(purchase_order, api=None):
 		dict: status ("synced" / "skipped"), entity, qb_id and message.
 	"""
 	from quickbooks_connector import qb_push_lock
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	name = purchase_order if isinstance(purchase_order, str) else purchase_order.name
 	qb_push_lock.hold(DOCTYPE, name)  # one push per document: a second one waits, then updates
@@ -114,7 +115,7 @@ def build_payload(po, api, settings):
 		dict: The payload (without Id / SyncToken).
 	"""
 	from quickbooks_connector import qb_classes, qb_currency, qb_masters, qb_tax, qb_totals
-	from quickbooks_connector.api import _purchase_row_line, get_qb_expense_account_id
+	from quickbooks_connector.purchases.bill_lines import _purchase_row_line, get_qb_expense_account_id
 
 	qb_masters.ensure_purchase_masters(po, api)
 	vendor_id = frappe.db.get_value("Supplier", po.supplier, "quickbooks_id")
@@ -375,7 +376,7 @@ def sync_status(purchase_order, api=None):
 		dict: status ("synced" / "unchanged" / "skipped") and POStatus.
 	"""
 	from quickbooks_connector import qb_push_lock
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	qb_push_lock.hold(DOCTYPE, purchase_order)
 	po = frappe.get_doc(DOCTYPE, purchase_order)
@@ -446,7 +447,8 @@ def remove_from_quickbooks(po, api=None):
 		str: "closed", "deleted" or None when nothing was done.
 	"""
 	from quickbooks_connector import qb_push_lock
-	from quickbooks_connector.api import QuickBooksAPI, _record_qb_deletion
+	from quickbooks_connector.core.cancel import _record_qb_deletion
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	qb_push_lock.hold(DOCTYPE, po.name, fresh=False)  # no commit inside on_cancel
 	row = qb_entity_map.for_document(DOCTYPE, po.name)
@@ -480,7 +482,7 @@ def remove_from_quickbooks(po, api=None):
 			details={"error": str(e), "traceback": frappe.get_traceback()})
 		return None
 	qb_issues.resolve("Push", reference_doctype=DOCTYPE, reference_name=po.name)
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	log_action(f"ERPNext Purchase Order Cancelled -> QuickBooks PurchaseOrder {done}", {"purchase_order": po.name,
 		"qb_id": row.qbo_id}, status="Success", entity_type=ENTITY, entity_id=row.qbo_id)
@@ -520,7 +522,7 @@ def log(action, po, saved):
 	Returns:
 		None
 	"""
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	log_action(action, {"purchase_order": po.name, "qb_id": saved.get("Id"), "doc_number": saved.get("DocNumber"),
 		"po_status": saved.get("POStatus"), "total": saved.get("TotalAmt"), "lines": len(saved.get("Line") or [])},

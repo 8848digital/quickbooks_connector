@@ -813,7 +813,7 @@ def _api(api=None):
 	"""The given client, or a new one."""
 	if api:
 		return api
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	return QuickBooksAPI()
 

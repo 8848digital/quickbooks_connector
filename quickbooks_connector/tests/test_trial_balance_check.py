@@ -550,8 +550,8 @@ class TestReadOnly(unittest.TestCase):
 				mock.patch.object(frappe.db, "commit", side_effect=no_write), \
 				mock.patch("frappe.model.document.Document.save", side_effect=no_write), \
 				mock.patch("frappe.model.document.Document.insert", side_effect=no_write), \
-				mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=api), \
-				mock.patch("quickbooks_connector.api.get_settings", return_value=settings):
+				mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=api), \
+				mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings):
 			tb = rtb.check(company, as_of="2026-12-22", api=api, settings=settings, show_zero=1)
 			pl = rtb.check(company, kind=rtb.PROFIT_AND_LOSS, from_date="2026-12-01", to_date="2026-12-22", api=api,
 				settings=settings)

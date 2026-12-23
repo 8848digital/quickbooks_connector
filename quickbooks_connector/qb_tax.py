@@ -336,7 +336,7 @@ def apply_purchase_tax(payload, doc, settings, account_id, uk_fixed_global=None,
 		return payload
 
 	from quickbooks_connector import qb_totals
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	payload.pop("GlobalTaxCalculation", None)
 	rows = us_tax_rows(doc)

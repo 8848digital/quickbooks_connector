@@ -39,7 +39,7 @@ ENTITY_DOCTYPE = {
 
 def realm_id(settings=None):
 	if settings is None:
-		from quickbooks_connector.api import get_settings
+		from quickbooks_connector.core.settings import get_settings
 
 		settings = get_settings()
 	return str(getattr(settings, "realm_id_company_id", "") or "")

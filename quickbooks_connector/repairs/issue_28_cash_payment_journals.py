@@ -52,7 +52,7 @@ def run(dry_run=1):
 	Returns:
 		dict: The plan and, after a real run, the balances after it.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	dry_run = cint(dry_run)
 	api = QuickBooksAPI()

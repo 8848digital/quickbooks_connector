@@ -9,7 +9,10 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import api, qb_address, qb_masters
+from quickbooks_connector import qb_address, qb_masters
+from quickbooks_connector.core import client as core_client
+from quickbooks_connector.purchases import bill_push as bill_push
+from quickbooks_connector.sales import invoice_push as invoice_push
 from quickbooks_connector.tests.utils import Capture, item_row, make_pi, make_settings, make_si
 
 M = "quickbooks_connector.qb_masters"
@@ -130,9 +133,9 @@ class MasterHarness:
 		frappe.db.get_value.side_effect = self.db.get_value
 		frappe.db.set_value.side_effect = self.db.set_value
 		p(mock.patch.object(frappe, "get_doc", side_effect=lambda dt, name=None, *a, **k: self.db.docs[(dt, name)]))
-		p(mock.patch("quickbooks_connector.api.get_settings", return_value=self.settings))
-		p(mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=self.qb))
-		p(mock.patch("quickbooks_connector.api.get_qb_expense_account_id", return_value=None))
+		p(mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings))
+		p(mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=self.qb))
+		p(mock.patch("quickbooks_connector.purchases.bill_lines.get_qb_expense_account_id", return_value=None))
 		self.log = p(mock.patch(f"{M}._log"))
 		p(mock.patch(f"{M}._primary_bill_addr", return_value={}))
 		# the item's ERPNext income account has no QuickBooks account: the setting / first income account
@@ -380,7 +383,7 @@ class TestInvoicePushCreatesMasters(unittest.TestCase):
 
 	def test_sales_invoice_creates_customer_and_item_first(self):
 		si = make_si(customer="New Cust", items=[item_row("NEW-1")])
-		cap, qb = self._run(si, [C(), I("NEW-1")], api.create_qb_invoice_from_sales_invoice)
+		cap, qb = self._run(si, [C(), I("NEW-1")], invoice_push.create_qb_invoice_from_sales_invoice)
 		self.assertEqual([e for e, _ in qb.posts], ["customer", "item"])
 		invoice = cap.posted("invoice")
 		self.assertEqual(invoice["CustomerRef"], {"value": "501"})
@@ -388,7 +391,7 @@ class TestInvoicePushCreatesMasters(unittest.TestCase):
 
 	def test_bill_creates_vendor_first(self):
 		pi = make_pi(supplier="New Supp", items=[item_row("NEW-1")])
-		cap, qb = self._run(pi, [S(), I("NEW-1")], api.create_qb_bill_from_purchase_invoice)
+		cap, qb = self._run(pi, [S(), I("NEW-1")], bill_push.create_qb_bill_from_purchase_invoice)
 		self.assertEqual([e for e, _ in qb.posts], ["vendor", "item"])
 		self.assertEqual(cap.posted("bill")["VendorRef"], {"value": "501"})
 
@@ -404,8 +407,8 @@ class TestInvoicePushCreatesMasters(unittest.TestCase):
 				mock.patch(f"{M}._log"), mock.patch(f"{M}._primary_bill_addr", return_value={}), \
 				mock.patch("quickbooks_connector.qb_item_accounts.qbo_income_id", return_value=None):
 				with self.assertRaises(frappe.ValidationError):
-					api.create_qb_invoice_from_sales_invoice(si)
-			marked = api._mark_sales_invoice_sync_error.call_args[0][1]
+					invoice_push.create_qb_invoice_from_sales_invoice(si)
+			marked = invoice_push._mark_sales_invoice_sync_error.call_args[0][1]
 		self.assertIn("already used by another QuickBooks", marked)
 		self.assertEqual(cap.posted_all("invoice"), [])
 
@@ -450,7 +453,7 @@ class TestFaultMessage(unittest.TestCase):
 			'"Detail":"The name supplied already exists. : Id=4","code":"6240"}],"type":"ValidationFault"}}'
 		)
 		self.assertEqual(
-			api.qb_fault_message(body),
+			core_client.qb_fault_message(body),
 			"QuickBooks error 6240: Duplicate Name Exists Error - The name supplied already exists. : Id=4",
 		)
 
@@ -458,13 +461,13 @@ class TestFaultMessage(unittest.TestCase):
 		# GET of a deleted Transfer (sandbox, 16 Dec)
 		body = ('{"fault":{"error":[{"message":"Object Not Found","detail":"Object Not Found : Something you\'re trying '
 			'to use has been made inactive.","code":"610","element":""}],"type":"ValidationFault"}}')
-		self.assertEqual(api._fault_codes(body), {"610"})
-		self.assertTrue(api.qb_fault_message(body).startswith("QuickBooks error 610: Object Not Found - Object Not Found"))
+		self.assertEqual(core_client._fault_codes(body), {"610"})
+		self.assertTrue(core_client.qb_fault_message(body).startswith("QuickBooks error 610: Object Not Found - Object Not Found"))
 
 	def test_not_a_fault(self):
-		self.assertIsNone(api.qb_fault_message("<html>502</html>"))
-		self.assertIsNone(api.qb_fault_message(""))
-		self.assertIsNone(api.qb_fault_message('{"ok": 1}'))
+		self.assertIsNone(core_client.qb_fault_message("<html>502</html>"))
+		self.assertIsNone(core_client.qb_fault_message(""))
+		self.assertIsNone(core_client.qb_fault_message('{"ok": 1}'))
 
 	def test_http_error_keeps_body(self):
 		# requests.Response is falsy for 4xx: the body used to be dropped.
@@ -474,11 +477,11 @@ class TestFaultMessage(unittest.TestCase):
 		response.status_code = 400
 		response._content = b'{"Fault":{"Error":[{"Message":"Bad","code":"2020"}]}}'
 		error = requests.exceptions.HTTPError("400 Client Error", response=response)
-		client = api.QuickBooksAPI.__new__(api.QuickBooksAPI)
+		client = core_client.QuickBooksAPI.__new__(core_client.QuickBooksAPI)
 		client.settings = make_settings(environment="Sandbox", api_endpoint_sandbox=None)
 		client.max_retries, client.timeout = 0, 1
-		with mock.patch(f"{api.__name__}.get_valid_access_token", return_value="t"), \
-			mock.patch(f"{api.__name__}.requests.request", side_effect=error), \
+		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
+			mock.patch("quickbooks_connector.core.client.requests.request", side_effect=error), \
 			mock.patch.object(frappe, "log_error"):
 			with self.assertRaises(frappe.ValidationError) as ctx:
 				client.make_request("item", method="POST", data={})

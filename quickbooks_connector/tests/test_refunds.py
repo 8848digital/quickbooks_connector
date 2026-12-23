@@ -10,7 +10,9 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector import qb_bank_journals as bj
-from quickbooks_connector import qb_expenses, qb_pull
+from quickbooks_connector import qb_expenses
+from quickbooks_connector.pull import context as pull_context
+from quickbooks_connector.pull import specs as pull_specs
 from quickbooks_connector import qb_payment_push as pp
 from quickbooks_connector import qb_refund_push as rp
 from quickbooks_connector import qb_refund_receipts as rr
@@ -68,7 +70,7 @@ class PushBase(unittest.TestCase):
 			mock.patch("quickbooks_connector.qb_entity_map.record"),
 			mock.patch.object(frappe.db, "set_value"),
 			mock.patch.object(frappe, "get_cached_value", return_value="USD"),
-			mock.patch("quickbooks_connector.api.log_action"),
+			mock.patch("quickbooks_connector.core.sync_log.log_action"),
 			mock.patch("quickbooks_connector.qb_push_registry.remember_pending", return_value=None),
 			mock.patch("quickbooks_connector.qb_push_registry.remember", return_value=True),
 		]
@@ -147,31 +149,31 @@ class TestPushedCheckIsNotPulledBack(unittest.TestCase):
 
 class TestRefundReceiptPull(unittest.TestCase):
 	def test_spec_is_a_return_pulled_and_voidable(self):
-		spec = qb_pull.SPECS["RefundReceipt"]
+		spec = pull_specs.SPECS["RefundReceipt"]
 		self.assertEqual((spec.doctype, spec.is_return), ("Sales Invoice", 1))
-		self.assertIn("RefundReceipt", qb_pull.VOIDABLE_ENTITIES)
-		self.assertIn("RefundReceipt", qb_pull.PULL_ORDER)
+		self.assertIn("RefundReceipt", pull_specs.VOIDABLE_ENTITIES)
+		self.assertIn("RefundReceipt", pull_specs.PULL_ORDER)
 
 	def test_created_credit_note_gets_its_refund_payment(self):
-		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		ctx = pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		doc = mock.MagicMock(grand_total=-87.5)
 		with mock.patch.object(rr, "make_refund_payment") as make, mock.patch("quickbooks_connector.qb_entity_map.record"), \
-			mock.patch("quickbooks_connector.api.log_action"), mock.patch.object(qb_pull, "check_totals", return_value=""):
-			ctx.after_create(qb_pull.SPECS["RefundReceipt"], doc, {"Id": "66", "TotalAmt": 87.5})
+			mock.patch("quickbooks_connector.core.sync_log.log_action"), mock.patch("quickbooks_connector.pull.edits.check_totals", return_value=""):
+			ctx.after_create(pull_specs.SPECS["RefundReceipt"], doc, {"Id": "66", "TotalAmt": 87.5})
 		make.assert_called_once_with(ctx, doc, {"Id": "66", "TotalAmt": 87.5})
 
 	def test_financial_edit_remakes_the_refund(self):
-		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		ctx = pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		ctx.amend_with_payments = mock.MagicMock()
 		with mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "get_doc", return_value=mock.MagicMock()), \
-			mock.patch.object(qb_pull, "financial_changes", return_value=["total"]), \
+			mock.patch("quickbooks_connector.pull.edits.financial_changes", return_value=["total"]), \
 			mock.patch.object(rr, "amend") as amend:
-			ctx.on_edit(qb_pull.SPECS["RefundReceipt"], "SI-RET", {"Id": "66", "SyncToken": "1"}, "1")
+			ctx.on_edit(pull_specs.SPECS["RefundReceipt"], "SI-RET", {"Id": "66", "SyncToken": "1"}, "1")
 		amend.assert_called_once()
 		ctx.amend_with_payments.assert_not_called()
 
 	def test_delete_cancels_the_refund_without_keeping_an_advance(self):
-		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		ctx = pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		order = []
 		doc = mock.MagicMock()
 		doc.cancel.side_effect = lambda: order.append("credit note")
@@ -179,18 +181,18 @@ class TestRefundReceiptPull(unittest.TestCase):
 			mock.patch.object(rr, "cancel_refunds", side_effect=lambda n: order.append("refund")), \
 			mock.patch("quickbooks_connector.qb_payments.payments_of", return_value=[]), \
 			mock.patch("quickbooks_connector.qb_payments.reissue_payments", return_value=[]) as reissue, \
-			mock.patch("quickbooks_connector.qb_entity_map.record"), mock.patch("quickbooks_connector.api.log_action"):
-			ctx.cancel_linked(qb_pull.SPECS["RefundReceipt"], "SI-RET", {"Id": "66"}, "Deleted")
+			mock.patch("quickbooks_connector.qb_entity_map.record"), mock.patch("quickbooks_connector.core.sync_log.log_action"):
+			ctx.cancel_linked(pull_specs.SPECS["RefundReceipt"], "SI-RET", {"Id": "66"}, "Deleted")
 		self.assertEqual(order, ["refund", "credit note"])
 		self.assertEqual(reissue.call_args.args[0], [])
 
 	def test_amend_cancels_refund_then_pays_the_new_credit_note(self):
 		ctx = mock.MagicMock()
-		spec = qb_pull.SPECS["RefundReceipt"]
+		spec = pull_specs.SPECS["RefundReceipt"]
 		doc = mock.MagicMock()
 		new_doc = mock.MagicMock()
 		with mock.patch.object(rr, "cancel_refunds", return_value=["ACC-PAY-1"]), \
-			mock.patch.object(qb_pull, "linked_doc", return_value=frappe._dict(name="SI-RET-1")), \
+			mock.patch("quickbooks_connector.pull.documents.linked_doc", return_value=frappe._dict(name="SI-RET-1")), \
 			mock.patch.object(frappe, "get_doc", return_value=new_doc), mock.patch.object(rr, "make_refund_payment") as make:
 			rr.amend(ctx, spec, doc, {"Id": "66"}, ["total"])
 		ctx.amend_from_qbo.assert_called_once_with(spec, doc, {"Id": "66"}, ["total"])

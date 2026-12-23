@@ -62,7 +62,7 @@ def run(run_code, dry_run=1):
 		dict: Counts: documents, blocked, masters, issues, and with dry_run=0
 			the failed steps. The plan and results are printed.
 	"""
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	code = _check_code(run_code)
 	settings = get_settings()
@@ -282,7 +282,7 @@ def execute(plan, settings):
 	Returns:
 		list: (step, result) pairs.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	api = QuickBooksAPI()
 	results = []
@@ -369,7 +369,7 @@ def _delete_in_quickbooks(api, entity, qbo_id):
 		str: "deleted", "voided" or "was already gone".
 	"""
 	from quickbooks_connector.qb_constants import MINOR_VERSION
-	from quickbooks_connector.qb_pull import fetch_one
+	from quickbooks_connector.pull.fetch import fetch_one
 
 	current = fetch_one(api, entity, qbo_id)
 	if not current:
@@ -413,7 +413,7 @@ def _disable_account(api, name):
 		str: What happened.
 	"""
 	from quickbooks_connector.qb_constants import MINOR_VERSION
-	from quickbooks_connector.qb_pull import fetch_one
+	from quickbooks_connector.pull.fetch import fetch_one
 
 	frappe.db.set_value("Account", name, "disabled", 1)
 	qbo_id = frappe.db.get_value("Account", name, "quickbooks_id")

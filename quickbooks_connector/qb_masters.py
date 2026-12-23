@@ -67,7 +67,7 @@ def _quote(value):
 def _api(api=None):
 	if api:
 		return api
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	return QuickBooksAPI()
 
@@ -172,7 +172,7 @@ def ensure_purchase_masters(pi, api=None):
 
 
 def _ensure_document_masters(party_type, party, doc, api):
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	if not auto_create_enabled(get_settings()):
 		return
@@ -313,7 +313,7 @@ def expense_account_id(api):
 	configured = getattr(api.settings, "qb_item_expense_account", None)
 	if configured:
 		return str(configured)
-	from quickbooks_connector.api import get_qb_expense_account_id
+	from quickbooks_connector.purchases.bill_lines import get_qb_expense_account_id
 
 	mapped = get_qb_expense_account_id(api.settings)
 	if mapped:
@@ -397,6 +397,6 @@ def push_missing(doctypes=("Customer", "Supplier", "Item"), api=None):
 
 
 def _log(action, doctype, name, details):
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	log_action(action, details, status="Success", entity_type=doctype, entity_id=name)

@@ -115,12 +115,12 @@ def amend(ctx, spec, doc, record, changes):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_pull
+	from quickbooks_connector.pull import documents as pull_docs
 
 	cancelled = cancel_refunds(doc.name)
 	doc.reload()
 	ctx.amend_from_qbo(spec, doc, record, changes)
-	new = qb_pull.linked_doc(spec, str(record["Id"]))
+	new = pull_docs.linked_doc(spec, str(record["Id"]))
 	make_refund_payment(ctx, frappe.get_doc(spec.doctype, new.name), record, amended_from=cancelled[0] if cancelled else None)
 
 
@@ -136,7 +136,7 @@ def refund_account_changed(doc, record):
 		bool
 	"""
 	from quickbooks_connector import qb_sales_receipts
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	ref = record.get("DepositToAccountRef")
 	payments = refund_payments(doc.name)

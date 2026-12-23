@@ -19,7 +19,10 @@ from unittest import mock
 import frappe
 from frappe.utils import flt, today
 
-from quickbooks_connector import qb_pull, qb_totals
+from quickbooks_connector import qb_totals
+from quickbooks_connector.pull import context as pull_context
+from quickbooks_connector.pull import edits as pull_edits
+from quickbooks_connector.pull import specs as pull_specs
 
 CO = "US Test Co"
 TEMPLATE = "US ST 6.25% - UTC"
@@ -50,8 +53,8 @@ class TestPushedInvoiceCharges(unittest.TestCase):
 		frappe.flags.in_quickbooks_pull = True
 		self.addCleanup(setattr, frappe.flags, "in_quickbooks_pull", False)
 		self.addCleanup(frappe.db.rollback)
-		for p in (mock.patch.object(qb_pull, "extras_pushed", return_value=True),
-				mock.patch("quickbooks_connector.api.log_action")):
+		for p in (mock.patch("quickbooks_connector.pull.edits.extras_pushed", return_value=True),
+				mock.patch("quickbooks_connector.core.sync_log.log_action")):
 			p.start()
 			self.addCleanup(p.stop)
 		tag = frappe.generate_hash(length=6)
@@ -62,11 +65,11 @@ class TestPushedInvoiceCharges(unittest.TestCase):
 			"territory": frappe.db.get_value("Territory", {"is_group": 0}, "name") or "All Territories",
 			"quickbooks_id": f"c{tag}"}).insert(ignore_permissions=True).name
 		self.si = self._invoice()
-		from quickbooks_connector.api import get_settings
+		from quickbooks_connector.core.settings import get_settings
 
 		settings = frappe._dict(get_settings().as_dict())
 		settings.update({"company": CO, "sync_classes": 0, "sync_locations": 0})
-		self.ctx = qb_pull.PullContext(FakeApi(), settings)
+		self.ctx = pull_context.PullContext(FakeApi(), settings)
 
 	def _invoice(self):
 		"""4 x 50, template TEMPLATE, freight 15 (Actual), discount 20 on the grand total; submitted."""
@@ -86,7 +89,7 @@ class TestPushedInvoiceCharges(unittest.TestCase):
 	def _record(self, tax=None, freight=15, total=None, token="1"):
 		"""The QuickBooks Invoice as the push sends self.si (qb_totals: charge line, discount line, tax)."""
 		si = self.si
-		tax = qb_pull.erp_tax(si) if tax is None else tax
+		tax = pull_edits.erp_tax(si) if tax is None else tax
 		return {"Id": "9001", "SyncToken": token, "TxnDate": str(si.posting_date), "DueDate": str(si.due_date),
 			"CurrencyRef": {"value": "USD"}, "CustomerRef": {"value": f"{frappe.db.get_value('Customer', self.customer, 'quickbooks_id')}"},
 			"DocNumber": si.name, "TotalAmt": flt(si.grand_total) if total is None else total,
@@ -107,19 +110,19 @@ class TestPushedInvoiceCharges(unittest.TestCase):
 
 	def test_payment_only_is_not_an_edit(self):
 		"""ACC-SINV-2026-00330: a payment raised the SyncToken; nothing else changed."""
-		self.assertEqual(qb_pull.erp_tax(self.si), flt(flt(self.si.total_taxes_and_charges) - 15, 2))
-		self.assertEqual(qb_pull.financial_changes(self.si, self._record()), [])
+		self.assertEqual(pull_edits.erp_tax(self.si), flt(flt(self.si.total_taxes_and_charges) - 15, 2))
+		self.assertEqual(pull_edits.financial_changes(self.si, self._record()), [])
 
 	def test_real_tax_edit_is_found(self):
-		record = self._record(tax=qb_pull.erp_tax(self.si) + 1, total=flt(self.si.grand_total) + 1)
-		self.assertEqual(qb_pull.financial_changes(self.si, record), ["tax", "total"])
+		record = self._record(tax=pull_edits.erp_tax(self.si) + 1, total=flt(self.si.grand_total) + 1)
+		self.assertEqual(pull_edits.financial_changes(self.si, record), ["tax", "total"])
 
 	def test_freight_edit_is_found(self):
 		record = self._record(freight=20, total=flt(self.si.grand_total) + 5)
-		self.assertEqual(qb_pull.financial_changes(self.si, record), ["lines", "total"])
+		self.assertEqual(pull_edits.financial_changes(self.si, record), ["lines", "total"])
 
 	def test_tax_check_leaves_out_the_freight(self):
-		self.assertEqual(qb_pull.check_totals(self.si, self._record()), "")
+		self.assertEqual(pull_edits.check_totals(self.si, self._record()), "")
 
 	# -- the amendment -------------------------------------------------------
 
@@ -127,7 +130,7 @@ class TestPushedInvoiceCharges(unittest.TestCase):
 		self.si.reload()
 		self.si.flags.from_quickbooks = True
 		self.si.cancel()
-		new = self.ctx.build(qb_pull.SPECS["Invoice"], record, amended_from=self.si.name)
+		new = self.ctx.build(pull_specs.SPECS["Invoice"], record, amended_from=self.si.name)
 		new.insert(ignore_permissions=True)
 		return new
 
@@ -142,7 +145,7 @@ class TestPushedInvoiceCharges(unittest.TestCase):
 
 	def test_changed_tax_keeps_the_template_with_the_quickbooks_amount_and_freight_as_a_tax_row(self):
 		"""#79: QuickBooks tax on another code; the template's row gets the QuickBooks total."""
-		record = self._record(tax=qb_pull.erp_tax(self.si) + 1, total=flt(self.si.grand_total) + 1)
+		record = self._record(tax=pull_edits.erp_tax(self.si) + 1, total=flt(self.si.grand_total) + 1)
 		record["TxnTaxDetail"]["TaxLine"] = [{"Amount": record["TxnTaxDetail"]["TotalTax"], "DetailType": "TaxLineDetail",
 			"TaxLineDetail": {"TaxPercent": 8}}]
 		new = self._amend(record)
@@ -158,9 +161,9 @@ class TestPushedExtrasUnit(unittest.TestCase):
 
 	def _changes(self, doc, record, spec, us=True):
 		ids = {("Item", "W"): "21", ("Supplier", "V"): "77", ("Item", "KIT"): "42", ("Customer", "Bay"): "66"}
-		with mock.patch.object(qb_pull, "extras_pushed", return_value=us), \
+		with mock.patch("quickbooks_connector.pull.edits.extras_pushed", return_value=us), \
 				mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, name, field: ids[(dt, name)]):
-			return qb_pull.financial_changes(doc, record, qb_pull.SPECS[spec])
+			return pull_edits.financial_changes(doc, record, pull_specs.SPECS[spec])
 
 	def _bill(self):
 		doc = SimpleNamespace(doctype="Purchase Invoice", items=[SimpleNamespace(item_code="W", qty=4, amount=100)],

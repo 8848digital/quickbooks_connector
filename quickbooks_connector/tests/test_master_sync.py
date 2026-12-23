@@ -87,7 +87,7 @@ class Base(unittest.TestCase):
 	def setUp(self):
 		self.issues = mock.patch("quickbooks_connector.qb_issues.record_failure").start()
 		self.resolve = mock.patch("quickbooks_connector.qb_issues.resolve").start()
-		mock.patch("quickbooks_connector.api.get_settings", return_value=SimpleNamespace(is_connected=1,
+		mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1,
 			get=lambda key, default=None: default)).start()
 		mock.patch("quickbooks_connector.qb_entity_map.record").start()
 		self.set_fp = mock.patch(f"{M}.set_snapshots").start()
@@ -99,7 +99,7 @@ class Base(unittest.TestCase):
 		api = FakeAPI(record, entity)
 		with mock.patch(f"{M}.erp_values", return_value=values), \
 			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
-			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=api), \
+			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=api), \
 			mock.patch("quickbooks_connector.qb_terms.term_ref", return_value={"value": "3", "name": "Net 30"}), \
 			mock.patch.object(ms, "__pull_later", create=True) as later:
 			outcome = ms.push(doc)
@@ -166,7 +166,7 @@ class TestPush(Base):
 		api.make_request.side_effect = [{"Customer": qbo_customer()}, frappe.ValidationError("QuickBooks error 6240: Duplicate Name Exists")]
 		with mock.patch(f"{M}.erp_values", return_value=party_values(name="Acme Vendor")), \
 			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \
-			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=api):
+			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=api):
 			self.assertEqual(ms.push(customer_doc()), "failed")
 		message = self.issues.call_args.args[1]
 		self.assertIn("already used by another QuickBooks customer, vendor or employee", message)
@@ -178,7 +178,7 @@ class TestPush(Base):
 			"QuickBooks error 6000: Business Validation Error: This name is being used by another customer, vendor or employee")]
 		with mock.patch(f"{M}.erp_values", return_value=party_values(name="ABC")), \
 			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \
-			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=api):
+			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=api):
 			ms.push(customer_doc())
 		self.assertIn("already used by another QuickBooks customer", self.issues.call_args.args[1])
 
@@ -239,7 +239,7 @@ class TestHooks(unittest.TestCase):
 
 class TestPullUpdate(Base):
 	def update(self, record, row, doc, erp=None, setting=0):
-		mock.patch("quickbooks_connector.api.get_settings", return_value=SimpleNamespace(is_connected=1,
+		mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1,
 			get=lambda key, default=None: setting if key == "rename_documents_from_quickbooks" else default)).start()
 		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
 			mock.patch("frappe.get_doc", return_value=doc), \
@@ -282,7 +282,7 @@ class TestPullUpdate(Base):
 
 class TestPullRename(Base):
 	def rename(self, setting, exists=False):
-		mock.patch("quickbooks_connector.api.get_settings", return_value=SimpleNamespace(is_connected=1,
+		mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1,
 			get=lambda key, default=None: setting if key == "rename_documents_from_quickbooks" else default)).start()
 		doc = mock.MagicMock(doctype="Customer", flags=frappe._dict())
 		doc.name = "Bay Gardens"

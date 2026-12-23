@@ -77,7 +77,7 @@ def start_sync():
 	Returns:
 		dict: {"queued": True}
 	"""
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	frappe.only_for(("System Manager", "Accounts Manager"))
 	if not get_settings().is_connected:
@@ -97,7 +97,9 @@ def run_job(user=None):
 	Returns:
 		dict: The pull summary (see pull).
 	"""
-	from quickbooks_connector.api import QuickBooksAPI, get_settings, log_action
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
+	from quickbooks_connector.core.sync_log import log_action
 
 	try:
 		summary = pull(QuickBooksAPI(), get_settings())
@@ -125,7 +127,7 @@ def pull_with_pull(ctx):
 	Returns:
 		dict | None: The summary, or None when skipped or failed.
 	"""
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	cache = frappe.cache()
 	if cache.get_value(THROTTLE_KEY, expires=True):  # expires: a miss is not kept in the local cache

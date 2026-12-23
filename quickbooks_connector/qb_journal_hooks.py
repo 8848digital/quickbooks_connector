@@ -16,7 +16,7 @@ the ERPNext action: failures become Sync Issues.
 import frappe
 from frappe.utils import cint
 
-from quickbooks_connector.api import get_settings
+from quickbooks_connector.core.settings import get_settings
 from quickbooks_connector.qb_doc_hooks import pull_in_progress
 
 DOCTYPE = "Journal Entry"

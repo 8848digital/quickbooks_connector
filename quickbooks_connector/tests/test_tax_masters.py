@@ -13,7 +13,7 @@ import frappe
 
 from quickbooks_connector import qb_entity_map
 from quickbooks_connector import qb_tax_masters as tm
-from quickbooks_connector.qb_pull import PullContext
+from quickbooks_connector.pull.context import PullContext
 from quickbooks_connector.tests.fixtures import TEST_ABBR, TEST_COMPANY
 
 SALES = "Sales Taxes and Charges Template"
@@ -263,7 +263,7 @@ class TestScheduling(unittest.TestCase):
 	def setUp(self):
 		frappe.cache().delete_value(tm.THROTTLE_KEY)
 		self.addCleanup(frappe.cache().delete_value, tm.THROTTLE_KEY)
-		for target in ("frappe.db.commit", "frappe.db.rollback", "quickbooks_connector.api.log_action"):
+		for target in ("frappe.db.commit", "frappe.db.rollback", "quickbooks_connector.core.sync_log.log_action"):
 			p = mock.patch(target)
 			p.start()
 			self.addCleanup(p.stop)
@@ -283,8 +283,8 @@ class TestScheduling(unittest.TestCase):
 	def test_job_sends_counts_to_the_user(self):
 		summary = {"accounts_created": ["a"], "templates_created": ["t", "u"], "skipped": []}
 		with mock.patch.object(tm, "pull", return_value=summary), \
-				mock.patch("quickbooks_connector.api.QuickBooksAPI"), \
-				mock.patch("quickbooks_connector.api.get_settings"), \
+				mock.patch("quickbooks_connector.core.client.QuickBooksAPI"), \
+				mock.patch("quickbooks_connector.core.settings.get_settings"), \
 				mock.patch("frappe.publish_realtime") as realtime:
 			tm.run_job(user="someone@example.com")
 		realtime.assert_called_once_with(tm.DONE_EVENT, {"accounts_created": 1, "templates_created": 2, "skipped": 0},
@@ -292,20 +292,20 @@ class TestScheduling(unittest.TestCase):
 
 	def test_job_reports_an_error(self):
 		with mock.patch.object(tm, "pull", side_effect=Exception("no company")), \
-				mock.patch("quickbooks_connector.api.QuickBooksAPI"), \
-				mock.patch("quickbooks_connector.api.get_settings"), \
+				mock.patch("quickbooks_connector.core.client.QuickBooksAPI"), \
+				mock.patch("quickbooks_connector.core.settings.get_settings"), \
 				mock.patch("frappe.publish_realtime") as realtime:
 			tm.run_job(user="someone@example.com")
 		self.assertEqual(realtime.call_args.args[1], {"error": "no company"})
 
 	def test_button_needs_a_connection(self):
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=frappe._dict(is_connected=0)), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=frappe._dict(is_connected=0)), \
 				mock.patch("frappe.only_for"), mock.patch("frappe.enqueue") as enqueue:
 			self.assertRaises(frappe.ValidationError, tm.start_sync)
 		enqueue.assert_not_called()
 
 	def test_button_queues_the_job(self):
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=frappe._dict(is_connected=1)), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=frappe._dict(is_connected=1)), \
 				mock.patch("frappe.only_for"), mock.patch("frappe.enqueue") as enqueue:
 			self.assertEqual(tm.start_sync(), {"queued": True})
 		self.assertEqual(enqueue.call_args.args[0], "quickbooks_connector.qb_tax_masters.run_job")

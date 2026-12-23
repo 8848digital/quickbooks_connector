@@ -363,12 +363,12 @@ class TestUSAstOverride(unittest.TestCase):
 	settings = staticmethod(lambda: us_settings(us_uses_ast=1, us_sales_tax_code=""))
 
 	def test_invoice_sends_followup_with_returned_code(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.sales import invoice_push as invoice_push
 
 		doc = make_si(20)
 		with Capture(self.settings()) as cap:
 			cap.responses["invoice"] = [qb_entity("100", "0", "8", 18.5), qb_entity("100", "1", "8", 20.0)]
-			result = api.create_qb_invoice_from_sales_invoice(doc)
+			result = invoice_push.create_qb_invoice_from_sales_invoice(doc)
 			sent = cap.posted_all("invoice")
 		self.assertEqual(result, {"qb_invoice_id": "100"})
 		self.assertEqual(sent[0]["TxnTaxDetail"], {"TotalTax": 20.0})
@@ -384,15 +384,15 @@ class TestUSAstOverride(unittest.TestCase):
 		self.assertEqual(doc.quickbooks_id, "100")
 
 	def test_no_followup_when_code_configured(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.sales import invoice_push as invoice_push
 
 		with Capture(us_settings(us_uses_ast=1)) as cap:
 			cap.responses["invoice"] = [qb_entity("100", "0", "5", 20.0)]
-			api.create_qb_invoice_from_sales_invoice(make_si(20))
+			invoice_push.create_qb_invoice_from_sales_invoice(make_si(20))
 			self.assertEqual(len(cap.posted_all("invoice")), 1)
 
 	def test_followup_failure_keeps_sync(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.sales import invoice_push as invoice_push
 
 		doc = make_si(20)
 		with Capture(self.settings()) as cap, mock.patch.object(frappe, "log_error") as log_error:
@@ -400,7 +400,7 @@ class TestUSAstOverride(unittest.TestCase):
 				{"Invoice": qb_entity("100", "0", "8", 18.5)},
 				Exception("QuickBooks down"),
 			]
-			result = api.create_qb_invoice_from_sales_invoice(doc)
+			result = invoice_push.create_qb_invoice_from_sales_invoice(doc)
 		self.assertEqual(result["qb_invoice_id"], "100")
 		self.assertEqual(doc.quickbooks_id, "100")
 		log_error.assert_called_once()
@@ -412,9 +412,9 @@ class TestUSAstOverride(unittest.TestCase):
 		with Capture(self.settings()) as cap:
 			cap.docs[("Sales Invoice", doc.name)] = doc
 			cap.responses["creditmemo"] = [qb_entity("200", "0", "8", 18.5), qb_entity("200", "1", "8", 20.0)]
-			from quickbooks_connector import api
+			from quickbooks_connector.sales import manual as sales_manual
 
-			self.assertTrue(api.manual_create_credit_memo(doc.name)["success"])
+			self.assertTrue(sales_manual.manual_create_credit_memo(doc.name)["success"])
 			sent = cap.posted_all("creditmemo")
 		self.assertEqual(len(sent), 2)
 		self.assertEqual(sent[1]["TxnTaxDetail"], {"TxnTaxCodeRef": {"value": "8"}, "TotalTax": 20.0})
@@ -426,9 +426,9 @@ class TestUSAstOverride(unittest.TestCase):
 			cap.docs[("Sales Invoice", doc.name)] = doc
 			cap.responses["invoice_get"] = qb_entity("900", "4", "8", 18.5)
 			cap.responses["invoice_update"] = qb_entity("900", "5", "8", 20.0)
-			from quickbooks_connector import api
+			from quickbooks_connector.sales import manual as sales_manual
 
-			self.assertTrue(api.manual_amend_invoice(doc.name)["success"])
+			self.assertTrue(sales_manual.manual_amend_invoice(doc.name)["success"])
 			sent = cap.posted_all("invoice")
 		self.assertEqual(len(sent), 1)
 		self.assertEqual(sent[0]["TxnTaxDetail"], {"TxnTaxCodeRef": {"value": "8"}, "TotalTax": 20.0})
@@ -438,11 +438,11 @@ class TestUSTaxMismatch(unittest.TestCase):
 	"""QuickBooks' TotalTax vs ERPNext's sales tax after create / amend."""
 
 	def _create_invoice(self, doc, settings, qb_total):
-		from quickbooks_connector import api
+		from quickbooks_connector.sales import invoice_push as invoice_push
 
 		with Capture(settings) as cap:
 			cap.responses["invoice"] = qb_entity("100", "0", "5", qb_total)
-			result = api.create_qb_invoice_from_sales_invoice(doc)
+			result = invoice_push.create_qb_invoice_from_sales_invoice(doc)
 			log_calls = [c.args[0] for c in cap.log_action.call_args_list]
 		return result, log_calls
 
@@ -490,13 +490,13 @@ class TestUSTaxMismatch(unittest.TestCase):
 		self.assertEqual(result, {"qb_invoice_id": "100"})
 
 	def test_credit_memo_mismatch_sets_warning(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.sales import manual as sales_manual
 
 		doc = make_return(make_si(20, name="SINV-RET-0001"))
 		with Capture(us_settings()) as cap:
 			cap.docs[("Sales Invoice", doc.name)] = doc
 			cap.responses["creditmemo"] = qb_entity("200", "0", "5", 17.0)
-			result = api.manual_create_credit_memo(doc.name)
+			result = sales_manual.manual_create_credit_memo(doc.name)
 			written = cap.set_values("Sales Invoice", doc.name)
 		self.assertTrue(result["success"])
 		self.assertIn("Warning", result["message"])
@@ -506,32 +506,32 @@ class TestUSTaxMismatch(unittest.TestCase):
 		self.assertIn("20.00", written["quickbooks_sync_error"])
 
 	def test_credit_memo_match_is_synced(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.sales import manual as sales_manual
 
 		doc = make_return(make_si(20, name="SINV-RET-0001"))
 		with Capture(us_settings()) as cap:
 			cap.docs[("Sales Invoice", doc.name)] = doc
 			cap.responses["creditmemo"] = qb_entity("200", "0", "5", 20.0)
-			api.manual_create_credit_memo(doc.name)
+			sales_manual.manual_create_credit_memo(doc.name)
 			written = cap.set_values("Sales Invoice", doc.name)
 		self.assertEqual(written["quickbooks_sync_status"], "Synced")
 		self.assertEqual(written["quickbooks_sync_error"], "")
 
 	def test_amend_mismatch_sets_warning(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.sales import manual as sales_manual
 
 		doc = make_si(20, name="SINV-0001-1", amended_from="SINV-0001")
 		with Capture(us_settings()) as cap:
 			cap.docs[("Sales Invoice", doc.name)] = doc
 			cap.responses["invoice_update"] = qb_entity("900", "5", "5", 25.0)
-			self.assertTrue(api.manual_amend_invoice(doc.name)["success"])
+			self.assertTrue(sales_manual.manual_amend_invoice(doc.name)["success"])
 			written = cap.set_values("Sales Invoice", doc.name)
 		self.assertEqual(written["quickbooks_sync_status"], "Synced with Warning")
 
 
 class TestPreferencesAndTaxCodes(unittest.TestCase):
 	def test_fetch_us_uses_ast(self):
-		from quickbooks_connector.api import fetch_us_uses_ast
+		from quickbooks_connector.core.client import fetch_us_uses_ast
 
 		api = mock.MagicMock()
 		api.make_request.return_value = {"Preferences": {"TaxPrefs": {"PartnerTaxEnabled": True}}}
@@ -541,7 +541,7 @@ class TestPreferencesAndTaxCodes(unittest.TestCase):
 		self.assertEqual(fetch_us_uses_ast(api), 0)
 
 	def test_fetch_us_uses_ast_failure_is_logged_not_raised(self):
-		from quickbooks_connector.api import fetch_us_uses_ast
+		from quickbooks_connector.core.client import fetch_us_uses_ast
 
 		api = mock.MagicMock()
 		api.make_request.side_effect = Exception("boom")
@@ -550,7 +550,7 @@ class TestPreferencesAndTaxCodes(unittest.TestCase):
 		log_error.assert_called_once()
 
 	def test_get_us_tax_codes(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.core import client as core_client
 
 		instance = mock.MagicMock()
 		instance.make_request.return_value = {
@@ -561,10 +561,10 @@ class TestPreferencesAndTaxCodes(unittest.TestCase):
 				]
 			}
 		}
-		with mock.patch.object(api, "QuickBooksAPI", return_value=instance), mock.patch.object(
+		with mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=instance), mock.patch.object(
 			frappe, "only_for"
 		) as only_for:
-			codes = api.get_us_tax_codes()
+			codes = core_client.get_us_tax_codes()
 		only_for.assert_called_once_with("System Manager")
 		self.assertIn("TaxCode", instance.make_request.call_args.args[0])
 		self.assertEqual(
@@ -621,17 +621,16 @@ class TestRegionCountryCheck(unittest.TestCase):
 		self.assertIsNotNone(qb_tax.region_country_warning(uk, "CA"))
 
 	def _test_connection(self, settings, country):
-		from quickbooks_connector import api
+		from quickbooks_connector.core import client as core_client
 
 		settings.access_token = "token"
 		settings.save = mock.MagicMock()
 		instance = mock.MagicMock()
 		instance.get_company_info.return_value = {"CompanyInfo": {"CompanyName": "Acme", "Country": country}}
 		instance.make_request.return_value = {"Preferences": {"TaxPrefs": {"PartnerTaxEnabled": False}}}
-		with mock.patch.object(api, "get_settings", return_value=settings), mock.patch.object(
-			api, "QuickBooksAPI", return_value=instance
-		), mock.patch.object(api, "log_action") as log_action, mock.patch.object(frappe, "db", mock.MagicMock()):
-			result = api.test_connection()
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=instance
+		), mock.patch("quickbooks_connector.core.sync_log.log_action") as log_action, mock.patch.object(frappe, "db", mock.MagicMock()):
+			result = core_client.test_connection()
 		return result, log_action
 
 	def test_connection_warns_on_mismatch_without_changing_region(self):
@@ -656,7 +655,7 @@ class TestOAuthCallbackSave(unittest.TestCase):
 	def test_reloads_settings_before_final_save(self):
 		"""test_connection() saves the settings itself; the callback must reload
 		before saving, or Frappe raises TimestampMismatchError."""
-		from quickbooks_connector import api
+		from quickbooks_connector.core import oauth as core_oauth
 
 		calls = []
 		settings = mock.MagicMock()
@@ -664,14 +663,11 @@ class TestOAuthCallbackSave(unittest.TestCase):
 		settings.save.side_effect = lambda **k: calls.append("save")
 		cache = mock.MagicMock()
 		cache.get_value.return_value = {"redirect_uri": "x"}
-		with mock.patch.object(frappe, "cache", return_value=cache), mock.patch.object(
-			api, "get_settings", return_value=settings
-		), mock.patch.object(api, "exchange_code_for_tokens", return_value={"access_token": "a"}), mock.patch.object(
-			api, "save_tokens"
-		), mock.patch.object(
-			api, "test_connection", return_value={"success": True, "company_name": "Acme"}
-		), mock.patch.object(api, "log_action"), mock.patch.object(frappe, "db", mock.MagicMock()):
-			page = api.oauth_callback(code="c", state="s", realmId="123")
+		with mock.patch.object(frappe, "cache", return_value=cache), mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings
+		), mock.patch("quickbooks_connector.core.oauth.exchange_code_for_tokens", return_value={"access_token": "a"}), mock.patch("quickbooks_connector.core.oauth.save_tokens"
+		), mock.patch("quickbooks_connector.core.client.test_connection", return_value={"success": True, "company_name": "Acme"}
+		), mock.patch("quickbooks_connector.core.sync_log.log_action"), mock.patch.object(frappe, "db", mock.MagicMock()):
+			page = core_oauth.oauth_callback(code="c", state="s", realmId="123")
 		self.assertIn("Successfully Connected", page)
 		self.assertEqual(calls, ["reload", "save"])
 		self.assertEqual(settings.is_connected, 1)
@@ -681,11 +677,11 @@ class TestOAuthCallbackSave(unittest.TestCase):
 class TestExpenseAccountLookup(unittest.TestCase):
 	def test_uses_is_set_filter(self):
 		"""["quickbooks_id", "!=", None] made get_value match no account at all."""
-		from quickbooks_connector import api
+		from quickbooks_connector.purchases import bill_lines as bill_lines
 
 		with mock.patch.object(frappe, "db", mock.MagicMock()):
 			frappe.db.get_value.return_value = "80"
-			self.assertEqual(api.get_qb_expense_account_id(make_settings(company="US Test Co")), "80")
+			self.assertEqual(bill_lines.get_qb_expense_account_id(make_settings(company="US Test Co")), "80")
 			filters = frappe.db.get_value.call_args.args[1]
 		self.assertIn(["quickbooks_id", "is", "set"], filters)
 		self.assertIn(["company", "=", "US Test Co"], filters)
@@ -693,12 +689,12 @@ class TestExpenseAccountLookup(unittest.TestCase):
 
 	def test_bill_success_sets_synced_status(self):
 		"""_mark_purchase_invoice_sync_success used hasattr(meta, ...), always False."""
-		from quickbooks_connector import api
+		from quickbooks_connector.purchases import bill_push as bill_push
 
 		meta = mock.Mock()
 		meta.has_field.side_effect = lambda f: f == "quickbooks_sync_status"
 		with mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "get_meta", return_value=meta):
-			api._mark_purchase_invoice_sync_success(SimpleNamespace(name="PINV-0001"), "148", "PINV-0001")
+			bill_push._mark_purchase_invoice_sync_success(SimpleNamespace(name="PINV-0001"), "148", "PINV-0001")
 			args = frappe.db.set_value.call_args.args
 		self.assertEqual(args[:2], ("Purchase Invoice", "PINV-0001"))
 		self.assertEqual(args[2]["quickbooks_sync_status"], "Synced")
@@ -709,10 +705,10 @@ class TestCustomerPaymentEntry(unittest.TestCase):
 	"""Payment pull moved to qb_payments (see test_sandbox_complete)."""
 
 	def test_delegates_to_the_pull(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.payments import first_import as payment_import
 
-		with mock.patch("quickbooks_connector.qb_pull.pull_one", return_value="created") as one:
-			self.assertEqual(api.create_or_update_payment_entry({"Id": "150"}), "created")
+		with mock.patch("quickbooks_connector.pull.run.pull_one", return_value="created") as one:
+			self.assertEqual(payment_import.create_or_update_payment_entry({"Id": "150"}), "created")
 		one.assert_called_once_with("Payment", {"Id": "150"})
 
 

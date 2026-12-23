@@ -132,7 +132,7 @@ def erpnext_account_for(ctx, qbo_id, create=True):
 		str: The account, or None.
 	"""
 	from quickbooks_connector import qb_accounts, qb_entity_map
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	qbo_id = str(qbo_id)
 	qbo = qb_accounts.qbo_account(ctx, qbo_id)

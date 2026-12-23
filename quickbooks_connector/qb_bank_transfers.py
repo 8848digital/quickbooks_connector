@@ -207,14 +207,15 @@ def sales_tax_payments(api, since):
 	"""
 	from frappe.utils import add_days, today
 
-	from quickbooks_connector import qb_pull
+	from quickbooks_connector.pull import fetch as pull_fetch
+	from quickbooks_connector.qb_constants import MINOR_VERSION
 
-	report = api.make_request("reports/TransactionList", params={"minorversion": qb_pull.MINOR_VERSION,
+	report = api.make_request("reports/TransactionList", params={"minorversion": MINOR_VERSION,
 		"start_moddate": str(getdate(since)), "end_moddate": str(add_days(today(), 1)),
 		"start_date": "2000-01-01", "end_date": str(add_days(today(), 3650))})
 	out = []
 	for qbo_id in report_ids(report.get("Rows") or {}, SALES_TAX_PAYMENT):
-		record = qb_pull.fetch_one(api, "Transfer", qbo_id)
+		record = pull_fetch.fetch_one(api, "Transfer", qbo_id)
 		if record:
 			out.append({**record, "_qb_txn_type": SALES_TAX_PAYMENT})
 	return out

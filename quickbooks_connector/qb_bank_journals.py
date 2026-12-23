@@ -308,7 +308,7 @@ def party_of(ctx, entity_ref):
 	Returns:
 		tuple: (party_type, party) or (None, None).
 	"""
-	from quickbooks_connector.qb_pull import SPECS
+	from quickbooks_connector.pull.specs import SPECS
 
 	if not entity_ref:
 		return None, None
@@ -352,7 +352,7 @@ def submit(doc, entity, record):
 		None
 	"""
 	from quickbooks_connector import qb_entity_map
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	doc.insert(ignore_permissions=True)
 	doc.submit()

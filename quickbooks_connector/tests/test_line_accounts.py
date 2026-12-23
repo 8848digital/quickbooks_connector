@@ -10,7 +10,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import api
+from quickbooks_connector.purchases import bill_lines as bill_lines
 
 ACCOUNT_TYPES = {"Repairs - UTC": "Expense Account", "Cost of Goods Sold - UTC": "Cost of Goods Sold",
 	"Stock Received But Not Billed - UTC": "Stock Received But Not Billed", "Stores - UTC": "Stock",
@@ -40,8 +40,8 @@ class TestRowAccount(unittest.TestCase):
 		"""QuickBooks item Pump (id 11) books to account 80; Fountain can't be bought."""
 		self.item_ids = {"Pump": "11", "Fountain": None}
 		patches = [
-			mock.patch.object(api, "_purchase_item_id", side_effect=lambda r: self.item_ids.get(r.item_code)),
-			mock.patch.object(api, "_qbo_item_expense_account", side_effect=lambda item_id: {"11": "80"}.get(item_id)),
+			mock.patch("quickbooks_connector.purchases.bill_lines._purchase_item_id", side_effect=lambda r: self.item_ids.get(r.item_code)),
+			mock.patch("quickbooks_connector.purchases.bill_lines._qbo_item_expense_account", side_effect=lambda item_id: {"11": "80"}.get(item_id)),
 			mock.patch.object(frappe, "get_cached_value", side_effect=cached_value),
 			mock.patch("quickbooks_connector.qb_accounts.qbo_account_for",
 				side_effect=lambda a, s, account, create=False: {"Id": QBO_ACCOUNTS[account]}),
@@ -52,7 +52,7 @@ class TestRowAccount(unittest.TestCase):
 		self.settings = SimpleNamespace(company="US Test Co")
 
 	def line(self, r):
-		return api._purchase_row_line(r, "7", None, 40, "Pump: Garden pump", SimpleNamespace(), self.settings)
+		return bill_lines._purchase_row_line(r, "7", None, 40, "Pump: Garden pump", SimpleNamespace(), self.settings)
 
 	def test_same_account_keeps_the_item_line(self):
 		line = self.line(row("Cost of Goods Sold - UTC"))
@@ -99,8 +99,8 @@ class TestRowAccount(unittest.TestCase):
 		self.assertEqual(line["AccountBasedExpenseLineDetail"]["AccountRef"], {"value": "7"})
 
 	def test_description_without_repeating_the_name(self):
-		self.assertEqual(api._row_line_description(row("Repairs - UTC", description="<p>Pump</p>")), "Pump (4 x 10.00)")
-		self.assertEqual(api._row_line_description(row("Repairs - UTC", qty=2.5, rate=3)), "Pump: Garden pump (2.5 x 3.00)")
+		self.assertEqual(bill_lines._row_line_description(row("Repairs - UTC", description="<p>Pump</p>")), "Pump (4 x 10.00)")
+		self.assertEqual(bill_lines._row_line_description(row("Repairs - UTC", qty=2.5, rate=3)), "Pump: Garden pump (2.5 x 3.00)")
 
 
 class TestItemAccountLookup(unittest.TestCase):
@@ -111,13 +111,13 @@ class TestItemAccountLookup(unittest.TestCase):
 	def test_expense_account_of_the_item_is_read_once(self):
 		fake = mock.MagicMock()
 		fake.make_request.return_value = {"Item": {"Id": "11", "ExpenseAccountRef": {"value": "80"}}}
-		with mock.patch.object(api, "QuickBooksAPI", return_value=fake):
-			self.assertEqual(api._qbo_item_expense_account("11"), "80")
-			self.assertEqual(api._qbo_item_expense_account("11"), "80")
+		with mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=fake):
+			self.assertEqual(bill_lines._qbo_item_expense_account("11"), "80")
+			self.assertEqual(bill_lines._qbo_item_expense_account("11"), "80")
 		fake.make_request.assert_called_once()
 
 	def test_sales_only_item_has_none(self):
 		fake = mock.MagicMock()
 		fake.make_request.return_value = {"Item": {"Id": "4"}}
-		with mock.patch.object(api, "QuickBooksAPI", return_value=fake):
-			self.assertIsNone(api._qbo_item_expense_account("4"))
+		with mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=fake):
+			self.assertIsNone(bill_lines._qbo_item_expense_account("4"))

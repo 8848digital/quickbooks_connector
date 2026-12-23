@@ -128,10 +128,10 @@ class TestPaymentRelink(unittest.TestCase):
 		if not frappe.db.exists("Company", CO):
 			self.skipTest(f"needs company {CO}")
 		frappe.flags.in_quickbooks_pull = True
-		self.qbo = mock.patch("quickbooks_connector.api.QuickBooksAPI.make_request",
+		self.qbo = mock.patch("quickbooks_connector.core.client.QuickBooksAPI.make_request",
 			side_effect=AssertionError("QuickBooks called"))
 		self.http = mock.patch("requests.request", side_effect=AssertionError("HTTP called"))
-		self.log = mock.patch("quickbooks_connector.api.log_action")
+		self.log = mock.patch("quickbooks_connector.core.sync_log.log_action")
 		self.qbo.start()
 		self.http.start()
 		self.log.start()

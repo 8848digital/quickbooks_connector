@@ -10,7 +10,6 @@ from unittest import mock
 
 import frappe
 
-API = "quickbooks_connector.api"
 
 TAX_ACCOUNT = "VAT - TC"
 FREIGHT_ACCOUNT = "Freight - TC"
@@ -198,10 +197,10 @@ class Capture:
 
 	def __enter__(self):
 		p = self._stack.enter_context
-		p(mock.patch(f"{API}.get_settings", return_value=self.settings))
-		p(mock.patch(f"{API}.QuickBooksAPI", return_value=self.api_instance))
-		p(mock.patch(f"{API}.get_valid_access_token", return_value="token"))
-		self.log_action = p(mock.patch(f"{API}.log_action"))
+		p(mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings))
+		p(mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=self.api_instance))
+		p(mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="token"))
+		self.log_action = p(mock.patch("quickbooks_connector.core.sync_log.log_action"))
 		# the Entity Map has its own tests (test_entity_map)
 		p(mock.patch("quickbooks_connector.qb_entity_map.record"))
 		p(mock.patch("quickbooks_connector.qb_entity_map.set_status"))
@@ -210,11 +209,12 @@ class Capture:
 		p(mock.patch("quickbooks_connector.qb_issues.resolve"))
 		# applying a pushed credit to its original has its own tests (test_sandbox_complete)
 		self.apply_pushed_credit = p(mock.patch("quickbooks_connector.qb_credits.apply_pushed_credit", return_value=None))
-		p(mock.patch(f"{API}._mark_sales_invoice_sync_error"))
-		p(mock.patch(f"{API}._mark_purchase_invoice_sync_error"))
-		p(mock.patch(f"{API}._mark_purchase_invoice_sync_success"))
+		p(mock.patch("quickbooks_connector.sales.invoice_push._mark_sales_invoice_sync_error"))
+		p(mock.patch("quickbooks_connector.purchases.bill_push._mark_purchase_invoice_sync_error"))
+		p(mock.patch("quickbooks_connector.purchases.bill_push._mark_purchase_invoice_sync_success"))
 		# nothing may reach QuickBooks except through QuickBooksAPI.make_request
-		p(mock.patch(f"{API}.requests", side_effect=AssertionError("direct requests call")))
+		p(mock.patch("quickbooks_connector.core.client.requests", side_effect=AssertionError("direct requests call")))
+		p(mock.patch("quickbooks_connector.core.oauth.requests", side_effect=AssertionError("direct requests call")))
 		p(mock.patch.object(frappe, "get_doc", side_effect=self._get_doc))
 		p(mock.patch.object(frappe, "db", mock.MagicMock()))
 		frappe.db.get_value.side_effect = fake_get_value
@@ -252,23 +252,26 @@ class Capture:
 
 def run_builder(builder, doc, settings=None):
 	"""Run one of the six payload builders on doc and return the payload sent."""
-	from quickbooks_connector import api
+	from quickbooks_connector.purchases import bill_push as bill_push
+	from quickbooks_connector.purchases import manual as purchase_manual
+	from quickbooks_connector.sales import invoice_push as invoice_push
+	from quickbooks_connector.sales import manual as sales_manual
 
 	with Capture(settings) as cap:
 		if builder == "invoice":
-			api.create_qb_invoice_from_sales_invoice(doc)
+			invoice_push.create_qb_invoice_from_sales_invoice(doc)
 			return cap.posted("invoice")
 		if builder == "bill":
-			api.create_qb_bill_from_purchase_invoice(doc)
+			bill_push.create_qb_bill_from_purchase_invoice(doc)
 			return cap.posted("bill")
 
 		doctype = "Sales Invoice" if builder in ("credit_memo", "amend_invoice") else "Purchase Invoice"
 		cap.docs[(doctype, doc.name)] = doc
 		fn, endpoint = {
-			"credit_memo": (api.manual_create_credit_memo, "creditmemo"),
-			"amend_invoice": (api.manual_amend_invoice, "invoice"),
-			"vendor_credit": (api.manual_create_vendor_credit, "vendorcredit"),
-			"amend_bill": (api.manual_amend_bill, "bill"),
+			"credit_memo": (sales_manual.manual_create_credit_memo, "creditmemo"),
+			"amend_invoice": (sales_manual.manual_amend_invoice, "invoice"),
+			"vendor_credit": (purchase_manual.manual_create_vendor_credit, "vendorcredit"),
+			"amend_bill": (purchase_manual.manual_amend_bill, "bill"),
 		}[builder]
 		result = fn(doc.name)
 		if not result.get("success"):

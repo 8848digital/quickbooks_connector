@@ -66,7 +66,7 @@ def pull_one(entity, qbo_id):
 	Returns:
 		str: The outcome.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	record = QuickBooksAPI().make_request(f"{entity.lower()}/{qbo_id}", params={"minorversion": MINOR_VERSION})[entity]
 	name = linked(entity, qbo_id)
@@ -193,7 +193,7 @@ def __rename(doc, qbo_name, name_field, current):
 	Returns:
 		Document: The record (reloaded when renamed).
 	"""
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 	from quickbooks_connector.qb_masters import qb_name
 
 	if not qbo_name or qbo_name == current:
@@ -231,7 +231,7 @@ def __terms(doc, spec, entity, record):
 		None
 	"""
 	from quickbooks_connector import qb_terms
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	ref = record.get(spec.term_ref)
 	if not ref or not ref.get("value"):
@@ -259,7 +259,7 @@ def __address(doc, spec, qbo_address, shipping):
 	"""
 	from frappe.contacts.doctype.address.address import get_default_address
 
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 	from quickbooks_connector.qb_address import normalize_country
 
 	if not qbo_address or not any(qbo_address.get(k) for k in ms.ADDRESS_KEYS):
@@ -392,7 +392,8 @@ def __income_account(doc, record):
 	from types import SimpleNamespace
 
 	from quickbooks_connector import qb_item_accounts
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	ref = (record.get("IncomeAccountRef") or {}).get("value")
 	if not ref or qb_item_accounts.is_charge_item(doc.name):

@@ -178,7 +178,8 @@ def run(dry_run=1):
 	Returns:
 		dict: The plan and, after a real run, the result for each document.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	dry_run = cint(dry_run)
 	api = QuickBooksAPI()
@@ -223,7 +224,7 @@ def fix(api, settings, step):
 		dict: The QuickBooks record, its new SyncToken and the new lines.
 	"""
 	from quickbooks_connector import qb_entity_map, qb_totals
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	entity = step["entity"]
 	record = api.make_request(f"{entity.lower()}/{step['qbo_id']}", params={"minorversion": MINOR_VERSION}).get(entity)

@@ -10,7 +10,9 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import api as qb_api
+from quickbooks_connector.core import cancel as qb_cancel
+from quickbooks_connector.purchases import bill_push as bill_push
+from quickbooks_connector.purchases import manual as purchase_manual
 from quickbooks_connector import qb_expenses
 from quickbooks_connector import qb_purchase_push as pp
 from quickbooks_connector import qb_totals
@@ -100,8 +102,8 @@ class PushBase(CheckBase):
 
 	def push(self, pi, **kwargs):
 		with Capture() as cap:
-			result = qb_api.create_qb_bill_from_purchase_invoice(pi, **kwargs)
-			self.marked = qb_api._mark_purchase_invoice_sync_success
+			result = bill_push.create_qb_bill_from_purchase_invoice(pi, **kwargs)
+			self.marked = bill_push._mark_purchase_invoice_sync_success
 			return cap, result, cap.posted("purchase")
 
 
@@ -147,13 +149,13 @@ class TestPush(PushBase):
 		self.assertEqual([line["Amount"] for line in payload["Line"]], [100.0, -6.0])
 
 	def test_retry_updates_the_purchase_an_earlier_push_made(self):
-		with mock.patch.object(qb_api, "_earlier_push", return_value={"Id": "400", "SyncToken": "2"}) as earlier:
+		with mock.patch("quickbooks_connector.core.push_state._earlier_push", return_value={"Id": "400", "SyncToken": "2"}) as earlier:
 			_cap, _result, payload = self.push(paid_pi())
 		earlier.assert_called_once_with(mock.ANY, "Purchase Invoice", "PINV-0001", "Purchase")
 		self.assertEqual((payload["Id"], payload["SyncToken"]), ("400", "2"))
 
 	def test_update_given_updates_that_record(self):
-		with mock.patch.object(qb_api, "_earlier_push") as earlier:
+		with mock.patch("quickbooks_connector.core.push_state._earlier_push") as earlier:
 			_cap, result, payload = self.push(paid_pi(), update={"Id": "400", "SyncToken": "5"})
 		earlier.assert_not_called()
 		self.assertEqual((payload["Id"], payload["SyncToken"]), ("400", "5"))
@@ -161,12 +163,12 @@ class TestPush(PushBase):
 	def test_unsupported_purchase_sends_nothing(self):
 		with Capture() as cap:
 			with self.assertRaises(pp.NotSupported):
-				qb_api.create_qb_bill_from_purchase_invoice(paid_pi(outstanding_amount=5))
+				bill_push.create_qb_bill_from_purchase_invoice(paid_pi(outstanding_amount=5))
 			cap.api_instance.make_request.assert_not_called()
 
 	def test_unpaid_invoice_is_still_a_bill(self):
 		with Capture() as cap:
-			result = qb_api.create_qb_bill_from_purchase_invoice(make_pi(rate=0))
+			result = bill_push.create_qb_bill_from_purchase_invoice(make_pi(rate=0))
 			self.assertEqual(cap.posted_all("purchase"), [])
 			self.assertIn("VendorRef", cap.posted("bill"))
 		self.assertEqual(result["entity"], "Bill")
@@ -179,10 +181,10 @@ class TestPaidReturn(unittest.TestCase):
 	def test_paid_return_is_not_sent_as_a_vendor_credit(self):
 		pi = frappe._dict(name="PINV-0002", is_return=1, is_paid=1, quickbooks_id=None, cash_bank_account="Cash - TC")
 		with mock.patch.object(frappe, "get_doc", return_value=pi), \
-				mock.patch.object(qb_api, "_mark_purchase_invoice_sync_error") as mark, \
-				mock.patch.object(qb_api, "QuickBooksAPI") as client, \
+				mock.patch("quickbooks_connector.purchases.bill_push._mark_purchase_invoice_sync_error") as mark, \
+				mock.patch("quickbooks_connector.core.client.QuickBooksAPI") as client, \
 				mock.patch("quickbooks_connector.qb_issues._push_failed"):
-			result = qb_api.manual_create_vendor_credit("PINV-0002")
+			result = purchase_manual.manual_create_vendor_credit("PINV-0002")
 		self.assertFalse(result["success"])
 		self.assertIn("a paid return", result["error"])
 		mark.assert_called_once()
@@ -191,10 +193,10 @@ class TestPaidReturn(unittest.TestCase):
 
 class TestCancel(unittest.TestCase):
 	def test_cancel_deletes_the_purchase(self):
-		self.assertEqual(qb_api.QB_CANCEL_OPERATION["Purchase"], "delete")
+		self.assertEqual(qb_cancel.QB_CANCEL_OPERATION["Purchase"], "delete")
 		api = mock.Mock()
 		api.make_request.side_effect = [{"Purchase": {"Id": "400", "SyncToken": "3"}}, {}]
-		self.assertEqual(qb_api.remove_qb_transaction(api, "Purchase", "400"), "delete")
+		self.assertEqual(qb_cancel.remove_qb_transaction(api, "Purchase", "400"), "delete")
 		args, kwargs = api.make_request.call_args
 		self.assertEqual(args[0], "purchase")
 		self.assertEqual(kwargs["params"]["operation"], "delete")
@@ -219,7 +221,7 @@ class TestAmend(PushBase):
 			frappe.db.get_value.side_effect = get_value
 			cap.responses["purchase_get"] = found or {}
 			cap.docs[("Purchase Invoice", pi.name)] = pi
-			return cap, qb_api.manual_amend_bill(pi.name)
+			return cap, purchase_manual.manual_amend_bill(pi.name)
 
 	def test_deleted_original_gives_a_new_purchase(self):
 		cap, result = self.amend(paid_pi(name="PINV-0001-1", amended_from="PINV-0001"), "Purchase")
@@ -241,9 +243,9 @@ class TestAmend(PushBase):
 			cap.docs[("Purchase Invoice", pi.name)] = pi
 			cap.api_instance.make_request.side_effect = lambda endpoint, method="GET", data=None, params=None, **kw: \
 				{} if endpoint.startswith("bill/") else cap._make_request(endpoint, method, data, params, **kw)
-			with mock.patch.object(qb_api, "create_qb_bill_from_purchase_invoice",
+			with mock.patch("quickbooks_connector.purchases.bill_push.create_qb_bill_from_purchase_invoice",
 					return_value={"qb_bill_id": "401"}) as create:
-				result = qb_api.manual_amend_bill(pi.name)
+				result = purchase_manual.manual_amend_bill(pi.name)
 		create.assert_called_once_with(pi, update=None)
 		self.assertIn("QB Bill 400 was deleted on cancel; created QB Purchase 401", result["message"])
 
@@ -292,7 +294,7 @@ class TestRepair(unittest.TestCase):
 				("frappe.get_doc", {"side_effect": lambda doctype, name: paid_pi(name=name,
 					outstanding_amount=20 if name == "PINV-4" else 0)}),
 				("frappe.get_cached_value", {"side_effect": cached_value}),
-				("quickbooks_connector.api.QuickBooksAPI", {"return_value": self.api})):
+				("quickbooks_connector.core.client.QuickBooksAPI", {"return_value": self.api})):
 			p = mock.patch(target, **kw)
 			self.addCleanup(p.stop)
 			p.start()

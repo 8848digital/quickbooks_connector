@@ -22,7 +22,9 @@ from unittest import mock
 import frappe
 from frappe.utils import flt, today
 
-from quickbooks_connector import qb_entity_map, qb_pull, qb_tax
+from quickbooks_connector import qb_entity_map, qb_tax
+from quickbooks_connector.pull import context as pull_context
+from quickbooks_connector.pull import specs as pull_specs
 
 CO = "US Test Co"
 
@@ -61,8 +63,8 @@ class TestTaxTemplate(unittest.TestCase):
 		frappe.flags.in_quickbooks_pull = True
 		self.addCleanup(setattr, frappe.flags, "in_quickbooks_pull", False)
 		self.addCleanup(frappe.db.rollback)
-		for p in (mock.patch.object(qb_pull, "extras_pushed", return_value=True),
-				mock.patch("quickbooks_connector.api.log_action")):
+		for p in (mock.patch("quickbooks_connector.pull.edits.extras_pushed", return_value=True),
+				mock.patch("quickbooks_connector.core.sync_log.log_action")):
 			p.start()
 			self.addCleanup(p.stop)
 		tag = frappe.generate_hash(length=6)
@@ -86,11 +88,11 @@ class TestTaxTemplate(unittest.TestCase):
 			"customer_group": frappe.db.get_value("Customer Group", {"is_group": 0}, "name"),
 			"territory": frappe.db.get_value("Territory", {"is_group": 0}, "name") or "All Territories",
 			"quickbooks_id": f"k{tag}"}).insert(ignore_permissions=True).name
-		from quickbooks_connector.api import get_settings
+		from quickbooks_connector.core.settings import get_settings
 
 		settings = frappe._dict(get_settings().as_dict())
 		settings.update({"company": CO, "sync_classes": 0, "sync_locations": 0, "us_sales_tax_code": "2"})
-		self.ctx = qb_pull.PullContext(self.api, settings)
+		self.ctx = pull_context.PullContext(self.api, settings)
 
 	def _record(self, qty, lines, code=None):
 		"""A QuickBooks Invoice: qty x 50 and the given (rate id, amount) tax lines."""
@@ -131,7 +133,7 @@ class TestTaxTemplate(unittest.TestCase):
 
 	def test_pull_maps_tax_lines_to_the_template_of_the_code(self):
 		record = self._record(5, [(self.rates[1], 2.5), (self.rates[0], 15.63)], code=self.code_id)
-		doc = self.ctx.build(qb_pull.SPECS["Invoice"], record)
+		doc = self.ctx.build(pull_specs.SPECS["Invoice"], record)
 		doc.insert(ignore_permissions=True)
 		self.assertEqual(doc.taxes_and_charges, self.template)
 		self.assertEqual(self._rows(doc), [(self.state, 15.63), (self.county, 2.5)])  # template order
@@ -145,7 +147,7 @@ class TestTaxTemplate(unittest.TestCase):
 		record["TotalAmt"] = 266.63
 		with mock.patch.object(self.ctx, "tax_rate", return_value=("Other", 1)), \
 				mock.patch.object(self.ctx, "ensure_tax_account", return_value=self.county):
-			doc = self.ctx.build(qb_pull.SPECS["Invoice"], record)
+			doc = self.ctx.build(pull_specs.SPECS["Invoice"], record)
 		self.assertFalse(doc.taxes_and_charges)
 		self.assertEqual(len(doc.taxes), 2)
 
@@ -165,7 +167,7 @@ class TestTaxTemplate(unittest.TestCase):
 			"taxes": [{"charge_type": "On Net Total", "account_head": self.county, "description": "California", "rate": 8}]}
 			).insert(ignore_permissions=True)
 		record = self._record(5, [("3", 18.49)], code="2")
-		new = self.ctx.build(qb_pull.SPECS["Invoice"], record, amended_from=si.name)
+		new = self.ctx.build(pull_specs.SPECS["Invoice"], record, amended_from=si.name)
 		new.insert(ignore_permissions=True)
 		self.assertEqual(new.taxes_and_charges, self.template)
 		self.assertEqual(self._rows(new), [(self.state, 15.94), (self.county, 2.55)])  # 18.49 x 6.25/7.25 = 15.94, the rest

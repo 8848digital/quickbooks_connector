@@ -11,7 +11,9 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import api as qb_api
+from quickbooks_connector.core import cancel as qb_cancel
+from quickbooks_connector.sales import invoice_push as invoice_push
+from quickbooks_connector.sales import manual as sales_manual
 from quickbooks_connector import qb_invoice_hooks
 from quickbooks_connector import qb_sales_receipt_push as srp
 from quickbooks_connector.tests.utils import Capture, make_si
@@ -105,7 +107,7 @@ class TestPush(CheckBase):
 
 	def push(self, si):
 		with Capture() as cap:
-			result = qb_api.create_qb_invoice_from_sales_invoice(si)
+			result = invoice_push.create_qb_invoice_from_sales_invoice(si)
 			return cap, result, cap.posted("salesreceipt")
 
 	def test_paid_invoice_becomes_a_sales_receipt(self):
@@ -133,7 +135,7 @@ class TestPush(CheckBase):
 		self.assertNotIn("PaymentMethodRef", payload)
 
 	def test_retry_updates_the_receipt_an_earlier_push_made(self):
-		with mock.patch.object(qb_api, "_earlier_push", return_value={"Id": "150", "SyncToken": "2"}) as earlier:
+		with mock.patch("quickbooks_connector.core.push_state._earlier_push", return_value={"Id": "150", "SyncToken": "2"}) as earlier:
 			_cap, _result, payload = self.push(pos_si())
 		earlier.assert_called_once_with(mock.ANY, "Sales Invoice", "SINV-0001", "SalesReceipt")
 		self.assertEqual((payload["Id"], payload["SyncToken"]), ("150", "2"))
@@ -141,12 +143,12 @@ class TestPush(CheckBase):
 	def test_unsupported_receipt_sends_nothing(self):
 		with Capture() as cap:
 			with self.assertRaises(srp.NotSupported):
-				qb_api.create_qb_invoice_from_sales_invoice(pos_si(outstanding_amount=5))
+				invoice_push.create_qb_invoice_from_sales_invoice(pos_si(outstanding_amount=5))
 			cap.api_instance.make_request.assert_not_called()
 
 	def test_unpaid_invoice_is_still_an_invoice(self):
 		with Capture() as cap:
-			qb_api.create_qb_invoice_from_sales_invoice(make_si(rate=20, is_pos=0))
+			invoice_push.create_qb_invoice_from_sales_invoice(make_si(rate=20, is_pos=0))
 			self.assertEqual(cap.posted_all("salesreceipt"), [])
 			cap.posted("invoice")
 
@@ -155,10 +157,10 @@ class TestPosReturn(unittest.TestCase):
 	def test_paid_return_is_not_sent_as_a_credit_memo(self):
 		si = frappe._dict(name="SINV-0002", is_return=1, is_pos=1, quickbooks_id=None)
 		with mock.patch.object(frappe, "get_doc", return_value=si), \
-				mock.patch.object(qb_api, "_mark_sales_invoice_sync_error") as mark, \
-				mock.patch.object(qb_api, "QuickBooksAPI") as client, \
+				mock.patch("quickbooks_connector.sales.invoice_push._mark_sales_invoice_sync_error") as mark, \
+				mock.patch("quickbooks_connector.core.client.QuickBooksAPI") as client, \
 				mock.patch("quickbooks_connector.qb_issues._push_failed") as push_failed:
-			result = qb_api.manual_create_credit_memo("SINV-0002")
+			result = sales_manual.manual_create_credit_memo("SINV-0002")
 		self.assertFalse(result["success"])
 		self.assertIn("RefundReceipt", result["error"])
 		mark.assert_called_once()
@@ -168,10 +170,10 @@ class TestPosReturn(unittest.TestCase):
 
 class TestCancelAndAmend(unittest.TestCase):
 	def test_cancel_voids_a_sales_receipt(self):
-		self.assertEqual(qb_api.QB_CANCEL_OPERATION["SalesReceipt"], "void")
+		self.assertEqual(qb_cancel.QB_CANCEL_OPERATION["SalesReceipt"], "void")
 		api = mock.Mock()
 		api.make_request.side_effect = [{"SalesReceipt": {"Id": "150", "SyncToken": "3"}}, {}]
-		self.assertEqual(qb_api.remove_qb_transaction(api, "SalesReceipt", "150"), "void")
+		self.assertEqual(qb_cancel.remove_qb_transaction(api, "SalesReceipt", "150"), "void")
 		args, kwargs = api.make_request.call_args
 		self.assertEqual(args[0], "salesreceipt")
 		# a SalesReceipt is voided by a sparse update with include=void; "operation=void" voids a card charge
@@ -181,7 +183,7 @@ class TestCancelAndAmend(unittest.TestCase):
 	def test_invoice_void_is_unchanged(self):
 		api = mock.Mock()
 		api.make_request.side_effect = [{"Invoice": {"Id": "100", "SyncToken": "2"}}, {}]
-		self.assertEqual(qb_api.remove_qb_transaction(api, "Invoice", "100"), "void")
+		self.assertEqual(qb_cancel.remove_qb_transaction(api, "Invoice", "100"), "void")
 		params = api.make_request.call_args.kwargs["params"]
 		self.assertEqual(params["operation"], "void")
 		self.assertNotIn("include", params)
@@ -191,7 +193,7 @@ class TestCancelAndAmend(unittest.TestCase):
 				mock.patch.object(qb_invoice_hooks, "_clear_copied_quickbooks_fields"), \
 				mock.patch.object(frappe, "get_doc", return_value=doc), \
 				mock.patch.object(qb_invoice_hooks, "create_qb_invoice_from_sales_invoice") as create, \
-				mock.patch("quickbooks_connector.api.manual_amend_invoice", return_value={"success": True}) as update:
+				mock.patch("quickbooks_connector.sales.manual.manual_amend_invoice", return_value={"success": True}) as update:
 			qb_invoice_hooks.sync_amended_sales_invoice(doc)
 		return create, update
 

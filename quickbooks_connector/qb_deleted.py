@@ -68,7 +68,7 @@ def action(settings=None):
 		str: KEEP or CANCEL.
 	"""
 	if settings is None:
-		from quickbooks_connector.api import get_settings
+		from quickbooks_connector.core.settings import get_settings
 
 		settings = get_settings()
 	return CANCEL if settings.get(SETTING) == CANCEL else KEEP
@@ -217,11 +217,12 @@ def cancel(ctx, row, entity, record, kind=GONE):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map, qb_payments, qb_pull
+	from quickbooks_connector import qb_entity_map, qb_payments
+	from quickbooks_connector.pull import specs as pull_specs
 
 	doctype, name, how = row.reference_doctype, row.reference_name, KINDS[kind].how
-	if doctype in ("Sales Invoice", "Purchase Invoice") and entity in qb_pull.SPECS:
-		return ctx.cancel_linked(qb_pull.SPECS[entity], name, record, how)
+	if doctype in ("Sales Invoice", "Purchase Invoice") and entity in pull_specs.SPECS:
+		return ctx.cancel_linked(pull_specs.SPECS[entity], name, record, how)
 	if doctype == "Payment Entry" and entity in qb_payments.PAY_SPECS:
 		return qb_payments.cancel_payment(ctx, qb_payments.PAY_SPECS[entity], name, record, how)
 	doc = frappe.get_doc(doctype, name)
@@ -359,8 +360,12 @@ def rescan(since, dry_run=1):
 		dict: plan (list of changes) and, after a real run, the pull summary.
 	"""
 	from quickbooks_connector import qb_entity_map
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
-	from quickbooks_connector.qb_pull import CDC_MAX_DAYS, MINOR_VERSION, PULL_ORDER, PullContext, qbo_datetime, records_of
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
+	from quickbooks_connector.pull.context import PullContext
+	from quickbooks_connector.pull.fetch import qbo_datetime, records_of
+	from quickbooks_connector.pull.specs import CDC_MAX_DAYS, PULL_ORDER
+	from quickbooks_connector.qb_constants import MINOR_VERSION
 
 	settings = get_settings()
 	since = max(get_datetime(since), add_to_date(now_datetime(), days=-CDC_MAX_DAYS))
@@ -454,7 +459,7 @@ def prepare_resend(doc, api=None):
 	"""
 	if not getattr(doc, "quickbooks_id", None):
 		return None
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	gone = resend_check(doc.doctype, doc.name, api or QuickBooksAPI())
 	if gone:
@@ -515,7 +520,7 @@ def exists(api, entity, qbo_id):
 	Returns:
 		bool
 	"""
-	from quickbooks_connector.qb_pull import fetch_one
+	from quickbooks_connector.pull.fetch import fetch_one
 
 	return bool(fetch_one(api, entity, qbo_id))
 
@@ -532,7 +537,8 @@ def _delete_quietly(api, entity, qbo_id):
 	Returns:
 		None
 	"""
-	from quickbooks_connector.qb_pull import MINOR_VERSION, fetch_one
+	from quickbooks_connector.pull.fetch import fetch_one
+	from quickbooks_connector.qb_constants import MINOR_VERSION
 
 	try:
 		current = fetch_one(api, entity, qbo_id)

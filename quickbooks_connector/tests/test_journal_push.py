@@ -74,7 +74,7 @@ class Base(unittest.TestCase):
 		self.settings = SimpleNamespace(company="US Test Co", is_connected=1, account_links=[], get=lambda key, default=None: default)
 		self.map_rows = {}
 		self.patches = [
-			mock.patch("quickbooks_connector.api.get_settings", return_value=self.settings),
+			mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings),
 			mock.patch("quickbooks_connector.qb_payment_push.ensure_reference", side_effect=lambda dt, name, api: QBO_IDS[name]),
 			mock.patch("quickbooks_connector.qb_masters.ensure_master", side_effect=lambda dt, name, api=None: {"Customer": "58", "Supplier": "41"}[dt]),
 			mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", side_effect=lambda api, s, acc, create=False: ACCOUNTS[acc]),
@@ -85,7 +85,7 @@ class Base(unittest.TestCase):
 				side_effect=lambda dt, name, role="Main": self.map_rows.get((name, role))),
 			mock.patch.object(frappe.db, "set_value"),
 			mock.patch.object(frappe, "get_cached_value", return_value="USD"),
-			mock.patch("quickbooks_connector.api.log_action"),
+			mock.patch("quickbooks_connector.core.sync_log.log_action"),
 			mock.patch("quickbooks_connector.qb_issues.resolve"),
 			mock.patch("quickbooks_connector.qb_issues.record_failure"),
 			mock.patch("quickbooks_connector.qb_issues._push_failed"),
@@ -256,7 +256,7 @@ class TestJournalCancel(Base):
 			("journalentry", "951"): {"Id": "951", "SyncToken": "0", "_entity": "JournalEntry"}})
 		rows = map_rows(("JournalEntry", "951", "Main"), ("Payment", "950", "Reference Link"))
 		with mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=rows), \
-			mock.patch("quickbooks_connector.api._record_qb_deletion"):
+			mock.patch("quickbooks_connector.core.cancel._record_qb_deletion"):
 			done = jp.remove_from_quickbooks(je, api)
 		self.assertEqual(done, [("Payment", "950"), ("JournalEntry", "951")])
 		self.assertEqual(je.quickbooks_sync_status, "Deleted")
@@ -266,7 +266,7 @@ class TestJournalCancel(Base):
 		api = FakeAPI(gets={("payment", "950"): {"Id": "950", "SyncToken": "1"}}, fail_post={("Payment", "delete")})
 		rows = map_rows(("JournalEntry", "951", "Main"), ("Payment", "950", "Reference Link"))
 		with mock.patch("quickbooks_connector.qb_entity_map.rows_for_document", return_value=rows), \
-			mock.patch("quickbooks_connector.api._record_qb_deletion"):
+			mock.patch("quickbooks_connector.core.cancel._record_qb_deletion"):
 			done = jp.remove_from_quickbooks(je, api)
 		self.assertEqual(done, [])
 		self.assertFalse([c for c in api.calls if c[1].startswith("journalentry")])

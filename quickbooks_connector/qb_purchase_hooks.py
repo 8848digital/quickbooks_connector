@@ -1,6 +1,7 @@
 import frappe
 
-from quickbooks_connector.api import create_qb_bill_from_purchase_invoice, get_settings
+from quickbooks_connector.core.settings import get_settings
+from quickbooks_connector.purchases.bill_push import create_qb_bill_from_purchase_invoice
 
 
 def on_purchase_invoice_submit(doc, method=None):
@@ -22,7 +23,7 @@ def on_purchase_invoice_submit(doc, method=None):
         return
     try:
         if getattr(doc, "is_return", 0):
-            from quickbooks_connector.api import manual_create_vendor_credit
+            from quickbooks_connector.purchases.manual import manual_create_vendor_credit
             manual_create_vendor_credit(doc.name)
         else:
             create_qb_bill_from_purchase_invoice(doc)
@@ -33,7 +34,7 @@ def on_purchase_invoice_submit(doc, method=None):
 def sync_amended_purchase_invoice(doc):
     """Bill: update the original QuickBooks Bill. Debit note: the original
     VendorCredit was removed on cancel, so create a new one."""
-    from quickbooks_connector.api import manual_amend_bill, manual_create_vendor_credit
+    from quickbooks_connector.purchases.manual import manual_amend_bill, manual_create_vendor_credit
     _clear_copied_quickbooks_fields(doc)
 
     if getattr(doc, "is_return", 0):
@@ -55,7 +56,7 @@ def on_purchase_invoice_cancel(doc, method=None):
     from quickbooks_connector.qb_doc_hooks import pull_in_progress
     if pull_in_progress(doc):
         return
-    from quickbooks_connector.api import on_cancel_remove_from_qb
+    from quickbooks_connector.core.cancel import on_cancel_remove_from_qb
     from quickbooks_connector.qb_purchase_order_hooks import after_invoice_change
 
     on_cancel_remove_from_qb(doc)

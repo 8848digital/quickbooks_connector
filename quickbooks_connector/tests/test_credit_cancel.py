@@ -5,7 +5,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from quickbooks_connector import qb_credits, qb_payments, qb_pull
+from quickbooks_connector import qb_credits, qb_payments
+from quickbooks_connector.pull import run as pull_run
 
 SPEC = qb_payments.PAY_SPECS["Payment"]
 
@@ -53,14 +54,14 @@ class TestCreditOnlyPayment(unittest.TestCase):
 		ctx = mock.MagicMock(company="US Test Co")
 		with mock.patch.object(qb_payments, "linked_payment", return_value=None), \
 			mock.patch.object(qb_credits, "entries_of_payment", return_value=["JE-C1"]):
-			qb_pull._cancel_deleted_payment(ctx, "Payment", {"Id": "901"})
+			pull_run._cancel_deleted_payment(ctx, "Payment", {"Id": "901"})
 		ctx.run_in_savepoint.assert_called_once()
 
 	def test_deleted_payment_without_anything_in_erpnext_is_ignored(self):
 		ctx = mock.MagicMock(company="US Test Co")
 		with mock.patch.object(qb_payments, "linked_payment", return_value=None), \
 			mock.patch.object(qb_credits, "entries_of_payment", return_value=[]):
-			qb_pull._cancel_deleted_payment(ctx, "Payment", {"Id": "902"})
+			pull_run._cancel_deleted_payment(ctx, "Payment", {"Id": "902"})
 		ctx.run_in_savepoint.assert_not_called()
 
 	def test_voided_credit_only_payment_cancels_its_credit(self):

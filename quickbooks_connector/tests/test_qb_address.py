@@ -69,12 +69,12 @@ def us_address():
 
 class TestOutboundAddresses(unittest.TestCase):
 	def _invoice_bill_addr(self, settings):
-		from quickbooks_connector import api
+		from quickbooks_connector.sales import invoice_push as invoice_push
 
 		doc = make_si(0, customer_address="ADDR-1")
 		with Capture(settings) as cap:
 			cap.docs[("Address", "ADDR-1")] = us_address()
-			api.create_qb_invoice_from_sales_invoice(doc)
+			invoice_push.create_qb_invoice_from_sales_invoice(doc)
 			return cap.posted("invoice")["BillAddr"]
 
 	def test_invoice_us_state_code(self):
@@ -89,7 +89,7 @@ class TestOutboundAddresses(unittest.TestCase):
 		from quickbooks_connector import qb_master_sync
 
 		customer = frappe._dict(doctype="Customer", name="Cust A", customer_primary_address="ADDR-1")
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=settings), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), \
 			mock.patch.object(frappe.db, "get_value", return_value=frappe._dict(vars(us_address()))):
 			return {"BillAddr": getattr(qb_master_sync, "__address")(customer, qb_master_sync.SPECS["Customer"], shipping=False)}
 
@@ -104,17 +104,17 @@ class TestOutboundAddresses(unittest.TestCase):
 
 class TestInboundAddress(unittest.TestCase):
 	def _address_country(self, qb_country, settings):
-		from quickbooks_connector import api
+		from quickbooks_connector.masters import party_pull as party_pull
 
 		bill_addr = {"Line1": "1 Market St", "City": "San Francisco", "CountrySubDivisionCode": "CA"}
 		if qb_country is not None:
 			bill_addr["Country"] = qb_country
 		new_doc = mock.MagicMock()
-		with mock.patch.object(api, "get_settings", return_value=settings), mock.patch.object(
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), mock.patch.object(
 			frappe, "db", mock.MagicMock()
 		), mock.patch.object(frappe, "get_doc", return_value=new_doc) as get_doc:
 			frappe.db.get_value.return_value = None  # no existing address
-			api._update_party_address(bill_addr, "Customer", "Cust A")
+			party_pull._update_party_address(bill_addr, "Customer", "Cust A")
 		new_doc.insert.assert_called_once()
 		return get_doc.call_args.args[0]["country"]
 
@@ -135,17 +135,17 @@ class TestInboundCustomerSync(unittest.TestCase):
 
 	def _create(self, qb_customer, settings=None):
 		from quickbooks_connector import api
+		from quickbooks_connector.masters import party_pull as party_pull
 
 		new_doc = mock.MagicMock()
 		new_doc.name = "Cust A"
-		with mock.patch.object(api, "get_settings", return_value=settings or make_settings(company="US Test Co")), mock.patch.object(
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings or make_settings(company="US Test Co")), mock.patch.object(
 			frappe, "db", mock.MagicMock()
-		), mock.patch.object(frappe, "get_doc", return_value=new_doc) as get_doc, mock.patch.object(
-			api, "_update_party_address"
+		), mock.patch.object(frappe, "get_doc", return_value=new_doc) as get_doc, mock.patch("quickbooks_connector.masters.party_pull._update_party_address"
 		), mock.patch.object(api.qb_entity_map, "record"):
 			frappe.db.get_value.return_value = None  # not synced before
 			frappe.db.exists.return_value = True  # default group / territory exist
-			result = api.create_or_update_customer(qb_customer)
+			result = party_pull.create_or_update_customer(qb_customer)
 		return result, get_doc.call_args.args[0], new_doc
 
 	def test_usa_country_is_normalised(self):

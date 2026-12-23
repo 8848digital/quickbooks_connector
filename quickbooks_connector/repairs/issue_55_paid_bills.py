@@ -84,7 +84,7 @@ def run(dry_run=1):
 	Returns:
 		dict: The plan and, after a real run, the result for each invoice.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	dry_run = cint(dry_run)
 	api = QuickBooksAPI()
@@ -124,14 +124,16 @@ def fix(api, name, bill_id):
 	Returns:
 		dict: The deleted Bill and the new Purchase id.
 	"""
-	from quickbooks_connector import api as qb_api
+	from quickbooks_connector.core import cancel as qb_cancel
+	from quickbooks_connector.core import sync_log as sync_log
+	from quickbooks_connector.purchases import bill_push as bill_push
 	from quickbooks_connector import qb_entity_map, qb_push_registry
 
 	pi = frappe.get_doc(DOCTYPE, name)
 	qb_push_registry.remember_deleted("Bill", bill_id, DOCTYPE, name)  # the pull must not flag the delete
 	bill = {}
-	qb_api.remove_qb_transaction(api, "Bill", bill_id, before_remove=lambda operation, qbo: bill.update(qbo))
-	qb_api.log_action("QuickBooks Bill deleted (#55 repair: paid Purchase Invoice sent as a Purchase)",
+	qb_cancel.remove_qb_transaction(api, "Bill", bill_id, before_remove=lambda operation, qbo: bill.update(qbo))
+	sync_log.log_action("QuickBooks Bill deleted (#55 repair: paid Purchase Invoice sent as a Purchase)",
 		{"document": name, "qb_id": bill_id, "doc_number": bill.get("DocNumber"), "amount": bill.get("TotalAmt")},
 		status="Info", entity_type="Bill", entity_id=bill_id)
 	qb_entity_map.set_status("Bill", bill_id, "Deleted in QuickBooks")
@@ -139,7 +141,7 @@ def fix(api, name, bill_id):
 		"quickbooks_sync_status": None, "quickbooks_sync_error": ""}
 	frappe.db.set_value(DOCTYPE, name, {f: v for f, v in fields.items() if pi.meta.has_field(f)}, update_modified=False)
 	pi.reload()
-	result = qb_api.create_qb_bill_from_purchase_invoice(pi)
+	result = bill_push.create_qb_bill_from_purchase_invoice(pi)
 	pi.add_comment("Comment", f"#55 repair: QuickBooks Bill {bill_id} (DocNumber {bill.get('DocNumber') or '-'}, "
 		f"amount {bill.get('TotalAmt')}) deleted, because QuickBooks showed this paid invoice unpaid. Sent again as "
 		f"QuickBooks Purchase {result.get('qb_bill_id')} (paid from {pi.cash_bank_account}).")

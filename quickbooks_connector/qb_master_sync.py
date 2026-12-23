@@ -172,7 +172,7 @@ def push(doc, force=False):
 		str: "sent", "unchanged", "conflict", "skipped" or "failed".
 	"""
 	from quickbooks_connector import qb_issues
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	spec = SPECS[doc.doctype]
 	if not doc.get("quickbooks_id") or not get_settings().is_connected:
@@ -201,7 +201,7 @@ def __push(doc, spec, force):
 		str: The outcome.
 	"""
 	from quickbooks_connector import qb_entity_map, qb_issues, qb_push_lock
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 	from quickbooks_connector.qb_master_push import post_master, report_inactive_blocked
 
 	qb_push_lock.hold(doc.doctype, doc.name, fresh=False)
@@ -426,7 +426,7 @@ def __income_account(doc):
 		str: The account, or "".
 	"""
 	from quickbooks_connector import qb_item_accounts
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	return qb_item_accounts.erpnext_income_account(doc.name, get_settings().company) or ""
 
@@ -570,8 +570,8 @@ def price_lists():
 	Returns:
 		tuple
 	"""
-	from quickbooks_connector import qb_pull
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.pull import documents as pull_docs
+	from quickbooks_connector.core.settings import get_settings
 
 	home = frappe.get_cached_value("Company", get_settings().company, "default_currency")
 	out = []
@@ -581,7 +581,7 @@ def price_lists():
 		if standard and frappe.db.get_value("Price List", standard, "currency") == home:
 			out.append(standard)
 		else:
-			out.append(qb_pull.price_list(home, selling))
+			out.append(pull_docs.price_list(home, selling))
 	return tuple(out)
 
 
@@ -637,7 +637,7 @@ def __address(doc, spec, shipping):
 	"""
 	from frappe.contacts.doctype.address.address import get_default_address
 
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 	from quickbooks_connector.qb_address import bill_addr
 
 	name = shipping_address(doc.doctype, doc.name) if shipping else (

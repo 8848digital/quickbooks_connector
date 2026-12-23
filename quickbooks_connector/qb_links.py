@@ -100,7 +100,7 @@ def remove_link(doc, role, api, reason):
 	Returns:
 		bool: True when a link was deleted.
 	"""
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	row = linked_row(doc, role)
 	if not row:

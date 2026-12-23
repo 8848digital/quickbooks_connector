@@ -54,7 +54,7 @@ class PushBase(unittest.TestCase):
 			mock.patch.object(pp.qb_entity_map, "record"),
 			mock.patch.object(frappe.db, "set_value"),
 			mock.patch.object(frappe, "get_cached_value", return_value="USD"),
-			mock.patch("quickbooks_connector.api.log_action"),
+			mock.patch("quickbooks_connector.core.sync_log.log_action"),
 			mock.patch("quickbooks_connector.qb_push_registry.remember_pending", return_value=None),
 			mock.patch("quickbooks_connector.qb_push_registry.remember", return_value=True),
 		]
@@ -103,8 +103,8 @@ class TestTransferPush(PushBase):
 		self.assertEqual(api.posts, [])
 
 	def test_internal_transfer_is_no_longer_not_supported(self):
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=self.settings), \
-			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=TransferAPI()), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings), \
+			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=TransferAPI()), \
 			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure, \
 			mock.patch("quickbooks_connector.qb_issues.resolve"):
 			result = pp.push(transfer_pe())
@@ -185,19 +185,19 @@ class TestTransferPull(unittest.TestCase):
 
 class TestCardPaymentResponseKey(unittest.TestCase):
 	def test_records_come_back_as_credit_card_payment_txn(self):
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import fetch as pull_fetch
 
 		block = {"CreditCardPaymentTxn": [{"Id": "982"}], "maxResults": 1}
-		self.assertEqual(qb_pull.records_of(block, "CreditCardPayment"), [{"Id": "982"}])
-		self.assertEqual(qb_pull.records_of({"Transfer": [{"Id": "1"}]}, "Transfer"), [{"Id": "1"}])
-		self.assertEqual(qb_pull.records_of({}, "Deposit"), [])
+		self.assertEqual(pull_fetch.records_of(block, "CreditCardPayment"), [{"Id": "982"}])
+		self.assertEqual(pull_fetch.records_of({"Transfer": [{"Id": "1"}]}, "Transfer"), [{"Id": "1"}])
+		self.assertEqual(pull_fetch.records_of({}, "Deposit"), [])
 
 	def test_fetch_one_reads_the_txn_key(self):
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import fetch as pull_fetch
 
 		api = mock.Mock()
 		api.make_request.return_value = {"CreditCardPaymentTxn": {"Id": "982"}, "time": "x"}
-		self.assertEqual(qb_pull.fetch_one(api, "CreditCardPayment", "982"), {"Id": "982"})
+		self.assertEqual(pull_fetch.fetch_one(api, "CreditCardPayment", "982"), {"Id": "982"})
 		self.assertEqual(api.make_request.call_args.args[0], "creditcardpayment/982")
 
 
@@ -208,7 +208,7 @@ class TestBankRetry(unittest.TestCase):
 		ctx = mock.MagicMock(failed=[])
 		ctx.run_in_savepoint.side_effect = lambda e, r, fn, operation=None: fn()
 		issue = frappe._dict(qbo_entity="Deposit", qbo_id="5", qbo_doc_number=None, operation=operation, name="QBI-1")
-		with mock.patch("quickbooks_connector.qb_pull.fetch_one", return_value=record), \
+		with mock.patch("quickbooks_connector.pull.fetch.fetch_one", return_value=record), \
 			mock.patch("quickbooks_connector.qb_bank_journals.cancel_deleted", return_value=True) as cancel, \
 			mock.patch.object(qb_issues, "resolve"):
 			qb_issues._retry_bank_pull(ctx, issue)
@@ -242,28 +242,28 @@ class TestSalesTaxPayments(unittest.TestCase):
 
 		api = mock.Mock()
 		api.make_request.return_value = REPORT
-		with mock.patch("quickbooks_connector.qb_pull.fetch_one", side_effect=lambda a, e, i: {"Id": i, "Amount": 38.4}):
+		with mock.patch("quickbooks_connector.pull.fetch.fetch_one", side_effect=lambda a, e, i: {"Id": i, "Amount": 38.4}):
 			found = bt.sales_tax_payments(api, datetime.datetime(2026, 12, 1, 10, 0))
 		self.assertEqual([(r["Id"], r["_qb_txn_type"]) for r in found], [("123", "Sales Tax Payment"), ("124", "Sales Tax Payment")])
 		params = api.make_request.call_args.kwargs["params"]
 		self.assertEqual((api.make_request.call_args.args[0], params["start_moddate"]), ("reports/TransactionList", "2026-12-01"))
 
 	def test_fetch_changed_adds_them_to_transfers_once(self):
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import fetch as pull_fetch
 
 		ctx = SimpleNamespace(api=mock.Mock())
-		with mock.patch.object(qb_pull, "query_changed", return_value=iter([{"Id": "958"}, {"Id": "123"}])), \
+		with mock.patch("quickbooks_connector.pull.fetch.query_changed", return_value=iter([{"Id": "958"}, {"Id": "123"}])), \
 			mock.patch.object(bt, "sales_tax_payments", return_value=[{"Id": "123"}, {"Id": "124"}]):
-			self.assertEqual([r["Id"] for r in qb_pull.fetch_changed(ctx, "Transfer", None)], ["958", "123", "124"])
+			self.assertEqual([r["Id"] for r in pull_fetch.fetch_changed(ctx, "Transfer", None)], ["958", "123", "124"])
 
 	def test_report_failure_does_not_stop_the_pull(self):
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import fetch as pull_fetch
 
 		ctx = SimpleNamespace(api=mock.Mock())
-		with mock.patch.object(qb_pull, "query_changed", return_value=iter([{"Id": "958"}])), \
+		with mock.patch("quickbooks_connector.pull.fetch.query_changed", return_value=iter([{"Id": "958"}])), \
 			mock.patch.object(bt, "sales_tax_payments", side_effect=frappe.ValidationError("report down")), \
-			mock.patch("quickbooks_connector.api.log_action") as log:
-			self.assertEqual([r["Id"] for r in qb_pull.fetch_changed(ctx, "Transfer", None)], ["958"])
+			mock.patch("quickbooks_connector.core.sync_log.log_action") as log:
+			self.assertEqual([r["Id"] for r in pull_fetch.fetch_changed(ctx, "Transfer", None)], ["958"])
 		log.assert_called_once()
 
 	def test_journal_remark_says_sales_tax_payment(self):

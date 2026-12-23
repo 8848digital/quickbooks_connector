@@ -274,7 +274,7 @@ def __delete_deduction_journals(ctx, spec, pe, record, how):
 
 def _after(ctx, spec, pe, record, bucket, note=None):
 	from quickbooks_connector import qb_entity_map
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	qb_entity_map.record("Payment Entry", pe.name, spec.entity, record, "Pull")
 	log_action(f"QuickBooks {spec.entity} -> ERPNext Payment Entry {bucket}",
@@ -286,7 +286,7 @@ def _after(ctx, spec, pe, record, bucket, note=None):
 
 
 def _party_spec(spec):
-	from quickbooks_connector.qb_pull import SPECS
+	from quickbooks_connector.pull.specs import SPECS
 
 	return SPECS["Invoice"] if spec.party_type == "Customer" else SPECS["Bill"]
 

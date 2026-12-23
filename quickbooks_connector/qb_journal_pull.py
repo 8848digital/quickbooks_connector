@@ -522,7 +522,7 @@ def __party(ctx, detail):
 	Returns:
 		tuple: (party_type, party) or (None, None).
 	"""
-	from quickbooks_connector.qb_pull import SPECS
+	from quickbooks_connector.pull.specs import SPECS
 
 	entity = detail.get("Entity") or {}
 	party_type = PARTY_TYPES.get(entity.get("Type"))
@@ -596,7 +596,7 @@ def __submit(je, record, origin="QuickBooks"):
 		None
 	"""
 	from quickbooks_connector import qb_entity_map
-	from quickbooks_connector.api import log_action
+	from quickbooks_connector.core.sync_log import log_action
 
 	je.insert(ignore_permissions=True)
 	je.submit()

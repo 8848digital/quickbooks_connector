@@ -93,7 +93,7 @@ class Base(unittest.TestCase):
 			mock.patch(f"{M}.amended_original", return_value=None),
 			mock.patch.object(frappe.db, "set_value"),
 			mock.patch.object(frappe, "get_cached_value", return_value="USD"),
-			mock.patch("quickbooks_connector.api.log_action"),
+			mock.patch("quickbooks_connector.core.sync_log.log_action"),
 			mock.patch(f"{M}.qb_entity_map.for_document", return_value=None),
 			mock.patch(f"{M}.qb_entity_map.forget"),
 			mock.patch.object(frappe.db, "commit"),
@@ -337,8 +337,8 @@ class TestNotSupported(Base):
 
 	def test_push_opens_sync_issue(self):
 		pe = make_pe(party_type="Employee")
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=self.settings), \
-			mock.patch("quickbooks_connector.api.QuickBooksAPI", return_value=FakeAPI()), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings), \
+			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=FakeAPI()), \
 			mock.patch(f"{M}.main_row", return_value=None), \
 			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure:
 			with self.assertRaises(pp.NotSupported):
@@ -352,7 +352,7 @@ class TestNotSupported(Base):
 
 		pe = make_pe(paid_to="EUR Petty Cash - UTC", paid_to_account_currency="EUR")
 		api = FakeAPI()
-		with mock.patch("quickbooks_connector.api.get_settings", return_value=self.settings), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings), \
 			mock.patch("quickbooks_connector.qb_payment_checks.qbo_account_type", return_value="Bank"), \
 			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure:
 			with self.assertRaises(qb_payment_checks.QuickBooksRule):
@@ -517,7 +517,7 @@ class TestCancel(Base):
 			fail_post={("Payment", "void")})
 		rows = self.rows(("JournalEntry", "461", "Deduction"), ("Payment", "459", "Main"), ("BillPayment", "477", "Advance Link"))
 		with mock.patch(f"{M}.qb_entity_map.rows_for_document", return_value=rows), \
-			mock.patch(f"{M}.qb_entity_map.set_status"), mock.patch("quickbooks_connector.api._record_qb_deletion") as recorded:
+			mock.patch(f"{M}.qb_entity_map.set_status"), mock.patch("quickbooks_connector.core.cancel._record_qb_deletion") as recorded:
 			done = pp.remove_from_quickbooks(pe, api)
 		self.assertEqual([(d[0], d[2]) for d in done], [("BillPayment", "deleted"), ("Payment", "set to 0"), ("JournalEntry", "deleted")])
 		zero = [c for c in api.posts("payment") if not c[3].get("operation")][0][2]
@@ -530,7 +530,7 @@ class TestCancel(Base):
 			fail_post={("BillPayment", "delete")})
 		rows = self.rows(("BillPayment", "467", "Main"), ("JournalEntry", "461", "Deduction"))
 		with mock.patch(f"{M}.qb_entity_map.rows_for_document", return_value=rows), \
-			mock.patch(f"{M}.qb_entity_map.set_status"), mock.patch("quickbooks_connector.api._record_qb_deletion"), \
+			mock.patch(f"{M}.qb_entity_map.set_status"), mock.patch("quickbooks_connector.core.cancel._record_qb_deletion"), \
 			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure, \
 			mock.patch.object(frappe, "log_error") as log_error:
 			done = pp.remove_from_quickbooks(pe, api)
@@ -544,7 +544,7 @@ class TestCancel(Base):
 		pe = make_pe(quickbooks_bill_payment_id="160")
 		api = FakeAPI(gets={("billpayment", "160"): {"Id": "160", "SyncToken": "0", "_entity": "BillPayment"}})
 		with mock.patch(f"{M}.qb_entity_map.rows_for_document", return_value=[]), \
-			mock.patch(f"{M}.qb_entity_map.set_status"), mock.patch("quickbooks_connector.api._record_qb_deletion"):
+			mock.patch(f"{M}.qb_entity_map.set_status"), mock.patch("quickbooks_connector.core.cancel._record_qb_deletion"):
 			pp.remove_from_quickbooks(pe, api)
 		(_m, endpoint, data, params), = api.posts()
 		self.assertEqual((endpoint, params["operation"]), ("billpayment", "delete"))

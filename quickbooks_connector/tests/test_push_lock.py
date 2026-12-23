@@ -128,9 +128,9 @@ class TestPullGuard(unittest.TestCase):
 	def test_busy_record_is_failed_without_running_and_keeps_the_cursor(self):
 		from types import SimpleNamespace
 
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import context as pull_context
 
-		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		ctx = pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		record = {"Id": "PULL-LOCK-1", "MetaData": {"LastUpdatedTime": "2026-12-01T10:00:00-08:00"}}
 		other = frappe.cache().lock("quickbooks_pull_lock:Payment:PULL-LOCK-1", timeout=30)
 		self.assertTrue(other.acquire(blocking=False))  # the other pull holds it
@@ -147,9 +147,9 @@ class TestPullGuard(unittest.TestCase):
 	def test_pull_holds_the_record_lock_while_it_applies(self):
 		from types import SimpleNamespace
 
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import context as pull_context
 
-		ctx = qb_pull.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		ctx = pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 		probe = frappe.cache().lock("quickbooks_pull_lock:Purchase:PULL-LOCK-2", timeout=5)
 		held = []
 		with mock.patch.object(frappe.db, "commit"):

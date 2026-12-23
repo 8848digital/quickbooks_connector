@@ -50,7 +50,8 @@ def __plan():
 		dict: {"change": [...], "skip": [...]}.
 	"""
 	from quickbooks_connector import qb_payment_accounts
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	settings, api = get_settings(), QuickBooksAPI()
 	ctx = SimpleNamespace(api=api, settings=settings, company=settings.company)
@@ -93,7 +94,7 @@ def __apply():
 	plan = __load()
 	result = {"done": [], "skipped": [], "failed": []}
 	calls = []
-	with mock.patch("quickbooks_connector.api.QuickBooksAPI.make_request", side_effect=lambda *a, **k: calls.append(a)
+	with mock.patch("quickbooks_connector.core.client.QuickBooksAPI.make_request", side_effect=lambda *a, **k: calls.append(a)
 			or (_ for _ in ()).throw(AssertionError("QuickBooks call during the repair"))), \
 		mock.patch("requests.request", side_effect=AssertionError("HTTP call during the repair")):
 		frappe.flags.in_quickbooks_pull = True
@@ -158,7 +159,7 @@ def __target(item, company):
 		str: The ERPNext account.
 	"""
 	from quickbooks_connector import qb_payment_accounts
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	if not item.get("create"):
 		return item["to"]

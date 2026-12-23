@@ -90,12 +90,12 @@ class Base(unittest.TestCase):
 		self.bills = []
 		self.item_ids = {"PUMP": "11", "FOUNTAIN": None}  # FOUNTAIN can't be bought in QuickBooks: account line
 		patches = {
-			"settings": mock.patch("quickbooks_connector.api.get_settings", return_value=self.settings),
+			"settings": mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings),
 			"hook_settings": mock.patch(f"{H}.get_settings", return_value=self.settings),
-			"deletion": mock.patch("quickbooks_connector.api._record_qb_deletion"),
+			"deletion": mock.patch("quickbooks_connector.core.cancel._record_qb_deletion"),
 			"masters": mock.patch("quickbooks_connector.qb_masters.ensure_purchase_masters"),
-			"account": mock.patch("quickbooks_connector.api.get_qb_expense_account_id", return_value="7"),
-			"item_id": mock.patch("quickbooks_connector.api._purchase_item_id",
+			"account": mock.patch("quickbooks_connector.purchases.bill_lines.get_qb_expense_account_id", return_value="7"),
+			"item_id": mock.patch("quickbooks_connector.purchases.bill_lines._purchase_item_id",
 				side_effect=lambda row: self.item_ids.get(row.item_code)),
 			"classes": mock.patch("quickbooks_connector.qb_classes.state", return_value=frappe._dict(
 				classes=False, class_per_line=False, class_per_txn=False, locations=False)),
@@ -109,7 +109,7 @@ class Base(unittest.TestCase):
 			"set_status": mock.patch("quickbooks_connector.qb_entity_map.set_status"),
 			"bills_of": mock.patch(f"{M}.bills_of", side_effect=lambda name: self.bills),
 			"hold": mock.patch("quickbooks_connector.qb_push_lock.hold"),
-			"log": mock.patch("quickbooks_connector.api.log_action"),
+			"log": mock.patch("quickbooks_connector.core.sync_log.log_action"),
 			"resolve": mock.patch("quickbooks_connector.qb_issues.resolve"),
 			"record_failure": mock.patch("quickbooks_connector.qb_issues.record_failure"),
 			"push_failed": mock.patch("quickbooks_connector.qb_issues._push_failed"),
@@ -170,8 +170,8 @@ class TestPayload(Base):
 			pop.build_payload(make_po(), FakeAPI(), self.settings)
 
 	def test_lines_follow_the_row_expense_account(self):
-		with mock.patch("quickbooks_connector.api._row_expense_account_id", return_value="90"), \
-				mock.patch("quickbooks_connector.api._qbo_item_expense_account", return_value="80"):
+		with mock.patch("quickbooks_connector.purchases.bill_lines._row_expense_account_id", return_value="90"), \
+				mock.patch("quickbooks_connector.purchases.bill_lines._qbo_item_expense_account", return_value="80"):
 			pump, fountain = pop.build_payload(make_po(), FakeAPI(), self.settings)["Line"]
 		self.assertEqual((pump["DetailType"], pump["AccountBasedExpenseLineDetail"]["AccountRef"], pump["Description"]),
 			("AccountBasedExpenseLineDetail", {"value": "90"}, "PUMP: PUMP desc (4 x 10.00)"))

@@ -320,7 +320,7 @@ def _remember(settings, account, qbo, origin):
 def qbo_account_type_for(acc):
 	"""QuickBooks AccountType for an ERPNext account: the Account Type Map in
 	reverse (parent group), then the account type, then the root type."""
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	parent = acc.parent_account
 	for row in get_settings().get("account_type_map") or []:

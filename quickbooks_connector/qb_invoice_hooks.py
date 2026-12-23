@@ -1,6 +1,7 @@
 import frappe
 
-from quickbooks_connector.api import create_qb_invoice_from_sales_invoice, get_settings
+from quickbooks_connector.core.settings import get_settings
+from quickbooks_connector.sales.invoice_push import create_qb_invoice_from_sales_invoice
 
 
 def on_sales_invoice_submit(doc, method=None):
@@ -23,7 +24,7 @@ def on_sales_invoice_submit(doc, method=None):
         return
     try:
         if getattr(doc, "is_return", 0):
-            from quickbooks_connector.api import manual_create_credit_memo
+            from quickbooks_connector.sales.manual import manual_create_credit_memo
             manual_create_credit_memo(doc.name)
         else:
             create_qb_invoice_from_sales_invoice(doc)
@@ -34,7 +35,7 @@ def on_sales_invoice_submit(doc, method=None):
 def sync_amended_sales_invoice(doc):
     """Invoice: update the original QuickBooks Invoice in place.
     Return: the original CreditMemo was removed on cancel, so create a new one."""
-    from quickbooks_connector.api import manual_amend_invoice, manual_create_credit_memo
+    from quickbooks_connector.sales.manual import manual_amend_invoice, manual_create_credit_memo
     _clear_copied_quickbooks_fields(doc)
 
     if getattr(doc, "is_return", 0):
@@ -95,7 +96,7 @@ def on_sales_invoice_cancel(doc, method=None):
     from quickbooks_connector.qb_doc_hooks import pull_in_progress
     if pull_in_progress(doc):
         return
-    from quickbooks_connector.api import on_cancel_remove_from_qb
+    from quickbooks_connector.core.cancel import on_cancel_remove_from_qb
 
     on_cancel_remove_from_qb(doc)
 

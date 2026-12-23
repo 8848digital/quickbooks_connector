@@ -120,7 +120,8 @@ def run(dry_run=1):
 	Returns:
 		dict: The plan and, after a real run, the result for each item.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	dry_run = cint(dry_run)
 	api = QuickBooksAPI()

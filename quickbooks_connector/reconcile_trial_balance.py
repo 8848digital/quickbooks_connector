@@ -114,7 +114,8 @@ def check(company=None, kind=TRIAL_BALANCE, as_of=None, from_date=None, to_date=
 		dict: kind, period (start, end), home currency, rows, match, mismatch. A row has qbo_id, qbo_account,
 		erp_accounts, currency, quickbooks, erpnext, diff, ok, causes, documents.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	settings = settings or get_settings()
 	company = company or settings.company

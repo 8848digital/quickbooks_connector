@@ -58,7 +58,7 @@ def link_credit_notes(ctx, spec, record, credit_links):
 		open_credit = abs(flt(note.outstanding_amount))
 		remaining = min(wanted, open_credit)
 		if wanted - remaining > 0.01:
-			from quickbooks_connector.qb_pull import SPECS
+			from quickbooks_connector.pull.specs import SPECS
 
 			ctx.partial(SPECS[spec.entity], record, note.name, _(
 				"QuickBooks applied {0} of {1} {2} ({3}) to {4}, but only {5} of its credit is open in ERPNext"

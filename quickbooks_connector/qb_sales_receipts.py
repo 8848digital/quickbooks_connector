@@ -128,7 +128,7 @@ def deposit_changed(doc, record):
 	Returns:
 		bool
 	"""
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	ref = record.get("DepositToAccountRef")
 	if not ref:
