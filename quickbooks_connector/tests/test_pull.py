@@ -301,6 +301,24 @@ class TestPurchaseAndReliability(unittest.TestCase):
 			record["Line"][1]["Amount"], record["TotalAmt"] = 7, 107  # the tax really changed in QuickBooks
 			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["Bill"]), ["tax", "total"])
 
+	def test_us_bill_tax_lines_per_tax_row_are_the_tax(self):
+		# #87: one "Sales tax" line per tax row, each on the tax row's account
+		doc = SimpleNamespace(items=[SimpleNamespace(item_code="D2-ITEM", qty=1, amount=100)], total_taxes_and_charges=10,
+			grand_total=110, currency="USD", posting_date="2026-12-17", supplier="V")
+		record = {"Line": [
+			{"DetailType": "ItemBasedExpenseLineDetail", "Amount": 100, "ItemBasedExpenseLineDetail": {"ItemRef": {"value": "73"}, "Qty": 1}},
+			{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 6, "Description": "Sales tax",
+				"AccountBasedExpenseLineDetail": {"AccountRef": {"value": "120"}}},
+			{"DetailType": "AccountBasedExpenseLineDetail", "Amount": 4, "Description": "Sales tax",
+				"AccountBasedExpenseLineDetail": {"AccountRef": {"value": "121"}}}],
+			"TotalAmt": 110, "TxnDate": "2026-12-17", "VendorRef": {"value": "77"}, "CurrencyRef": {"value": "USD"}}
+		ids = {("Item", "D2-ITEM"): "73", ("Supplier", "V"): "77"}
+		with mock.patch.object(frappe, "db", mock.MagicMock()):
+			frappe.db.get_value.side_effect = lambda dt, name, field: ids[(dt, name)]
+			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["Bill"]), [])
+			record["Line"][2]["Amount"], record["TotalAmt"] = 5, 111
+			self.assertEqual(qb_pull.financial_changes(doc, record, qb_pull.SPECS["Bill"]), ["tax", "total"])
+
 	def test_tax_line_on_an_untaxed_bill_is_a_line(self):
 		doc = SimpleNamespace(items=[SimpleNamespace(item_code="D2-ITEM", qty=1, amount=100)], total_taxes_and_charges=0,
 			grand_total=100, currency="USD", posting_date="2026-12-17", supplier="V")

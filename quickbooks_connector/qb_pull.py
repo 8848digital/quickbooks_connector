@@ -1321,11 +1321,11 @@ def financial_changes(doc, record, spec=None):
 	changes = []
 	qbo_lines, qbo_charges = [], []
 	qbo_tax = _money((record.get("TxnTaxDetail") or {}).get("TotalTax"))
-	tax_line = _us_purchase_tax_line(doc, record, spec, qbo_tax)
-	if tax_line:
-		qbo_tax = _money(tax_line.get("Amount"))
+	tax_lines = _us_purchase_tax_lines(doc, record, spec, qbo_tax)
+	if tax_lines:
+		qbo_tax = _money(sum(flt(line.get("Amount")) for line in tax_lines))
 	for line in record.get("Line", []):
-		if line is tax_line:
+		if any(line is tax_line for tax_line in tax_lines):
 			continue
 		kind = line.get("DetailType")
 		if spec.selling and charge_label(line):
@@ -1600,13 +1600,14 @@ def split_over_template(original, total, sign):
 	return result
 
 
-def _us_purchase_tax_line(doc, record, spec, qbo_tax):
+def _us_purchase_tax_lines(doc, record, spec, qbo_tax):
 	"""
-	The "Sales tax" expense line a US bill / vendor credit pushed from
-	ERPNext carries for the document's tax (qb_tax.apply_purchase_tax:
-	QuickBooks bills have no sales tax), or None. The edit check counts it
-	as the tax, not as a line: otherwise any later change of the bill's
-	SyncToken (a payment applied to it) looked like an edit of lines and tax.
+	The "Sales tax" expense lines a US bill / vendor credit pushed from
+	ERPNext carries for the document's tax rows (qb_tax.apply_purchase_tax:
+	QuickBooks bills have no sales tax; one line per tax row since #87). The
+	edit check counts them as the tax, not as lines: otherwise any later
+	change of the bill's SyncToken (a payment applied to it) looked like an
+	edit of lines and tax.
 
 	Parameters:
 		doc (Document, required): The ERPNext Purchase Invoice.
@@ -1615,12 +1616,14 @@ def _us_purchase_tax_line(doc, record, spec, qbo_tax):
 		qbo_tax (float, required): QuickBooks TotalTax.
 
 	Returns:
-		dict | None: The QuickBooks line.
+		list: The QuickBooks lines (empty when none).
 	"""
+	from quickbooks_connector.qb_tax import PURCHASE_TAX_LINE
+
 	if spec.selling or qbo_tax or not _money(doc.total_taxes_and_charges):
-		return None
-	return next((line for line in record.get("Line", []) if line.get("DetailType") == "AccountBasedExpenseLineDetail"
-		and (line.get("Description") or "").strip() == "Sales tax"), None)
+		return []
+	return [line for line in record.get("Line", []) if line.get("DetailType") == "AccountBasedExpenseLineDetail"
+		and (line.get("Description") or "").strip() == PURCHASE_TAX_LINE]
 
 
 # taxes-table fields an amendment copies from the cancelled invoice (keep_erpnext_taxes)

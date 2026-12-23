@@ -10,10 +10,11 @@ US (sales tax), per Intuit "Manage sales tax for US locales":
 - companies on Automated Sales Tax (AST) calculate tax themselves, and the
   ERPNext amount is forced with TxnTaxDetail.TotalTax;
 - GlobalTaxCalculation is not supported and is never sent;
-- bills and vendor credits take no line tax codes.
+- bills and vendor credits take no line tax codes: each tax row is an
+  account line on the QuickBooks account of the row's account (#87);
+- charges in the taxes table (freight, handling) are lines too (qb_totals).
 
-TODO: non-tax charges in ERPNext's taxes table (freight, handling, etc.)
-are not pushed to QuickBooks in either region.
+UK: charges in the taxes table are not pushed.
 """
 
 import frappe
@@ -94,6 +95,10 @@ def uk_global_tax_calculation(rate):
 # ---------------------------------------------------------------------------
 # US (sales tax)
 # ---------------------------------------------------------------------------
+
+
+# description of the purchase tax lines; the pull's edit check counts these lines as the tax
+PURCHASE_TAX_LINE = "Sales tax"
 
 
 def us_tax_rows(doc):
@@ -296,13 +301,33 @@ def purchase_line(row, account_id, tax_code, amount, description, item_id=None):
 		"AccountBasedExpenseLineDetail": expense_line_detail(account_id, tax_code)}
 
 
-def apply_purchase_tax(payload, doc, settings, account_id, uk_fixed_global=None):
-	"""Add tax handling to a Bill / VendorCredit payload.
+def apply_purchase_tax(payload, doc, settings, account_id, uk_fixed_global=None, api=None, classes=None):
+	"""
+	Add tax handling to a Bill / VendorCredit / Purchase / PurchaseOrder
+	payload.
 
 	UK: set GlobalTaxCalculation exactly as before (rate based, or the fixed
 	value some builders always sent).
-	US: never send GlobalTaxCalculation; if the document has sales tax, add one
-	extra expense line for the tax amount on the same expense account.
+	US: never send GlobalTaxCalculation. QuickBooks US purchases have no sales
+	tax, so each tax row of the document is an account line "Sales tax" on
+	the QuickBooks account mapped from the row's account (Account Links,
+	Entity Map, same name, else created): the same rule as the item rows
+	(#75) and the charge rows (#70), with the row's class (#87).
+
+	Example: a bill of 300.00 with ST 6% - UTC 18.00 -> a line of 18.00 on
+	the QuickBooks account of ST 6% - UTC, not on Cost of Goods Sold.
+
+	Parameters:
+		payload (dict, required): The payload; changed in place.
+		doc (Document, required): The Purchase Invoice / Purchase Order.
+		settings (Document, required): Quickbooks Setting.
+		account_id (str, required): Not used in the US; kept for the callers.
+		uk_fixed_global (str, optional): UK GlobalTaxCalculation to send as is.
+		api (QuickBooksAPI, optional): QuickBooks client.
+		classes (frappe._dict, optional): qb_classes.state().
+
+	Returns:
+		dict: The payload.
 	"""
 	if not is_us(settings):
 		payload["GlobalTaxCalculation"] = uk_fixed_global or uk_global_tax_calculation(
@@ -310,17 +335,17 @@ def apply_purchase_tax(payload, doc, settings, account_id, uk_fixed_global=None)
 		)
 		return payload
 
+	from quickbooks_connector import qb_totals
+	from quickbooks_connector.api import QuickBooksAPI
+
 	payload.pop("GlobalTaxCalculation", None)
-	tax_amount = us_total_tax(doc)
-	if tax_amount:
-		# TODO: add a dedicated "US tax expense account" setting instead of
-		# booking purchase tax to the same expense account as the items.
-		payload.setdefault("Line", []).append(
-			{
-				"DetailType": "AccountBasedExpenseLineDetail",
-				"Amount": tax_amount,
-				"Description": "Sales tax",
-				"AccountBasedExpenseLineDetail": {"AccountRef": {"value": account_id}},
-			}
-		)
+	rows = us_tax_rows(doc)
+	if rows:
+		api = api or QuickBooksAPI()
+		payload.setdefault("Line", [])
+	for row in rows:
+		amount = qb_totals.charge_amount(row, doc)
+		if amount and getattr(row, "category", None) != "Valuation":  # valuation only: not on the bill
+			qb_totals._add_line(payload, qb_totals.account_line(api, settings, row.account_head, amount,
+				PURCHASE_TAX_LINE), row, api, classes)
 	return payload

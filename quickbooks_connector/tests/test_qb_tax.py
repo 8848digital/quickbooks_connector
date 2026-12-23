@@ -14,6 +14,7 @@ import frappe
 from quickbooks_connector import qb_tax
 from quickbooks_connector.tests.utils import (
 	FREIGHT_ACCOUNT,
+	TAX_ACCOUNT,
 	Capture,
 	fake_get_value,
 	make_pi,
@@ -29,6 +30,21 @@ def us_settings(**overrides):
 	values = dict(qb_region="US", us_sales_tax_code="5", us_uses_ast=0)
 	values.update(overrides)
 	return make_settings(**values)
+
+
+# QuickBooks account of the tax row's account (TAX_ACCOUNT); the items' account is "77"
+TAX_QBO_ID = "78"
+
+
+def tax_account_patch():
+	"""qb_accounts.qbo_account_for with TAX_ACCOUNT linked to TAX_QBO_ID; any other account fails."""
+
+	def qbo_account_for(api, settings, account, create=False):
+		if account != TAX_ACCOUNT:
+			raise AssertionError(f"unexpected account {account}")
+		return {"Id": TAX_QBO_ID}
+
+	return mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", side_effect=qbo_account_for)
 
 
 class DbMocked(unittest.TestCase):
@@ -179,22 +195,42 @@ class TestUSHelpers(DbMocked):
 
 	def test_apply_purchase_tax(self):
 		payload = {"Line": [], "GlobalTaxCalculation": "x"}
-		qb_tax.apply_purchase_tax(payload, make_pi(20), us_settings(), "77", uk_fixed_global="NotApplicable")
+		with tax_account_patch():
+			qb_tax.apply_purchase_tax(payload, make_pi(20), us_settings(), "77", uk_fixed_global="NotApplicable",
+				api=mock.Mock())
 		self.assertNotIn("GlobalTaxCalculation", payload)
-		self.assertEqual(
-			payload["Line"],
-			[
-				{
-					"DetailType": "AccountBasedExpenseLineDetail",
-					"Amount": 20.0,
-					"Description": "Sales tax",
-					"AccountBasedExpenseLineDetail": {"AccountRef": {"value": "77"}},
-				}
-			],
-		)
+		self.assertEqual(payload["Line"], [US_TAX_LINE])  # on the tax row's account, not the items' "77"
 		untaxed = {"Line": []}
-		qb_tax.apply_purchase_tax(untaxed, make_pi(0), us_settings(), "77")
+		qb_tax.apply_purchase_tax(untaxed, make_pi(0), us_settings(), "77", api=mock.Mock())
 		self.assertEqual(untaxed, {"Line": []})
+
+	def test_purchase_tax_one_line_per_tax_row(self):
+		doc = make_pi(20, extra_taxes=[tax_row(5, 5.0)])
+		payload = {"Line": []}
+		with tax_account_patch():
+			qb_tax.apply_purchase_tax(payload, doc, us_settings(), "77", api=mock.Mock())
+		self.assertEqual([(line["Amount"], line["AccountBasedExpenseLineDetail"]["AccountRef"]["value"],
+			line["Description"]) for line in payload["Line"]], [(20.0, "78", "Sales tax"), (5.0, "78", "Sales tax")])
+
+	def test_purchase_tax_return_and_deduct_and_valuation(self):
+		ret = make_return(make_pi(20, name="PINV-RET-0002"))
+		payload = {"Line": []}
+		with tax_account_patch():
+			qb_tax.apply_purchase_tax(payload, ret, us_settings(), "77", api=mock.Mock())
+		self.assertEqual([line["Amount"] for line in payload["Line"]], [20.0])  # positive on the VendorCredit
+		deduct, valuation = tax_row(2, 2.0), tax_row(3, 3.0)
+		deduct.add_deduct_tax, valuation.category = "Deduct", "Valuation"
+		doc = make_pi(20, extra_taxes=[deduct, valuation])
+		payload = {"Line": []}
+		with tax_account_patch():
+			qb_tax.apply_purchase_tax(payload, doc, us_settings(), "77", api=mock.Mock())
+		self.assertEqual([line["Amount"] for line in payload["Line"]], [20.0, -2.0])
+
+	def test_uk_purchase_tax_unchanged(self):
+		payload = {"Line": []}
+		qb_tax.apply_purchase_tax(payload, make_pi(20), make_settings(), "77")
+		self.assertEqual(payload["Line"], [])
+		self.assertIn("GlobalTaxCalculation", payload)
 
 
 def us_sales_line(tax_code, amount=100.0, qty=2.0):
@@ -215,12 +251,17 @@ US_TAX_LINE = {
 	"DetailType": "AccountBasedExpenseLineDetail",
 	"Amount": 20.0,
 	"Description": "Sales tax",
-	"AccountBasedExpenseLineDetail": {"AccountRef": {"value": "77"}},
+	"AccountBasedExpenseLineDetail": {"AccountRef": {"value": TAX_QBO_ID}},
 }
 
 
 class TestUSPayloads(unittest.TestCase):
 	"""Full payloads from the six builders with qb_region = US."""
+
+	def setUp(self):
+		patcher = tax_account_patch()
+		patcher.start()
+		self.addCleanup(patcher.stop)
 
 	def assertNoGlobalTax(self, payload):
 		self.assertNotIn("GlobalTaxCalculation", json.dumps(payload))

@@ -38,6 +38,7 @@ The QuickBooks bill's balance equals what ERPNext owes the supplier:
 |---|---|
 | **Additional Discount** | Each line is sent after the discount (QuickBooks bills have no discount line). |
 | A row in **Purchase Taxes and Charges** that is not sales tax (freight) | An account line on that row's account. A *Deduct* row is negative; a *Valuation* row is not sent (it doesn't add to the bill). |
+| A **tax** row (account type *Tax*, for example *ST 6% - UTC*) | An account line "Sales tax" on the QuickBooks account of that row's account (Account Links, else the same name, else a new account). QuickBooks US bills have no sales tax. Before 0.10.2 the tax went on the items' expense account: see the repair in the changelog. |
 | **Rounding Adjustment** | An account line on the company's **Round Off** account. |
 | **Write Off Amount** | A negative account line on the write-off account. |
 

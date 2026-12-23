@@ -2,6 +2,12 @@
 
 What changed in the connector, newest first.
 
+## 23 Dec 2026: Purchase tax goes to the tax row's account (0.10.2)
+
+- **Fixed:** a US Purchase Invoice, debit note, paid invoice (Expense) or Purchase Order with tax was sent with one line "Sales tax" on the expense account of the items (for example Cost of Goods Sold), while ERPNext books the tax on the tax row's account. Now each tax row is a line "Sales tax" on the QuickBooks account of the row's account (Account Links, Entity Map, the same name, else a new account), with the row's class, as for item and charge rows. A *Deduct* tax row is negative, a *Valuation* row is not sent. The pull's edit check counts all these lines as the tax. (#87)
+- **Repair:** `quickbooks_connector.repairs.issue_87_purchase_tax_lines.run` lists the documents pushed from ERPNext whose tax lines are not on the tax account, and with `dry_run=0` moves the lines in QuickBooks. A tax account with no QuickBooks account yet is created, as the push does. Dry run by default.
+- Use separate ERPNext accounts for sales tax payable and purchase tax: one account used for both (for example *ST 6% - UTC*) gets one QuickBooks account for both, and the sales tax side goes to the tax agency's liability account in QuickBooks.
+
 ## 23 Dec 2026: Same-name accounts match only an account of the same kind (0.10.1)
 
 - **Fixed:** QuickBooks can have several accounts with the same short name, for example *Truck:Depreciation* (fixed asset) and *Depreciation* (other expense), or an expense and an income *Plants and Soil*. The push took the first one, so `Depreciation - UTC` was linked to *Truck:Depreciation*. The pull put a QuickBooks line on an income *Plants and Soil* on the expense account `Plants and Soil - UTC`. Now the same-name match takes only an account of the same kind (asset, liability, equity, income, expense) and a top-level account first. When the ERPNext account with the name is of another kind, the pull uses (or creates) an account with the full QuickBooks name, for example `Truck Depreciation`. The Trial Balance Check uses the same rule. (#85)

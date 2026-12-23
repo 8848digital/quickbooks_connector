@@ -2118,7 +2118,7 @@ def create_qb_bill_from_purchase_invoice(pi, update=None):
     }
 
     # Tax handling per region (UK: GlobalTaxCalculation, US: extra tax line)
-    qb_tax.apply_purchase_tax(payload, pi, settings, qb_account_id)
+    qb_tax.apply_purchase_tax(payload, pi, settings, qb_account_id, api=api, classes=classes)
     qb_totals.apply_purchase_charges(payload, pi, settings, api, classes)
     qb_totals.apply_purchase_rounding(payload, pi, settings, api, classes)
     qb_totals.apply_purchase_write_off(payload, pi, settings, api, classes)
@@ -3999,7 +3999,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
         }
         api_obj = QuickBooksAPI()
         qb_tax.apply_purchase_tax(
-            payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
+            payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable", api=api_obj, classes=classes
         )
         qb_totals.apply_purchase_charges(payload, pi, settings, api_obj, classes)
         qb_totals.apply_purchase_rounding(payload, pi, settings, api_obj, classes)
@@ -4223,7 +4223,7 @@ def manual_amend_bill(purchase_invoice_name):
             "Line": lines,
         }
         qb_tax.apply_purchase_tax(
-            payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable"
+            payload, pi, settings, str(qb_account_id), uk_fixed_global="NotApplicable", api=api_obj, classes=classes
         )
         qb_totals.apply_purchase_charges(payload, pi, settings, api_obj, classes)
         qb_totals.apply_purchase_rounding(payload, pi, settings, api_obj, classes)
