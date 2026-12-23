@@ -1,7 +1,8 @@
 """ERPNext accounts for QuickBooks accounts used by pulled documents.
 
 ensure_account(ctx, ref): the ERPNext account with the same name in the
-company, else one created under the parent group for the QuickBooks
+company and of the same kind (Asset, Liability, Equity, Income, Expense),
+else one created under the parent group for the QuickBooks
 AccountType (settings table "Parent Group per QuickBooks Account Type",
 else the standard group below). Currency follows the QuickBooks account.
 """
@@ -38,6 +39,10 @@ def qbo_account(ctx, account_id):
 	return cache[account_id]
 
 
+# ERPNext root_type -> QuickBooks Account Classification
+CLASSIFICATION = {"Asset": "Asset", "Liability": "Liability", "Equity": "Equity", "Income": "Revenue",
+	"Expense": "Expense"}
+
 # QuickBooks AccountSubType -> ERPNext account_type, where it differs from DEFAULTS
 SUBTYPE_ACCOUNT_TYPE = {"UndepositedFunds": "Cash"}  # a Payment Entry can receive into it
 
@@ -46,9 +51,16 @@ def ensure_account(ctx, ref):
 	"""ERPNext account name for a QuickBooks AccountRef."""
 	qbo = qbo_account(ctx, ref["value"])
 	name = (qbo.get("Name") or (ref.get("name") or "").split(":")[-1]).strip()
-	existing = frappe.db.get_value("Account", {"company": ctx.company, "account_name": name, "is_group": 0})
+	existing = _same_name_account(ctx.company, name, qbo)
 	if existing:
 		return existing
+	if frappe.db.exists("Account", {"company": ctx.company, "account_name": name}):
+		# the short name is taken by an account of another kind (Truck:Depreciation, a
+		# fixed asset, and Depreciation - UTC, an expense): use the full name
+		name = (qbo.get("FullyQualifiedName") or name).replace(":", " ").strip()
+		existing = _same_name_account(ctx.company, name, qbo)
+		if existing:
+			return existing
 	account_type = qbo.get("AccountType") or ""
 	parent = parent_group(ctx, account_type)
 	currency = (qbo.get("CurrencyRef") or {}).get("value")
@@ -64,6 +76,41 @@ def ensure_account(ctx, ref):
 	account.insert()
 	frappe.get_doc("Account", account.name).add_comment("Comment", _("Created by the QuickBooks pull for QuickBooks account {0} ({1}).").format(name, account_type))
 	return account.name
+
+
+def compatible(qbo, root_type):
+	"""
+	Whether a QuickBooks account and an ERPNext root type are the same kind.
+
+	Parameters:
+		qbo (dict, required): QuickBooks Account (Classification: Asset,
+			Liability, Equity, Revenue or Expense).
+		root_type (str, required): ERPNext root type of the account.
+
+	Returns:
+		bool: True when they match, or when one side is not known.
+	"""
+	classification = qbo.get("Classification")
+	wanted = CLASSIFICATION.get(root_type)
+	return not classification or not wanted or classification == wanted
+
+
+def _same_name_account(company, name, qbo):
+	"""
+	ERPNext ledger of the company with this account name and the same kind
+	as the QuickBooks account, or None.
+
+	Parameters:
+		company (str, required): The ERPNext company.
+		name (str, required): Account name (without the company abbreviation).
+		qbo (dict, required): The QuickBooks Account.
+
+	Returns:
+		str: The ERPNext account name, or None.
+	"""
+	rows = frappe.get_all("Account", filters={"company": company, "account_name": name, "is_group": 0},
+		fields=["name", "root_type"])
+	return next((row.name for row in rows if compatible(qbo, row.root_type)), None)
 
 
 def parent_group(ctx, account_type):
@@ -188,13 +235,26 @@ def _qbo_account_by_id(api, qbo_id):
 
 
 def _qbo_account_by_name(api, acc):
+	"""
+	Active QuickBooks account with the ERPNext account's name, in its
+	currency and of the same kind (Classification). A top-level account
+	comes before a sub-account with the same short name.
+
+	Parameters:
+		api (QuickBooksAPI, required): The QuickBooks client.
+		acc (Document, required): The ERPNext Account.
+
+	Returns:
+		dict: The QuickBooks Account, or None.
+	"""
 	rows = _q(api, f"SELECT * FROM Account WHERE Name = '{_quote(acc.account_name)}' AND Active = true").get("Account", [])
 	home = frappe.get_cached_value("Company", acc.company, "default_currency")
 	currency = acc.account_currency or home
-	for row in rows:
-		if ((row.get("CurrencyRef") or {}).get("value") or home) == currency:
-			return row
-	return None
+	rows = [row for row in rows if ((row.get("CurrencyRef") or {}).get("value") or home) == currency
+		and compatible(row, acc.root_type)]
+	# a top-level account before a sub-account with the same short name
+	rows.sort(key=lambda row: bool(row.get("SubAccount")))
+	return rows[0] if rows else None
 
 
 def _remember(settings, account, qbo, origin):
