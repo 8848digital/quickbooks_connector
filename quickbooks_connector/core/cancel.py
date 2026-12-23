@@ -121,7 +121,7 @@ def on_cancel_remove_from_qb(doc):
     settings = core_settings.get_settings()
     if not settings.is_connected or not doc.get("quickbooks_id"):
         return
-    from quickbooks_connector import qb_deleted
+    from quickbooks_connector.pull import deleted as qb_deleted
 
     if qb_deleted.own_record_gone(doc):  # deleted or voided in QuickBooks already: nothing to remove
         return

@@ -42,7 +42,7 @@ def push_transfer(pe, api, settings):
 	"""
 	from quickbooks_connector.payments import push
 
-	from quickbooks_connector import qb_deleted
+	from quickbooks_connector.pull import deleted as qb_deleted
 
 	row = push.main_row(pe.name)
 	if row and row.status not in qb_deleted.REMOVED:  # deleted or voided in QuickBooks: made again

@@ -165,7 +165,7 @@ class TestVoidAndDelete(unittest.TestCase):
 		linked = {"1": frappe._dict(name="SI-1", docstatus=1), "2": frappe._dict(name="SI-2", docstatus=1),
 			"3": frappe._dict(name="SI-3", docstatus=1), "4": frappe._dict(name="SI-4", docstatus=2)}
 		with mock.patch("quickbooks_connector.pull.documents.linked_doc", side_effect=lambda spec, i: linked.get(i)), \
-			mock.patch("quickbooks_connector.qb_deleted.handle", return_value=False):  # made in QuickBooks
+			mock.patch("quickbooks_connector.pull.deleted.handle", return_value=False):  # made in QuickBooks
 			pull_run.pull_deleted_and_voided(ctx, "2026-12-01 10:00:00")
 		calls = [(c.args[1], c.args[3]) for c in ctx.cancel_linked.call_args_list]
 		self.assertEqual(calls, [("SI-1", "Deleted"), ("SI-2", "Voided")])

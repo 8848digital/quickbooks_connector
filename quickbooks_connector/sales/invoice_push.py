@@ -61,7 +61,7 @@ def create_qb_invoice_from_sales_invoice(si):
     - Save QB Invoice ID back on ERPNext Sales Invoice
     """
 
-    from quickbooks_connector import qb_deleted
+    from quickbooks_connector.pull import deleted as qb_deleted
 
     qb_deleted.prepare_resend(si)  # deleted in QuickBooks: the id is cleared and the invoice sent again
     if getattr(si, "quickbooks_id", None):

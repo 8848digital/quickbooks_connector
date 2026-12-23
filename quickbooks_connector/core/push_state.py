@@ -79,7 +79,7 @@ def _store_sync_token(doctype, name, qbo_entity, entity=None):
     record the link in the QuickBooks Entity Map."""
     if entity and isinstance(qbo_entity, dict):
         qb_entity_map.record(doctype, name, entity, qbo_entity, "Push")
-        from quickbooks_connector import qb_deleted
+        from quickbooks_connector.pull import deleted as qb_deleted
 
         qb_deleted.after_push(doctype, name, entity, qbo_entity)  # comment + close the issue after a resend
     token = qbo_entity.get("SyncToken") if isinstance(qbo_entity, dict) else None

@@ -67,7 +67,7 @@ def create_qb_bill_from_purchase_invoice(pi, update=None):
         dict: qb_bill_id (the QuickBooks id), entity; skipped when already synced.
     """
 
-    from quickbooks_connector import qb_deleted
+    from quickbooks_connector.pull import deleted as qb_deleted
 
     if not update:
         qb_deleted.prepare_resend(pi)  # deleted in QuickBooks: the id is cleared and the bill sent again

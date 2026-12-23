@@ -155,7 +155,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 			operation="Update", status="Partial", error_type=error_type)
 
 	def apply(self, entity, record):
-		from quickbooks_connector import qb_deleted
+		from quickbooks_connector.pull import deleted as qb_deleted
 
 		# a document made in ERPNext and voided in QuickBooks follows the "deleted or voided" setting
 		if qb_deleted.handle_void(self, entity, record, savepoint=False):

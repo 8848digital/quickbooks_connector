@@ -25,7 +25,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime
 
-from quickbooks_connector import qb_deleted, qb_entity_map, qb_issues, qb_push_registry, qb_refs
+from quickbooks_connector import qb_entity_map, qb_issues, qb_push_registry, qb_refs
+from quickbooks_connector.pull import deleted as qb_deleted
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 DOCTYPE = "Payment Entry"
@@ -143,7 +144,7 @@ def push(payment_entry, api=None):
 			pe.name, pe.company, settings.company)}
 	api = api or QuickBooksAPI()
 	try:
-		from quickbooks_connector import qb_deleted
+		from quickbooks_connector.pull import deleted as qb_deleted
 		from quickbooks_connector.payments import checks as qb_payment_checks
 
 		qb_payment_checks.check_before_push(pe)  # a QuickBooks rule: fail with the fix, no QuickBooks call
@@ -942,7 +943,7 @@ def _saved(pe, entity, saved, role):
 		pe.set(key, value)
 	qb_entity_map.record(DOCTYPE, pe.name, entity, saved, "Push", origin="ERPNext", role=role)
 	if role == "Main":
-		from quickbooks_connector import qb_deleted
+		from quickbooks_connector.pull import deleted as qb_deleted
 
 		qb_deleted.after_push(DOCTYPE, pe.name, entity, saved)
 
@@ -960,7 +961,7 @@ def _resend_deduction(pe, api, settings):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_deleted
+	from quickbooks_connector.pull import deleted as qb_deleted
 	from quickbooks_connector.masters import ensure as qb_masters
 
 	row = qb_entity_map.for_document(DOCTYPE, pe.name, role="Deduction")

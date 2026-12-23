@@ -65,7 +65,7 @@ def _new_record_on_amend(doc):
     Returns:
         bool
     """
-    from quickbooks_connector import qb_deleted
+    from quickbooks_connector.pull import deleted as qb_deleted
     from quickbooks_connector.sales import sales_receipt_push as qb_sales_receipt_push
 
     original = frappe.db.get_value("Sales Invoice", doc.amended_from, "quickbooks_entity")

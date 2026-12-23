@@ -185,7 +185,7 @@ def pull_deleted_and_voided(ctx, since):
 	Voided invoices are handled here too in case the query missed them.
 	A deleted or voided record owned by a document made in ERPNext goes to
 	qb_deleted."""
-	from quickbooks_connector import qb_deleted
+	from quickbooks_connector.pull import deleted as qb_deleted
 
 	response = ctx.api.make_request(
 		"cdc", params={"entities": ",".join(pull_specs.PULL_ORDER), "changedSince": pull_fetch.qbo_datetime(since), "minorversion": MINOR_VERSION}

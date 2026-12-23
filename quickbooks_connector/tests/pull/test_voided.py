@@ -12,7 +12,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_deleted as qd
+from quickbooks_connector.pull import deleted as qd
 from quickbooks_connector.payments import push as pp
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import run as pull_run

@@ -37,7 +37,7 @@ def manual_create_credit_memo(sales_invoice_name):
             except qb_sales_receipt_push.NotSupported as e:
                 invoice_push._mark_sales_invoice_sync_error(si, str(e))
                 return {"success": False, "error": str(e)}
-        from quickbooks_connector import qb_deleted
+        from quickbooks_connector.pull import deleted as qb_deleted
 
         qb_deleted.prepare_resend(si)  # deleted in QuickBooks: sent again
 

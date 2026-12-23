@@ -39,7 +39,7 @@ def manual_create_vendor_credit(purchase_invoice_name):
             except qb_purchase_push.NotSupported as e:
                 bill_push._mark_purchase_invoice_sync_error(pi, str(e))
                 return {"success": False, "error": str(e)}
-        from quickbooks_connector import qb_deleted
+        from quickbooks_connector.pull import deleted as qb_deleted
 
         qb_deleted.prepare_resend(pi)  # deleted in QuickBooks: sent again
 

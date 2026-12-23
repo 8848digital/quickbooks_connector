@@ -262,7 +262,7 @@ class TestJournalEntry(unittest.TestCase):
 				mock.patch.object(jp.qb_entity_map, "record", side_effect=rows.record), \
 				mock.patch.object(jp.qb_entity_map, "for_document", side_effect=rows.for_document), \
 				mock.patch.object(frappe.db, "set_value"), \
-				mock.patch("quickbooks_connector.qb_deleted.after_push"), \
+				mock.patch("quickbooks_connector.pull.deleted.after_push"), \
 				mock.patch("quickbooks_connector.qb_refs.doc_number", return_value="JV-T31"), \
 				mock.patch("quickbooks_connector.qb_refs.private_note", return_value="ERPNext ACC-JV-T31"):
 			push_journal = getattr(jp, "_" + "_push_journal")

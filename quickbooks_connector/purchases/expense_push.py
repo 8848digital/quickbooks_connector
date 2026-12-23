@@ -158,7 +158,7 @@ def amend(pi, original_id, original_entity, api, create):
 	Returns:
 		dict: success, message and the QuickBooks id, or success False and the error.
 	"""
-	from quickbooks_connector import qb_deleted
+	from quickbooks_connector.pull import deleted as qb_deleted
 
 	entity = entity_of(pi)
 	found = api.make_request(f"{original_entity.lower()}/{original_id}", params={"minorversion": MINOR_VERSION},
