@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 23 Dec 2026: Same-name accounts match only an account of the same kind (0.10.1)
+
+- **Fixed:** QuickBooks can have several accounts with the same short name, for example *Truck:Depreciation* (fixed asset) and *Depreciation* (other expense), or an expense and an income *Plants and Soil*. The push took the first one, so `Depreciation - UTC` was linked to *Truck:Depreciation*. The pull put a QuickBooks line on an income *Plants and Soil* on the expense account `Plants and Soil - UTC`. Now the same-name match takes only an account of the same kind (asset, liability, equity, income, expense) and a top-level account first. When the ERPNext account with the name is of another kind, the pull uses (or creates) an account with the full QuickBooks name, for example `Truck Depreciation`. The Trial Balance Check uses the same rule. (#85)
+- **Repair:** `quickbooks_connector.repairs.issue_85_account_links.run` adds the Account Links of the same-name accounts, links `Depreciation - UTC` to *Depreciation*, and lists the documents on each account with the QuickBooks accounts on their lines. Dry run by default.
+
 ## 22 Dec 2026: Trial Balance and Profit and Loss check (0.10.0)
 
 - **New:** a read-only check of every account: the QuickBooks **Trial Balance** (as of a date) or **Profit and Loss** (a date range) against the ERPNext general ledger, per linked account, with the difference, its likely cause (unlinked account, stock and cost of goods sold owned by ERPNext, income account from the QuickBooks item, opening balances, exchange differences, records not synced) and the documents behind it. In the QuickBooks workspace as the report **Trial Balance Check**, and as the last block of `reconcile.run`. Large companies are read in parts, below the QuickBooks 400,000-cell report limit. See [Balance check](balance-check.md#4-trial-balance-and-profit-and-loss).

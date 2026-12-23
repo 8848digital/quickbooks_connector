@@ -43,6 +43,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, flt, get_last_day, getdate, today
 
+from quickbooks_connector import qb_accounts
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 TOLERANCE = 0.01
@@ -552,7 +553,7 @@ def erp_to_qbo(company, settings, qbo_accounts):
 	"""
 	The QuickBooks account of each ERPNext ledger account of the company:
 	Account Links, Entity Map, the Account's QuickBooks ID, then the same name
-	(only when one QuickBooks account has it).
+	(only when one QuickBooks account of the same kind has it).
 
 	Parameters:
 		company (str, required): ERPNext company.
@@ -563,7 +564,7 @@ def erp_to_qbo(company, settings, qbo_accounts):
 		dict: ERPNext account -> QuickBooks account Id.
 	"""
 	accounts = frappe.get_all("Account", filters={"company": company, "is_group": 0},
-		fields=["name", "account_name", "quickbooks_id"])
+		fields=["name", "account_name", "quickbooks_id", "root_type"])
 	names = {a.name for a in accounts}
 	links = {row.erpnext_account: str(row.qbo_account_id) for row in settings.get("account_links") or []
 		if row.erpnext_account in names and row.qbo_account_id}
@@ -576,7 +577,8 @@ def erp_to_qbo(company, settings, qbo_accounts):
 				by_name.setdefault(label.strip().lower(), set()).add(str(qbo["Id"]))
 	out = {}
 	for a in accounts:
-		same = by_name.get((a.account_name or "").strip().lower(), set())
+		same = {qbo_id for qbo_id in by_name.get((a.account_name or "").strip().lower(), set())
+			if qb_accounts.compatible(qbo_accounts[qbo_id], a.root_type)}
 		qbo_id = links.get(a.name) or mapped.get(a.name) or (str(a.quickbooks_id) if a.quickbooks_id else None) \
 			or (next(iter(same)) if len(same) == 1 else None)
 		if qbo_id and str(qbo_id) in qbo_accounts:
