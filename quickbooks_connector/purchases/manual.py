@@ -12,7 +12,7 @@ from quickbooks_connector.masters import classes as qb_classes
 from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.tax import totals as qb_totals
-from quickbooks_connector import qb_purchase_push
+from quickbooks_connector.purchases import expense_push as qb_purchase_push
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.core import push_state as push_state
 from quickbooks_connector.core import settings as core_settings
@@ -116,7 +116,7 @@ def manual_void_bill(purchase_invoice_name):
     bills, so this deletes it (see QB_CANCEL_OPERATION)."""
     try:
         pi = frappe.get_doc("Purchase Invoice", purchase_invoice_name)
-        from quickbooks_connector.qb_purchase_hooks import on_purchase_invoice_cancel
+        from quickbooks_connector.purchases.invoice_hooks import on_purchase_invoice_cancel
         on_purchase_invoice_cancel(pi)
         error = frappe.db.get_value("Purchase Invoice", purchase_invoice_name, "quickbooks_sync_error")
         if error:

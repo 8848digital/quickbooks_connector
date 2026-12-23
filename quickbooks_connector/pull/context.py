@@ -162,7 +162,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 		if entity in pull_specs.BANK_ENTITIES:
 			return frappe.get_attr(pull_specs.BANK_ENTITIES[entity])(self, record)
 		if entity == "Purchase":
-			from quickbooks_connector import qb_expenses
+			from quickbooks_connector.purchases import expense_pull as qb_expenses
 
 			return qb_expenses.apply_purchase(self, record)
 		if entity == "JournalEntry":

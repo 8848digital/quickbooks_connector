@@ -531,7 +531,8 @@ def _retry_bank_pull(ctx, issue):
 
 
 def _retry_push(issue):
-	from quickbooks_connector import qb_invoice_hooks, qb_purchase_hooks
+	from quickbooks_connector import qb_invoice_hooks
+	from quickbooks_connector.purchases import invoice_hooks as qb_purchase_hooks
 	from quickbooks_connector.purchases import bill_push as bill_push
 	from quickbooks_connector.purchases import manual as purchase_manual
 	from quickbooks_connector.sales import invoice_push as invoice_push
@@ -558,7 +559,7 @@ def _retry_push(issue):
 			qb_journal_push.push(doc.name)
 		return
 	if doctype == "Purchase Order":
-		from quickbooks_connector import qb_purchase_order_push
+		from quickbooks_connector.purchases import order_push as qb_purchase_order_push
 
 		if doc.docstatus == 2:
 			qb_purchase_order_push.remove_from_quickbooks(doc)

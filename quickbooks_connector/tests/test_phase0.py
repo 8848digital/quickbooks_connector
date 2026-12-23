@@ -153,7 +153,7 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 	def test_amended_bill_and_debit_note(self):
 		import frappe
 
-		from quickbooks_connector import qb_purchase_hooks as h
+		from quickbooks_connector.purchases import invoice_hooks as h
 
 		bill = frappe._dict(name="PINV-1-1", amended_from="PINV-1", is_return=0)
 		calls, _ = self._run(h.__name__, h.on_purchase_invoice_submit, bill, "148")
@@ -434,7 +434,7 @@ class TestAmendmentClearsCopiedFields(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import qb_purchase_hooks as h
+		from quickbooks_connector.purchases import invoice_hooks as h
 
 		doc = _Doc(doctype="Purchase Invoice", name="PINV-1-1", amended_from="PINV-1", is_return=0,
 			quickbooks_id="180", quickbooks_entity="Bill", quickbooks_sync_status="Deleted")

@@ -16,7 +16,7 @@ from quickbooks_connector.masters import classes as qb_classes
 from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.tax import totals as qb_totals
-from quickbooks_connector import qb_purchase_push
+from quickbooks_connector.purchases import expense_push as qb_purchase_push
 from quickbooks_connector import qb_push_registry
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.core import push_state as push_state
@@ -170,7 +170,7 @@ def create_qb_bill_from_purchase_invoice(pi, update=None):
 
         _mark_purchase_invoice_sync_success(pi, qb_bill_id, pi.name, entity)
         push_state._store_sync_token("Purchase Invoice", pi.name, qb_bill, entity)
-        from quickbooks_connector import qb_purchase_order_hooks
+        from quickbooks_connector.purchases import order_hooks as qb_purchase_order_hooks
 
         qb_purchase_order_hooks.after_invoice_change(pi)  # the QuickBooks PO's note names this bill
 

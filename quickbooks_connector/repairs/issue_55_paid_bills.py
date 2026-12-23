@@ -58,7 +58,7 @@ def plan(api):
 	Returns:
 		list: dicts with invoice, bill, total, balance, action (FIX or "skip") and reason.
 	"""
-	from quickbooks_connector import qb_purchase_push
+	from quickbooks_connector.purchases import expense_push as qb_purchase_push
 
 	out = []
 	for row in invoices():

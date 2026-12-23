@@ -13,8 +13,8 @@ import frappe
 from quickbooks_connector.core import cancel as qb_cancel
 from quickbooks_connector.purchases import bill_push as bill_push
 from quickbooks_connector.purchases import manual as purchase_manual
-from quickbooks_connector import qb_expenses
-from quickbooks_connector import qb_purchase_push as pp
+from quickbooks_connector.purchases import expense_pull as qb_expenses
+from quickbooks_connector.purchases import expense_push as pp
 from quickbooks_connector.tax import totals as qb_totals
 from quickbooks_connector.tests.utils import Capture, make_pi
 
@@ -207,7 +207,7 @@ class TestAmend(PushBase):
 	def setUp(self):
 		super().setUp()
 		# the messages are translated; translations read the (mocked) database
-		self.patch("quickbooks_connector.qb_purchase_push._", side_effect=lambda text: text)
+		self.patch("quickbooks_connector.purchases.expense_push._", side_effect=lambda text: text)
 
 	def amend(self, pi, original_entity, found=None):
 		def get_value(doctype, name=None, fieldname=None, *args, **kwargs):

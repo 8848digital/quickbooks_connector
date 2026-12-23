@@ -340,14 +340,14 @@ class TestPhase3Purchase(unittest.TestCase):
 				qb_accounts.parent_group(ctx, "Unknown Type")
 
 	def test_expense_payee_decides_document(self):
-		from quickbooks_connector import qb_expenses
+		from quickbooks_connector.purchases import expense_pull as qb_expenses
 
 		self.assertTrue(qb_expenses.wants_purchase_invoice({"EntityRef": {"type": "Vendor", "value": "1"}}))
 		self.assertFalse(qb_expenses.wants_purchase_invoice({"EntityRef": {"type": "Customer", "value": "1"}}))
 		self.assertFalse(qb_expenses.wants_purchase_invoice({}))
 
 	def test_expense_financial_changes(self):
-		from quickbooks_connector import qb_expenses
+		from quickbooks_connector.purchases import expense_pull as qb_expenses
 
 		pi = SimpleNamespace(doctype="Purchase Invoice", items=[SimpleNamespace(amount=70), SimpleNamespace(amount=45.5)],
 			grand_total=115.5, posting_date="2026-12-02")
@@ -361,7 +361,7 @@ class TestPhase3Purchase(unittest.TestCase):
 		self.assertIn("payee", qb_expenses.financial_changes(pi, record))
 
 	def test_foreign_currency_expense_journal_entry_balances(self):
-		from quickbooks_connector import qb_expenses
+		from quickbooks_connector.purchases import expense_pull as qb_expenses
 		from quickbooks_connector.masters import accounts as qb_accounts
 
 		currency = {"EUR Petty Cash": "EUR", "Meals": "USD", "Office": "USD"}
@@ -394,7 +394,7 @@ class TestPhase3Purchase(unittest.TestCase):
 			self.assertIn("total", qb_expenses.financial_changes(je, record))
 
 	def test_card_refund_journal_entry_is_reversed(self):
-		from quickbooks_connector import qb_expenses
+		from quickbooks_connector.purchases import expense_pull as qb_expenses
 		from quickbooks_connector.masters import accounts as qb_accounts
 
 		def get_cached_value(doctype, name, field):
@@ -416,7 +416,7 @@ class TestPhase3Purchase(unittest.TestCase):
 		self.assertEqual(qb_expenses.financial_changes(je, record), [])
 
 	def test_card_refund_to_vendor_is_a_paid_return(self):
-		from quickbooks_connector import qb_expenses
+		from quickbooks_connector.purchases import expense_pull as qb_expenses
 
 		ctx = mock.MagicMock()
 		built = SimpleNamespace(update=lambda d: None, run_method=lambda m: None, grand_total=-25, remarks=None)
@@ -852,7 +852,8 @@ class TestCopiedLinks(unittest.TestCase):
 			self.assertFalse(qb_issues.copied_link(self._doc()))
 
 	def test_retry_pushes_it_as_an_amendment(self):
-		from quickbooks_connector import qb_issues, qb_purchase_hooks
+		from quickbooks_connector import qb_issues
+		from quickbooks_connector.purchases import invoice_hooks as qb_purchase_hooks
 
 		doc = mock.MagicMock(doctype="Purchase Invoice", docstatus=1)
 		doc.get.side_effect = lambda k: {"amended_from": "PINV-16", "quickbooks_id": "180"}.get(k)

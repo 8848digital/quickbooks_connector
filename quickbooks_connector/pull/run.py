@@ -205,7 +205,7 @@ def pull_deleted_and_voided(ctx, since):
 						continue
 					if entity == "Purchase":
 						if deleted:
-							from quickbooks_connector import qb_expenses
+							from quickbooks_connector.purchases import expense_pull as qb_expenses
 
 							ctx.run_in_savepoint(entity, record, lambda r=record: qb_expenses.cancel_deleted(ctx, r),
 								operation="Delete")

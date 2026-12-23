@@ -157,7 +157,8 @@ class TestPullGuard(unittest.TestCase):
 		self.assertEqual(held, [False])
 
 	def test_linked_lookups_fall_back_to_the_entity_map(self):
-		from quickbooks_connector import qb_entity_map, qb_expenses
+		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.purchases import expense_pull as qb_expenses
 		from quickbooks_connector.journals import pull as qb_journal_pull
 
 		row = frappe._dict(status="Linked", reference_doctype="Journal Entry", reference_name="JE-X")

@@ -11,11 +11,13 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_issues, qb_purchase_order_hooks as hooks, qb_purchase_order_push as pop
+from quickbooks_connector import qb_issues
+from quickbooks_connector.purchases import order_hooks as hooks
+from quickbooks_connector.purchases import order_push as pop
 from quickbooks_connector.tax import totals as qb_totals
 
-M = "quickbooks_connector.qb_purchase_order_push"
-H = "quickbooks_connector.qb_purchase_order_hooks"
+M = "quickbooks_connector.purchases.order_push"
+H = "quickbooks_connector.purchases.order_hooks"
 
 
 class FakeAPI:

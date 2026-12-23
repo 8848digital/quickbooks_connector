@@ -10,7 +10,7 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector.journals import bank_journals as bj
-from quickbooks_connector import qb_expenses
+from quickbooks_connector.purchases import expense_pull as qb_expenses
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import specs as pull_specs
 from quickbooks_connector.payments import push as pp

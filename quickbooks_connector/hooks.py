@@ -69,8 +69,8 @@ doc_events = {
     },
     "Purchase Invoice": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
-        "on_submit": "quickbooks_connector.qb_purchase_hooks.on_purchase_invoice_submit",
-        "on_cancel": ["quickbooks_connector.qb_purchase_hooks.on_purchase_invoice_cancel", "quickbooks_connector.qb_deleted.on_cancel"]
+        "on_submit": "quickbooks_connector.purchases.invoice_hooks.on_purchase_invoice_submit",
+        "on_cancel": ["quickbooks_connector.purchases.invoice_hooks.on_purchase_invoice_cancel", "quickbooks_connector.qb_deleted.on_cancel"]
     },
     "Payment Entry": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
@@ -87,9 +87,9 @@ doc_events = {
     },
     "Purchase Order": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
-        "on_submit": "quickbooks_connector.qb_purchase_order_hooks.on_purchase_order_submit",
-        "on_cancel": "quickbooks_connector.qb_purchase_order_hooks.on_purchase_order_cancel",
-        "on_change": "quickbooks_connector.qb_purchase_order_hooks.on_purchase_order_change"
+        "on_submit": "quickbooks_connector.purchases.order_hooks.on_purchase_order_submit",
+        "on_cancel": "quickbooks_connector.purchases.order_hooks.on_purchase_order_cancel",
+        "on_change": "quickbooks_connector.purchases.order_hooks.on_purchase_order_change"
     },
     "Unreconcile Payment": {
         "on_submit": "quickbooks_connector.journals.hooks.on_unreconcile_submit"
