@@ -301,6 +301,7 @@ Also compare the **A/R** and **A/P Aging** totals. See the wiki page *Balance ch
 | `ERPNext 375.00 vs QuickBooks 158.50` | A credit or payment applied differently | Compare the applied payments and credits on both documents. Usually QuickBooks applied a credit automatically (turn that off, 1.2). |
 | Trial Balance ✗ with *not linked* | An account without an Account Link | Add the Account Link (2.3, 2.4), run again. |
 | Trial Balance ✗ with *records not synced yet* | Documents in one system only | Push or pull them (the lines below the account name them). |
+| Trial Balance ✗ with *booked on another account* | The document is in both systems, on different accounts | Compare the document's lines in both; fix the Account Link or the item / tax account. |
 | Trial Balance ✗ with *income account comes from the QuickBooks item* | QuickBooks item on another income account | Align the item's income account (2.4). |
 | Account ✗ (for example Undeposited Funds) | A bank movement in one system only, or a payment on another account | Pull; compare the QuickBooks register with ERPNext's General Ledger for that account; fix the Account Link (2.3). |
 | `[QuickBooks <name> #<id>, not in ERPNext]` | Party not imported | **Sync Customers / Sync Suppliers**, then pull again. |

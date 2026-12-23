@@ -55,6 +55,35 @@ def gl_report(rows):
 		{"Header": {"ColData": [{"value": "Checking", "id": "35"}]}, "Rows": {"Row": data}}]}}
 
 
+def parent_pl_report():
+	"""A ProfitAndLoss response as the sandbox returns a parent account: its own
+	amount in the section header, its sub-account as a row below."""
+	return {"Columns": {"Column": [{"ColTitle": "Account"}, {"ColTitle": "Total"}]}, "Rows": {"Row": [
+		{"Header": {"ColData": [{"value": "Expenses"}, {"value": ""}]}, "type": "Section", "Rows": {"Row": [
+			{"Header": {"ColData": [{"value": "Automobile", "id": "55"}, {"value": "179.36"}]}, "type": "Section",
+				"Rows": {"Row": [{"ColData": [{"value": "Fuel", "id": "56"}, {"value": "355.41"}], "type": "Data"}]},
+				"Summary": {"ColData": [{"value": "Total Automobile"}, {"value": "534.77"}]}},
+			{"Header": {"ColData": [{"value": "Job Materials", "id": "63"}, {"value": ""}]}, "type": "Section",
+				"Rows": {"Row": [{"ColData": [{"value": "Plants and Soil", "id": "66"}, {"value": "20.00"}],
+					"type": "Data"}]}}]}}]}}
+
+
+def parent_gl_report():
+	"""A GeneralLedger response for a parent account (Automobile), as the
+	sandbox returns it: its own rows in a section without a header, the
+	sub-account Fuel in its own section."""
+	def line(date, kind, txn, amount):
+		return {"ColData": [{"value": date}, {"value": kind, "id": txn}, {"value": ""}, {"value": "x"}, {"value": ""},
+			{"value": "Checking", "id": "35"}, {"value": amount}, {"value": "0"}], "type": "Data"}
+	titles = ["Date", "Transaction Type", "Num", "Name", "Memo/Description", "Split", "Amount", "Balance"]
+	return {"Columns": {"Column": [{"ColTitle": t} for t in titles]}, "Rows": {"Row": [
+		{"Header": {"ColData": [{"value": "Automobile"}]}, "type": "Section", "Rows": {"Row": [
+			{"type": "Section", "Rows": {"Row": [line("2026-12-01", "Expense", "601", "19.99")]},
+				"Summary": {"ColData": [{"value": "Total for Automobile"}]}},
+			{"Header": {"ColData": [{"value": "Fuel"}]}, "type": "Section",
+				"Rows": {"Row": [line("2026-12-02", "Check", "602", "54.55")]}}]}}]}}
+
+
 class FakeAPI:
 	"""Answers GET requests from a dict of endpoint -> response (or a function
 	of the params); any other method fails the test."""
@@ -88,6 +117,27 @@ class TestQuickBooksSide(unittest.TestCase):
 		accounts = {**ACCOUNTS, "86": {"Id": "86", "Name": "Discounts given", "Classification": "Revenue"}}
 		self.assertEqual(rtb.qbo_profit_and_loss(api, D(2026, 12, 1), D(2026, 12, 22), accounts),
 			{"79": -795.0, "86": 126.18, "7": 50.0})  # income is a credit, a discount given a debit
+
+	def test_profit_and_loss_reads_a_parent_account_from_its_header(self):
+		accounts = {"55": {"Id": "55", "Classification": "Expense"}, "56": {"Id": "56", "Classification": "Expense"},
+			"63": {"Id": "63", "Classification": "Expense"}, "66": {"Id": "66", "Classification": "Expense"}}
+		api = FakeAPI({"reports/ProfitAndLoss": parent_pl_report()})
+		self.assertEqual(rtb.qbo_profit_and_loss(api, D(2026, 1, 1), D(2026, 12, 23), accounts),
+			{"55": 179.36, "56": 355.41, "66": 20.0})  # Job Materials has no own amount: not listed
+
+	def test_general_ledger_of_a_parent_reads_only_its_own_rows(self):
+		api = FakeAPI({"reports/GeneralLedger": parent_gl_report()})
+		self.assertEqual(set(rtb.qbo_transactions(api, "55", D(2026, 12, 1), D(2026, 12, 23), name="Automobile")), {"601"})
+		self.assertEqual(set(rtb.qbo_transactions(api, "56", D(2026, 12, 1), D(2026, 12, 23), name="Fuel")), {"602"})
+		self.assertEqual(set(rtb.qbo_transactions(api, "55", D(2026, 12, 1), D(2026, 12, 23))), {"601", "602"})
+
+	def test_documents_read_the_account_by_its_own_name(self):
+		with mock.patch.object(rtb, "erp_vouchers", return_value={}), \
+				mock.patch.object(rtb, "qbo_transactions", return_value={}) as read, \
+				mock.patch.object(rtb, "qbo_ids_of", return_value={}), mock.patch.object(rtb, "docs_of_qbo", return_value={}):
+			rtb.documents(None, "US Test Co", {"qbo_id": "56", "qbo_account": "Automobile:Fuel", "erp_accounts": []},
+				D(2026, 12, 1), D(2026, 12, 23))
+		self.assertEqual(read.call_args.kwargs["name"], "Fuel")
 
 	def test_debit_sign_by_classification(self):
 		self.assertEqual([rtb.debit_sign(ACCOUNTS[i]) for i in ("35", "79", "80", "2", "95")], [1, -1, 1, -1, -1])
@@ -271,10 +321,12 @@ class TestCauses(unittest.TestCase):
 
 	def test_records_not_synced(self):
 		causes = self.cause({"erp_accounts": ["Ads - UTC"], "counts": {"erp_only": 2, "qbo_only": 1, "amount": 1,
-			"erpnext_only_type": 3}}, qbo_id="7")
+			"erpnext_only_type": 3, "erp_other_account": 4, "qbo_other_account": 5}}, qbo_id="7")
 		self.assertEqual(causes, ["2 ERPNext document(s) not in QuickBooks (records not synced yet)",
+			"4 ERPNext document(s) booked on another account in QuickBooks",
 			"3 ERPNext-only document(s): stock, revaluation, closing, assets",
-			"1 QuickBooks transaction(s) not in ERPNext (records not pulled yet)", "1 document(s) with a different amount"])
+			"1 QuickBooks transaction(s) not in ERPNext (records not pulled yet)",
+			"5 QuickBooks transaction(s) booked on another account in ERPNext", "1 document(s) with a different amount"])
 
 	def test_no_known_cause(self):
 		self.assertEqual(self.cause({"erp_accounts": ["Ads - UTC"]}, qbo_id="7"),
@@ -297,7 +349,8 @@ class TestDocuments(unittest.TestCase):
 				mock.patch.object(rtb, "docs_of_qbo", return_value={}):
 			docs, counts = rtb.documents(None, "US Test Co", {"qbo_id": "35", "erp_accounts": ["Checking - UTC"]},
 				D(2026, 12, 1), D(2026, 12, 22))
-		self.assertEqual(counts, {"erp_only": 2, "erpnext_only_type": 1, "qbo_only": 1, "amount": 1})
+		self.assertEqual(counts, {"erp_only": 1, "erp_other_account": 1, "erpnext_only_type": 1, "qbo_only": 1,
+			"qbo_other_account": 0, "amount": 1})
 		by_name = {(d["reference_name"] or d["qbo_txn"]): d for d in docs}
 		self.assertEqual(by_name["ACC-JV-1"]["side"], "Different amount")
 		self.assertEqual(by_name["ACC-PINV-9"]["note"], "not in QuickBooks")
@@ -305,6 +358,18 @@ class TestDocuments(unittest.TestCase):
 		self.assertEqual(by_name["MAT-STE-1"]["note"], "never sent to QuickBooks")
 		self.assertEqual((by_name["400"]["side"], by_name["400"]["note"]), ("QuickBooks only", "not in ERPNext (not pulled yet)"))
 		self.assertNotIn("ACC-PAY-1", by_name)  # same amount in both
+
+	def test_a_document_in_erpnext_on_another_account_is_not_called_not_pulled(self):
+		qbo = {"93": {"type": "Invoice", "id": "93", "date": "2026-12-01", "number": "1001", "amount": -38.4}}
+		ref = frappe._dict(reference_doctype="Sales Invoice", reference_name="ACC-SINV-4")
+		with mock.patch.object(rtb, "erp_vouchers", return_value={}), \
+				mock.patch.object(rtb, "qbo_transactions", return_value=qbo), \
+				mock.patch.object(rtb, "qbo_ids_of", return_value={}), \
+				mock.patch.object(rtb, "docs_of_qbo", return_value={"93": ref}):
+			docs, counts = rtb.documents(None, "US Test Co", {"qbo_id": "7", "erp_accounts": ["Tax - UTC"]},
+				D(2026, 12, 1), D(2026, 12, 22))
+		self.assertEqual((counts["qbo_only"], counts["qbo_other_account"]), (0, 1))
+		self.assertEqual(docs[0]["note"], "Sales Invoice ACC-SINV-4 has no entry on this account")
 
 	def test_opposite_signs_on_a_document_are_a_difference(self):
 		erp = {("Journal Entry", "ACC-JV-7"): 100.0}  # a debit in ERPNext

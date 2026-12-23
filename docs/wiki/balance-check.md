@@ -152,9 +152,12 @@ Both sides are signed the same way, debit positive and credit negative, so incom
 | Exchange differences / foreign-currency account | Each system books its own exchange gain or loss and revaluation. | Expected; compare the account in its own currency in the **Accounts** check. |
 | N ERPNext document(s) not in QuickBooks | Documents on the account that were never pushed. | Push them, or open their Sync Issues. |
 | N QuickBooks transaction(s) not in ERPNext | Transactions on the account that were not pulled. | **Pull from QuickBooks**; check the Sync Dashboard. |
+| N ERPNext document(s) booked on another account in QuickBooks / N QuickBooks transaction(s) booked on another account in ERPNext | The document is in both systems, but on a different account in each (for example the tax or income account). | Open the document in both and compare the accounts of its lines; fix the Account Link, the item's accounts or the tax account. |
 | N document(s) with a different amount | In both systems, with another amount on this account. | Open both and compare the lines. |
 
 The documents are listed for the **From Date** to the as-of date (by default the fiscal year to date), at most 30 per account, largest first. A difference from an earlier year shows no documents: set an earlier **From Date**.
+
+A parent account (one with sub-accounts) is compared on its own amount, as in the Trial Balance; its sub-accounts have their own lines.
 
 QuickBooks reports stop at 400,000 cells. The document list reads the QuickBooks General Ledger month by month and splits a month in two when it is too large, so a busy company works too; it only takes longer.
 

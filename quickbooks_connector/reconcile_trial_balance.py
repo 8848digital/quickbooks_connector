@@ -213,6 +213,8 @@ def qbo_profit_and_loss(api, start, end, qbo_accounts):
 	Split in two when the report is too large.
 
 	Example: Sales 795.00 in the report -> -795.00; Advertising 50.00 -> 50.00.
+	A parent account with sub-accounts is a section: its own amount is in
+	the section header (Automobile 179.36), the sub-accounts are rows below.
 
 	Parameters:
 		api (QuickBooksAPI, required): QuickBooks client.
@@ -225,7 +227,7 @@ def qbo_profit_and_loss(api, start, end, qbo_accounts):
 	"""
 	out = {}
 	for data in report_parts(api, "ProfitAndLoss", {"summarize_column_by": "Total"}, start, end):
-		for cols in leaf_rows(data):
+		for cols in account_rows(data):
 			ref = cols[0]
 			if ref.get("id"):
 				qbo_id = str(ref["id"])
@@ -319,12 +321,76 @@ def leaf_rows(data):
 	return out
 
 
+def account_rows(data):
+	"""
+	The ColData lists of a report's account lines, at any depth: data rows,
+	and the headers of sections that are an account with its own amount
+	(a parent account in the Profit and Loss).
+
+	Parameters:
+		data (dict, required): The report response.
+
+	Returns:
+		list: ColData lists.
+	"""
+	out = []
+
+	def walk(rows):
+		for row in rows or []:
+			header = (row.get("Header") or {}).get("ColData") or []
+			if header and header[0].get("id") and value(header, 1) != "":
+				out.append(header)
+			if row.get("Rows"):
+				walk(row["Rows"].get("Row"))
+			elif row.get("ColData"):
+				out.append(row["ColData"])
+
+	walk((data.get("Rows") or {}).get("Row"))
+	return out
+
+
+def own_rows(data, name=None):
+	"""
+	The ColData lists of the General Ledger rows booked on the account
+	itself. The General Ledger of a parent account also lists its
+	sub-accounts, each in a section with the sub-account's name; the
+	parent's own rows are in a section without a header. A row belongs to
+	the nearest section with a header above it.
+
+	Example: the ledger of Automobile has its own rows (179.36) and a section
+	Fuel (355.41): only the 179.36 are kept.
+
+	Parameters:
+		data (dict, required): The General Ledger response.
+		name (str, optional): The account's own name (not the full name). All rows when empty.
+
+	Returns:
+		list: ColData lists.
+	"""
+	if not name:
+		return leaf_rows(data)
+	out = []
+	wanted = name.strip().lower()
+
+	def walk(rows, owner):
+		for row in rows or []:
+			header = (row.get("Header") or {}).get("ColData") or []
+			current = (value(header, 0) or "").strip().lower() if header else owner
+			if row.get("Rows"):
+				walk(row["Rows"].get("Row"), current)
+			elif row.get("ColData") and owner == wanted:
+				out.append(row["ColData"])
+
+	walk((data.get("Rows") or {}).get("Row"), None)
+	return out
+
+
 def value(cols, index):
 	"""The value of a report cell, "" when missing."""
 	return cols[index].get("value") or "" if index < len(cols) else ""
 
 
-def qbo_transactions(api, qbo_id, start, end, sign=1):
+def qbo_transactions(api, qbo_id, start, end, sign=1, name=None):
 	"""
 	The QuickBooks transactions on an account in a range (General Ledger),
 	read month by month, each month split when too large.
@@ -336,6 +402,8 @@ def qbo_transactions(api, qbo_id, start, end, sign=1):
 		end (date, required): Last day.
 		sign (int, optional): debit_sign() of the account: the General Ledger shows amounts in the
 			account's natural sign.
+		name (str, optional): The account's own name: only its own rows are read, not those of its
+			sub-accounts (own_rows). All rows when empty.
 
 	Returns:
 		dict: transaction Id -> {"type", "id", "date", "number", "amount"}; amount debit positive,
@@ -345,7 +413,7 @@ def qbo_transactions(api, qbo_id, start, end, sign=1):
 	for first, last in month_ranges(start, end):
 		for data in report_parts(api, "GeneralLedger", {"account": str(qbo_id)}, first, last):
 			index = column_index(data)
-			for cols in leaf_rows(data):
+			for cols in own_rows(data, name):
 				txn = cols[index["type"]] if index["type"] < len(cols) else {}
 				if not txn.get("id"):
 					continue  # Beginning Balance, totals
@@ -601,8 +669,10 @@ def causes(row, qbo_account, home, context):
 		out.append(_("round-off account: rounding is sent on documents but booked differently"))
 	counts = row.get("counts") or {}
 	for key, text in (("erp_only", _("{0} ERPNext document(s) not in QuickBooks (records not synced yet)")),
+			("erp_other_account", _("{0} ERPNext document(s) booked on another account in QuickBooks")),
 			("erpnext_only_type", _("{0} ERPNext-only document(s): stock, revaluation, closing, assets")),
 			("qbo_only", _("{0} QuickBooks transaction(s) not in ERPNext (records not pulled yet)")),
+			("qbo_other_account", _("{0} QuickBooks transaction(s) booked on another account in ERPNext")),
 			("amount", _("{0} document(s) with a different amount"))):
 		if counts.get(key):
 			out.append(text.format(counts[key]))
@@ -617,8 +687,10 @@ def causes(row, qbo_account, home, context):
 def documents(api, company, row, start, end, sign=1):
 	"""
 	The documents behind a difference in a range: ERPNext vouchers on the
-	row's accounts without a QuickBooks record, QuickBooks transactions on
-	the account not in ERPNext, and documents in both with another amount.
+	row's accounts not in QuickBooks or booked there on another account,
+	QuickBooks transactions on the account not in ERPNext or booked there on
+	another account, and documents in both with another amount. Only the
+	account's own QuickBooks rows are read, not those of its sub-accounts.
 	Both sides debit positive, compared with their sign: +100 against -100
 	is a difference of 200.
 
@@ -634,10 +706,12 @@ def documents(api, company, row, start, end, sign=1):
 		tuple: (list of documents, at most DOC_LIMIT, largest first; counts per kind).
 	"""
 	erp = erp_vouchers(company, row["erp_accounts"], start, end)
-	qbo = qbo_transactions(api, row["qbo_id"], start, end, sign) if row["qbo_id"] else {}
+	own_name = (row.get("qbo_account") or "").split(":")[-1]
+	qbo = qbo_transactions(api, row["qbo_id"], start, end, sign, name=own_name) if row["qbo_id"] else {}
 	qbo_of = qbo_ids_of(erp)
 	doc_of = docs_of_qbo(list(qbo))
-	out, counts = [], {"erp_only": 0, "erpnext_only_type": 0, "qbo_only": 0, "amount": 0}
+	out, counts = [], {"erp_only": 0, "erp_other_account": 0, "erpnext_only_type": 0, "qbo_only": 0,
+		"qbo_other_account": 0, "amount": 0}
 	seen = set()
 	for (doctype, name), amount in erp.items():
 		ids = qbo_of.get((doctype, name), set())
@@ -649,7 +723,7 @@ def documents(api, company, row, start, end, sign=1):
 				counts["amount"] += 1
 				out.append(doc_row("Different amount", doctype, name, on_account[0], amount, q))
 			continue
-		kind = "erpnext_only_type" if doctype in ERPNEXT_ONLY else "erp_only"
+		kind = "erpnext_only_type" if doctype in ERPNEXT_ONLY else ("erp_other_account" if ids else "erp_only")
 		counts[kind] += 1
 		note = _("never sent to QuickBooks") if kind == "erpnext_only_type" else (
 			_("in QuickBooks on another account ({0})").format(", ".join(sorted(ids))) if ids else _("not in QuickBooks"))
@@ -660,7 +734,7 @@ def documents(api, company, row, start, end, sign=1):
 		ref = doc_of.get(txn_id)
 		if ref and (ref.reference_doctype, ref.reference_name) in erp:
 			continue  # on another ERPNext account of the same document: counted above
-		counts["qbo_only"] += 1
+		counts["qbo_other_account" if ref else "qbo_only"] += 1
 		note = _("{0} {1} has no entry on this account").format(ref.reference_doctype, ref.reference_name) if ref \
 			else _("not in ERPNext (not pulled yet)")
 		out.append(doc_row(_("QuickBooks only"), ref.reference_doctype if ref else None,
