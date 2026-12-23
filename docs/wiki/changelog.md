@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 23 Dec 2026: Wiki publishes again (0.10.6)
+
+- **Fixed:** the wiki publish stopped at the 0.10.3 entry below: it linked to the go-live runbook, which is not a wiki page. The entry names the file instead. (#95)
+
 ## 23 Dec 2026: Classes stay on the right rows (0.10.5)
 
 - **Fixed:** a Sales Invoice with freight (or a rounding) pulled from QuickBooks put the class of each line on the item row before it: the freight line is a taxes-table row in ERPNext, not an item row. Example: ACC-SINV-2026-00352-4, *Cappuccino* on `Main - UTC` while its QuickBooks line has class *West*. Now each item row takes the class of its own line, the freight row the class of its charge line, and a class removed in QuickBooks gives the default cost center. (#93)
@@ -20,7 +24,7 @@ What changed in the connector, newest first.
 
 ## 23 Dec 2026: Go-live rule for sales tax and purchase tax accounts (0.10.3)
 
-- **Docs:** the [go-live runbook](../GO_LIVE_RUNBOOK.md) (2.4) asks for two separate ERPNext accounts: sales tax payable (a liability linked to the tax agency's QuickBooks account) and purchase tax (an expense, or in the item cost). One account for both can't match QuickBooks. (#89)
+- **Docs:** the go-live runbook (`docs/GO_LIVE_RUNBOOK.md`, 2.4) asks for two separate ERPNext accounts: sales tax payable (a liability linked to the tax agency's QuickBooks account) and purchase tax (an expense, or in the item cost). One account for both can't match QuickBooks. (#89)
 
 ## 23 Dec 2026: Purchase tax goes to the tax row's account (0.10.2)
 
