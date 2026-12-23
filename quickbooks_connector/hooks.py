@@ -64,8 +64,8 @@ doctype_list_js = {
 doc_events = {
     "Sales Invoice": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
-        "on_submit": "quickbooks_connector.qb_invoice_hooks.on_sales_invoice_submit",
-        "on_cancel": ["quickbooks_connector.qb_invoice_hooks.on_sales_invoice_cancel", "quickbooks_connector.qb_deleted.on_cancel"]
+        "on_submit": "quickbooks_connector.sales.invoice_hooks.on_sales_invoice_submit",
+        "on_cancel": ["quickbooks_connector.sales.invoice_hooks.on_sales_invoice_cancel", "quickbooks_connector.qb_deleted.on_cancel"]
     },
     "Purchase Invoice": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",

@@ -8,7 +8,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
-from quickbooks_connector import qb_sales_receipts
+from quickbooks_connector.sales import sales_receipt_pull as qb_sales_receipts
 from quickbooks_connector.masters import classes as qb_classes
 from quickbooks_connector.tax import masters as qb_tax_masters
 from quickbooks_connector.pull import documents as pull_docs

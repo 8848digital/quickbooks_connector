@@ -531,7 +531,7 @@ def _retry_bank_pull(ctx, issue):
 
 
 def _retry_push(issue):
-	from quickbooks_connector import qb_invoice_hooks
+	from quickbooks_connector.sales import invoice_hooks as qb_invoice_hooks
 	from quickbooks_connector.purchases import invoice_hooks as qb_purchase_hooks
 	from quickbooks_connector.purchases import bill_push as bill_push
 	from quickbooks_connector.purchases import manual as purchase_manual

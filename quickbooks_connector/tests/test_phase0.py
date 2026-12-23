@@ -115,13 +115,13 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 		return frappe._dict(name="SINV-1-1", amended_from="SINV-1", is_return=0, quickbooks_id=None, **kw)
 
 	def test_amended_invoice_updates_quickbooks_even_with_auto_off(self):
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
 		calls, _ = self._run(h.__name__, h.on_sales_invoice_submit, self._si(), "146", auto=0)
 		self.assertEqual(list(calls), ["amend_invoice"])
 
 	def test_amended_return_creates_new_credit_memo(self):
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
 		doc = self._si()
 		doc.is_return = 1
@@ -129,7 +129,7 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 		self.assertEqual(list(calls), ["credit_memo"])
 
 	def test_amendment_of_unsynced_invoice_follows_auto_setting(self):
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
 		calls, _ = self._run(h.__name__, h.on_sales_invoice_submit, self._si(), None, auto=0)
 		self.assertEqual(calls, {})
@@ -141,7 +141,7 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
 		with mock.patch("quickbooks_connector.sales.manual.manual_amend_invoice", return_value={"success": False, "error": "boom"}), \
 			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "log_error"):
@@ -458,7 +458,7 @@ class TestAmendmentClearsCopiedFields(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
 		doc = _Doc(doctype="Sales Invoice", name="SINV-1-1", amended_from="SINV-1", is_return=0)
 		with mock.patch.object(frappe, "db", mock.MagicMock()), \

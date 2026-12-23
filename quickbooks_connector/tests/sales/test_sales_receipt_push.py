@@ -14,11 +14,11 @@ import frappe
 from quickbooks_connector.core import cancel as qb_cancel
 from quickbooks_connector.sales import invoice_push as invoice_push
 from quickbooks_connector.sales import manual as sales_manual
-from quickbooks_connector import qb_invoice_hooks
-from quickbooks_connector import qb_sales_receipt_push as srp
+from quickbooks_connector.sales import invoice_hooks as qb_invoice_hooks
+from quickbooks_connector.sales import sales_receipt_push as srp
 from quickbooks_connector.tests.utils import Capture, make_si
 
-M = "quickbooks_connector.qb_sales_receipt_push"
+M = "quickbooks_connector.sales.sales_receipt_push"
 ACCOUNT_CURRENCY = {"Cash - TC": "USD", "Checking - TC": "USD", "Petty Cash EUR - TC": "EUR",
 	"Bank GBP - TC": "GBP"}
 

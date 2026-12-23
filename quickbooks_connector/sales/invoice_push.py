@@ -14,7 +14,7 @@ from quickbooks_connector.masters import classes as qb_classes
 from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.tax import totals as qb_totals
-from quickbooks_connector import qb_sales_receipt_push
+from quickbooks_connector.sales import sales_receipt_push as qb_sales_receipt_push
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.core import push_state as push_state
 from quickbooks_connector.core import settings as core_settings

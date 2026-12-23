@@ -293,7 +293,7 @@ class TestPushAgain(unittest.TestCase):
 			self.assertIsNone(pp.amended_original(frappe._dict(name="ACC-PAY-1-1", amended_from="ACC-PAY-1")))
 
 	def test_amendment_of_a_voided_invoice_gets_a_new_invoice(self):
-		from quickbooks_connector import qb_invoice_hooks
+		from quickbooks_connector.sales import invoice_hooks as qb_invoice_hooks
 
 		doc = frappe._dict(name="ACC-SINV-1-1", amended_from="ACC-SINV-1", is_pos=0, is_return=0)
 		with mock.patch.object(frappe.db, "get_value",

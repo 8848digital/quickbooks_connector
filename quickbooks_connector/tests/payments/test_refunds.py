@@ -15,7 +15,7 @@ from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import specs as pull_specs
 from quickbooks_connector.payments import push as pp
 from quickbooks_connector.payments import refund_push as rp
-from quickbooks_connector import qb_refund_receipts as rr
+from quickbooks_connector.sales import refund_receipts as rr
 from quickbooks_connector.tests.payments.test_push import make_pe, ref
 
 ACCOUNTS = {

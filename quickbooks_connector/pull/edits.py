@@ -8,7 +8,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_refund_receipts, qb_sales_receipts
+from quickbooks_connector.sales import refund_receipts as qb_refund_receipts
+from quickbooks_connector.sales import sales_receipt_pull as qb_sales_receipts
 from quickbooks_connector.pull import specs as pull_specs
 from quickbooks_connector.tax.totals import CHARGE_ITEM_PREFIX
 

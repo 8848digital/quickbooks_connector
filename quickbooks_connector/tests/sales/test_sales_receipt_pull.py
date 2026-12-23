@@ -12,7 +12,7 @@ import frappe
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import edits as pull_edits
 from quickbooks_connector.pull import specs as pull_specs
-from quickbooks_connector import qb_sales_receipts as sr
+from quickbooks_connector.sales import sales_receipt_pull as sr
 
 
 def receipt(**extra):

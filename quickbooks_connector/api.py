@@ -27,7 +27,7 @@ from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.tax import totals as qb_totals
 from quickbooks_connector.purchases import expense_push as qb_purchase_push
 from quickbooks_connector import qb_push_registry  # noqa: F401
-from quickbooks_connector import qb_sales_receipt_push  # noqa: F401
+from quickbooks_connector.sales import sales_receipt_push as qb_sales_receipt_push
 
 from quickbooks_connector.core.settings import (  # noqa: F401
 	get_settings,
