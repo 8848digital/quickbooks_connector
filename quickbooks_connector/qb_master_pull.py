@@ -9,7 +9,8 @@ What is applied
   document is renamed too only when "Rename ERPNext documents from
   QuickBooks" is on), BillAddr -> billing Address, ShipAddr -> shipping
   Address, GivenName / FamilyName / email / phone -> primary Contact, Term ->
-  Payment Terms Template, Active -> Disabled.
+  Payment Terms Template, Active -> Disabled; a vendor's 1099 flag and tax
+  ID (never a masked one: masters.contractor, #97).
 - Item: Name -> item_name (the Item Code is renamed only with the same
   setting), Description, UnitPrice -> standard selling Item Price, Active,
   and for an item made in QuickBooks IncomeAccountRef -> the Item Default
@@ -33,6 +34,7 @@ from frappe import _
 from frappe.utils import cint, flt, strip_html
 
 from quickbooks_connector import qb_master_sync as ms
+from quickbooks_connector.masters import contractor
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 DOCTYPES = {"Customer": "Customer", "Vendor": "Supplier", "Item": "Item"}
@@ -160,6 +162,8 @@ def __apply(entity, doc, record, keys=None, origin=None):
 		doc = __rename(doc, record.get("DisplayName"), spec.name_field, doc.get(spec.name_field))
 	if want("active"):
 		doc.disabled = 0 if record.get("Active", True) else 1
+	if entity == "Vendor":
+		contractor.apply_pulled(doc, record, want)
 	if want("terms"):
 		__terms(doc, spec, entity, record)
 	__save(doc)

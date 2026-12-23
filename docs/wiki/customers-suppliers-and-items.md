@@ -44,7 +44,7 @@ Edits of a linked record are sent when you save it, after a **Rename**, and (in 
 | Record | Sent to QuickBooks |
 |---|---|
 | Customer | Customer Name (also after **Rename**), primary contact (first and last name, email, mobile number), billing address, shipping address, **Payment Terms Template** (as a QuickBooks Term), Disabled (inactive) |
-| Supplier | Supplier Name (also after **Rename**), primary contact, billing address, Payment Terms Template, Disabled. A QuickBooks vendor has no shipping address. |
+| Supplier | Supplier Name (also after **Rename**), primary contact, billing address, Payment Terms Template, Disabled, **Is IRS 1099 reporting required for supplier?** (as *Track payments for 1099*) and **Tax ID** (only when it changed: see [1099 contractors](#6-1099-contractors)). A QuickBooks vendor has no shipping address. |
 | Item | Item Code (also after **Rename**) as the QuickBooks Name, description, the price in the **selling** price list in the company currency as the sales price, the price in the **buying** price list in the company currency as the cost, Disabled |
 
 - **Shipping address:** the address with **Preferred Shipping Address** ticked, else an address of type *Shipping*.
@@ -79,6 +79,7 @@ QuickBooks won't make a customer or vendor inactive while it has an open balance
 | First / last name, email, phone | The primary **Contact** (updated, or created) |
 | Terms | **Payment Terms Template** with the same name (created if missing) |
 | Active | Disabled |
+| Track payments for 1099, Tax ID (vendors) | Is IRS 1099 reporting required, Tax ID (never a masked tax ID: see [1099 contractors](#6-1099-contractors)) |
 | Item Name | Item Name. The **Item Code** is renamed only with the same setting. |
 | Item description, sales price | Description; the price in the selling price list in the company currency |
 
@@ -96,6 +97,31 @@ If a record changed in ERPNext **and** in QuickBooks since the last sync, the sy
 A Sync Issue with error type **Conflict** keeps both versions in its details. It stays open until you mark it resolved.
 
 **Example:** customer `Bay Gardens` was created in ERPNext. Someone changes its phone in QuickBooks, and before the next pull someone else changes its contact's mobile number in ERPNext. On save, QuickBooks gets the ERPNext number and a Conflict issue shows both numbers.
+
+## 6. 1099 contractors
+
+In QuickBooks a contractor is a vendor with **Track payments for 1099** ticked and a tax ID. In ERPNext it is a Supplier with **Is IRS 1099 reporting required for supplier?** ticked and a **Tax ID**. The two pairs follow each other both ways, with the rules of sections 3 to 5.
+
+| ERPNext Supplier | QuickBooks Vendor |
+|---|---|
+| Is IRS 1099 reporting required for supplier? | Track payments for 1099 |
+| Tax ID | Business ID No. / Social Security No. (tax ID) |
+
+- **QuickBooks hides the tax ID.** When it is read, QuickBooks shows only the last digits (for example `XXXXXX6789`). The connector never writes such a value into ERPNext. When the tax ID changes in QuickBooks, ERPNext keeps its value and the supplier gets a comment with the digits QuickBooks shows: enter the new tax ID in ERPNext.
+- **The full tax ID is sent only when it changed in ERPNext**, and when a new vendor is created. The connector does not store the tax ID: the sync remembers only a fingerprint of it.
+- A supplier made from a QuickBooks vendor gets the 1099 tick. It gets the tax ID only if QuickBooks returned it in full.
+- The 1099 field comes with ERPNext's United States regional setup (a company in the United States). Without it, only the tax ID is synced.
+- **1099 forms are filed in QuickBooks** (Expenses > Contractors > Prepare 1099s). The QuickBooks API has no 1099 forms and no 1099 account mapping. Pay contractors as usual: bills, bill payments and expenses are synced.
+
+### Example
+
+1. Open Supplier **Greenleaf Nursery** (linked to QuickBooks).
+2. Tick **Is IRS 1099 reporting required for supplier?** and enter **Tax ID** `12-3456789`.
+3. Click **Save**.
+
+**Expected result**
+- **QuickBooks:** the vendor has **Track payments for 1099** ticked, and its tax ID ends in `6789`.
+- Saving the supplier again without a change sends nothing.
 
 ## Related topics
 
