@@ -452,6 +452,15 @@ class TestDocuments(unittest.TestCase):
 		self.assertEqual({k: v.reference_name for k, v in found.items()}, {("Invoice", "74"): "SI-74",
 			("Payment", "74"): "JV-74"})
 
+	def test_zero_documents_are_not_differences(self):
+		qbo = {("Invoice", "190"): {"type": "Invoice", "id": "190", "date": "2026-12-01", "number": "", "amount": 0.0}}
+		with mock.patch.object(rtb, "erp_vouchers", return_value={("Journal Entry", "JV-0"): 0.0}), \
+				mock.patch.object(rtb, "qbo_transactions", return_value=qbo), \
+				mock.patch.object(rtb, "qbo_ids_of", return_value={}), mock.patch.object(rtb, "docs_of_qbo", return_value={}):
+			docs, counts = rtb.documents(None, "US Test Co", {"qbo_id": "84", "erp_accounts": ["Debtors - UTC"]},
+				D(2026, 12, 1), D(2026, 12, 22))
+		self.assertEqual((docs, sum(counts.values())), ([], 0))
+
 	def test_list_is_capped_largest_first(self):
 		erp = {("Journal Entry", f"JV-{i}"): float(i) for i in range(1, 50)}
 		with mock.patch.object(rtb, "erp_vouchers", return_value=erp), \

@@ -807,7 +807,8 @@ def statement_mismatch(qbo_account, erp_accounts):
 
 def documents(api, company, row, start, end, sign=1, qbo=None):
 	"""
-	The documents behind a difference in a range: ERPNext vouchers on the
+	The documents behind a difference in a range (documents that are zero on
+	the account, such as voided ones, are left out): ERPNext vouchers on the
 	row's accounts not in QuickBooks or booked there on another account,
 	QuickBooks transactions on the account not in ERPNext or booked there on
 	another account, and documents in both with another amount. Only the
@@ -851,6 +852,8 @@ def documents(api, company, row, start, end, sign=1, qbo=None):
 				counts["amount"] += 1
 				out.append(doc_row("Different amount", doctype, name, on_account[0], amount, q))
 			continue
+		if abs(amount) <= TOLERANCE:
+			continue  # nets to zero on the account: no difference
 		kind = "erpnext_only_type" if doctype in ERPNEXT_ONLY else ("erp_other_account" if ids else "erp_only")
 		counts[kind] += 1
 		note = _("never sent to QuickBooks") if kind == "erpnext_only_type" else (
@@ -858,8 +861,8 @@ def documents(api, company, row, start, end, sign=1, qbo=None):
 			if ids else _("not in QuickBooks"))
 		out.append(doc_row(_("ERPNext only"), doctype, name, None, amount, 0.0, note))
 	for key, txn in qbo.items():
-		if key in seen:
-			continue
+		if key in seen or abs(txn["amount"]) <= TOLERANCE:
+			continue  # matched above, or $0 (voided, a $0 link payment): no difference
 		ref = doc_of.get(key)
 		if ref and (ref.reference_doctype, ref.reference_name) in erp:
 			continue  # on another ERPNext account of the same document: counted above
