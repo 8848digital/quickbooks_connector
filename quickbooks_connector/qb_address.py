@@ -101,7 +101,7 @@ def normalize_country(value, settings=None):
 
 def subdivision_code(state, settings):
 	"""CountrySubDivisionCode for an outbound address: US codes, UK unchanged."""
-	from quickbooks_connector.qb_tax import is_us
+	from quickbooks_connector.tax.payloads import is_us
 
 	return us_state_code(state) if is_us(settings) else state
 

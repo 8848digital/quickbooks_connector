@@ -8,7 +8,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, get_datetime, now_datetime
 
-from quickbooks_connector import qb_tax_masters
+from quickbooks_connector.tax import masters as qb_tax_masters
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import fetch as pull_fetch
 from quickbooks_connector.pull import run as pull_run

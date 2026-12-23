@@ -10,7 +10,7 @@ from frappe.utils import flt, getdate
 
 from quickbooks_connector import qb_refund_receipts, qb_sales_receipts
 from quickbooks_connector.pull import specs as pull_specs
-from quickbooks_connector.qb_totals import CHARGE_ITEM_PREFIX
+from quickbooks_connector.tax.totals import CHARGE_ITEM_PREFIX
 
 
 def _money(value):
@@ -112,7 +112,7 @@ def _erp_charges(doc, spec):
 	Returns:
 		list: The amounts.
 	"""
-	from quickbooks_connector import qb_totals
+	from quickbooks_connector.tax import totals as qb_totals
 
 	amounts = [_money(r.amount) for r in doc.items if str(r.item_code or "").startswith(CHARGE_ITEM_PREFIX)]
 	if not getattr(doc, "taxes", None) and not flt(getattr(doc, "rounding_adjustment", 0)) \
@@ -157,7 +157,7 @@ def erp_tax(doc):
 	Returns:
 		float: The tax.
 	"""
-	from quickbooks_connector import qb_totals
+	from quickbooks_connector.tax import totals as qb_totals
 
 	if not getattr(doc, "taxes", None) or not extras_pushed():
 		return _money(doc.total_taxes_and_charges)
@@ -194,7 +194,7 @@ def extras_pushed():
 	Returns:
 		bool: True for the US region.
 	"""
-	from quickbooks_connector import qb_totals
+	from quickbooks_connector.tax import totals as qb_totals
 	from quickbooks_connector.core.settings import get_settings
 
 	return qb_totals.applies(get_settings())
@@ -218,7 +218,7 @@ def _us_purchase_tax_lines(doc, record, spec, qbo_tax):
 	Returns:
 		list: The QuickBooks lines (empty when none).
 	"""
-	from quickbooks_connector.qb_tax import PURCHASE_TAX_LINE
+	from quickbooks_connector.tax.payloads import PURCHASE_TAX_LINE
 
 	if spec.selling or qbo_tax or not _money(doc.total_taxes_and_charges):
 		return []

@@ -162,7 +162,8 @@ def sync_status_in_background(purchase_order):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_issues, qb_purchase_order_push, qb_push_lock, qb_totals
+	from quickbooks_connector import qb_issues, qb_purchase_order_push, qb_push_lock
+	from quickbooks_connector.tax import totals as qb_totals
 
 	try:
 		qb_purchase_order_push.sync_status(purchase_order)

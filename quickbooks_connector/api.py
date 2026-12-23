@@ -20,7 +20,9 @@ from urllib.parse import urlencode, quote  # noqa: F401
 import secrets  # noqa: F401
 from datetime import timedelta  # noqa: F401
 from frappe.utils import cint, flt  # noqa: F401
-from quickbooks_connector import qb_address, qb_classes, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_refs, qb_tax, qb_totals  # noqa: F401
+from quickbooks_connector import qb_address, qb_classes, qb_currency, qb_entity_map, qb_issues, qb_masters, qb_refs
+from quickbooks_connector.tax import payloads as qb_tax
+from quickbooks_connector.tax import totals as qb_totals
 from quickbooks_connector import qb_purchase_push  # noqa: F401
 from quickbooks_connector import qb_push_registry  # noqa: F401
 from quickbooks_connector import qb_sales_receipt_push  # noqa: F401

@@ -11,7 +11,9 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime, getdate
 
-from quickbooks_connector import qb_classes, qb_currency, qb_issues, qb_masters, qb_refs, qb_tax, qb_totals
+from quickbooks_connector import qb_classes, qb_currency, qb_issues, qb_masters, qb_refs
+from quickbooks_connector.tax import payloads as qb_tax
+from quickbooks_connector.tax import totals as qb_totals
 from quickbooks_connector import qb_purchase_push
 from quickbooks_connector import qb_push_registry
 from quickbooks_connector.core import client as core_client

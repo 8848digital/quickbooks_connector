@@ -490,7 +490,7 @@ def is_charge_line(line):
 	Returns:
 		bool
 	"""
-	from quickbooks_connector.qb_totals import CHARGE_ITEM_PREFIX
+	from quickbooks_connector.tax.totals import CHARGE_ITEM_PREFIX
 
 	if line.get("DetailType") != "SalesItemLineDetail":
 		return False
@@ -512,7 +512,7 @@ def _charge_pairs(doc, lines):
 	Returns:
 		list
 	"""
-	from quickbooks_connector import qb_totals
+	from quickbooks_connector.tax import totals as qb_totals
 
 	if not lines:
 		return []
@@ -724,7 +724,8 @@ def _line_tax_rows(doc, settings):
 	Returns:
 		list
 	"""
-	from quickbooks_connector import qb_tax, qb_totals
+	from quickbooks_connector.tax import payloads as qb_tax
+	from quickbooks_connector.tax import totals as qb_totals
 
 	if not settings or not doc.get("taxes") or not qb_totals.applies(settings):
 		return []

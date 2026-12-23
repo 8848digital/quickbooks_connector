@@ -432,7 +432,7 @@ class TestPhase3Purchase(unittest.TestCase):
 		self.assertEqual(qb_expenses.financial_changes(pi, record), [])
 
 	def test_purchase_line_item_or_account(self):
-		from quickbooks_connector import qb_tax
+		from quickbooks_connector.tax import payloads as qb_tax
 
 		row = SimpleNamespace(item_code="HOSE", qty=2, amount=36)
 		item = qb_tax.purchase_line(row, "80", None, 36.0, "d", item_id="55")

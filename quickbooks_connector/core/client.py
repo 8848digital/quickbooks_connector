@@ -13,7 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
-from quickbooks_connector import qb_tax
+from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.core import oauth as core_oauth
 from quickbooks_connector.core import settings as core_settings
 from quickbooks_connector.core import sync_log as sync_log

@@ -7,7 +7,7 @@ rate and tax account, found or created (a part of PullContext)."""
 import frappe
 from frappe import _
 
-from quickbooks_connector import qb_tax_masters
+from quickbooks_connector.tax import masters as qb_tax_masters
 from quickbooks_connector.pull import specs as pull_specs
 from quickbooks_connector.qb_constants import MINOR_VERSION
 

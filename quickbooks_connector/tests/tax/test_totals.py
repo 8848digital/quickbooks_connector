@@ -23,7 +23,7 @@ from quickbooks_connector.purchases import bill_push as bill_push
 from quickbooks_connector.purchases import manual as purchase_manual
 from quickbooks_connector.sales import invoice_push as invoice_push
 from quickbooks_connector.sales import manual as sales_manual
-from quickbooks_connector import qb_totals
+from quickbooks_connector.tax import totals as qb_totals
 from quickbooks_connector.tests.utils import FREIGHT_ACCOUNT, TAX_ACCOUNT, Capture, make_pi, make_settings, make_si
 
 US = dict(qb_region="US", us_uses_ast=1, us_sales_tax_code="5")
@@ -114,7 +114,7 @@ class PushBase(unittest.TestCase):
 				{"Id": {ROUND_OFF: "91", WRITE_OFF: "92", FREIGHT_ACCOUNT: "93"}.get(acc, "94")}),
 			"frappe.get_cached_value": dict(side_effect=lambda dt, name, field=None:
 				{"round_off_account": ROUND_OFF, "default_currency": "USD"}.get(field)),
-			"quickbooks_connector.qb_totals.charge_item": dict(return_value="95"),
+			"quickbooks_connector.tax.totals.charge_item": dict(return_value="95"),
 		}
 		for target, kwargs in patches.items():
 			p = mock.patch(target, **kwargs)

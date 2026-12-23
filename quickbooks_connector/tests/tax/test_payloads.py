@@ -4,14 +4,13 @@ QuickBooks is never called: see tests/utils.py.
 """
 
 import json
-import os
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_tax
+from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.tests.utils import (
 	FREIGHT_ACCOUNT,
 	TAX_ACCOUNT,
@@ -288,7 +287,7 @@ class TestUSPayloads(unittest.TestCase):
 	def test_invoice_freight_only_is_untaxed(self):
 		# the freight goes as a non-taxable charge line (#50); no sales tax
 		doc = make_si(0, extra_taxes=[tax_row(0, 15.0, account=FREIGHT_ACCOUNT)])
-		with mock.patch("quickbooks_connector.qb_totals.charge_item", return_value="95"):
+		with mock.patch("quickbooks_connector.tax.totals.charge_item", return_value="95"):
 			payload = run_builder("invoice", doc, us_settings(us_uses_ast=1))
 		self.assertEqual(payload["Line"][0], us_sales_line("NON"))
 		self.assertEqual((payload["Line"][1]["Amount"], payload["Line"][1]["SalesItemLineDetail"]["TaxCodeRef"]),
@@ -580,12 +579,8 @@ class TestSettingDefaults(unittest.TestCase):
 	"""New fields must default to what getattr() fell back to before they existed."""
 
 	def test_defaults_match_old_fallbacks(self):
-		path = os.path.join(
-			os.path.dirname(qb_tax.__file__),
-			"quickbooks_connector",
-			"doctype",
-			"quickbooks_setting",
-			"quickbooks_setting.json",
+		path = frappe.get_app_path(
+			"quickbooks_connector", "quickbooks_connector", "doctype", "quickbooks_setting", "quickbooks_setting.json"
 		)
 		with open(path) as f:
 			fields = {df["fieldname"]: df for df in json.load(f)["fields"]}

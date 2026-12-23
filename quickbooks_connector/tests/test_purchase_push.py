@@ -15,7 +15,7 @@ from quickbooks_connector.purchases import bill_push as bill_push
 from quickbooks_connector.purchases import manual as purchase_manual
 from quickbooks_connector import qb_expenses
 from quickbooks_connector import qb_purchase_push as pp
-from quickbooks_connector import qb_totals
+from quickbooks_connector.tax import totals as qb_totals
 from quickbooks_connector.tests.utils import Capture, make_pi
 
 ACCOUNT_CURRENCY = {"Cash - TC": "USD", "Checking - TC": "USD", "Visa - TC": "USD", "Bank EUR - TC": "EUR",

@@ -13,7 +13,8 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_issues, qb_totals
+from quickbooks_connector import qb_issues
+from quickbooks_connector.tax import totals as qb_totals
 
 SI = frappe._dict(doctype="Sales Invoice", name="SINV-1", grand_total=95.4, rounded_total=0)
 

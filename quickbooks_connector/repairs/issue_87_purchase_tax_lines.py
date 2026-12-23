@@ -71,7 +71,8 @@ def expected_lines(doc):
 	Returns:
 		list: (account, amount) tuples.
 	"""
-	from quickbooks_connector import qb_tax, qb_totals
+	from quickbooks_connector.tax import payloads as qb_tax
+	from quickbooks_connector.tax import totals as qb_totals
 
 	return [(row.account_head, qb_totals.charge_amount(row, doc)) for row in qb_tax.us_tax_rows(doc)
 		if qb_totals.charge_amount(row, doc) and getattr(row, "category", None) != "Valuation"]
@@ -120,7 +121,7 @@ def tax_lines(record):
 	Returns:
 		list: The lines.
 	"""
-	from quickbooks_connector.qb_tax import PURCHASE_TAX_LINE
+	from quickbooks_connector.tax.payloads import PURCHASE_TAX_LINE
 
 	return [line for line in record.get("Line") or [] if line.get("DetailType") == "AccountBasedExpenseLineDetail"
 		and (line.get("Description") or "").strip() == PURCHASE_TAX_LINE]
@@ -223,7 +224,8 @@ def fix(api, settings, step):
 	Returns:
 		dict: The QuickBooks record, its new SyncToken and the new lines.
 	"""
-	from quickbooks_connector import qb_entity_map, qb_totals
+	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.tax import totals as qb_totals
 	from quickbooks_connector.core.sync_log import log_action
 
 	entity = step["entity"]

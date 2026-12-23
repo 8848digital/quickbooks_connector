@@ -437,7 +437,7 @@ class TestPullChargeLines(ClassesBase):
 		qb_entity_map.record("Cost Center", self.east, "Class", "77", "Pull")
 		qb_entity_map.record("Cost Center", self.west, "Class", "78", "Pull")
 		self.ctx = SimpleNamespace(settings=ON, api=FakeApi(PER_LINE), company=TEST_COMPANY)
-		patcher = mock.patch("quickbooks_connector.qb_totals.charge_rows", side_effect=lambda doc: list(doc.taxes))
+		patcher = mock.patch("quickbooks_connector.tax.totals.charge_rows", side_effect=lambda doc: list(doc.taxes))
 		patcher.start()
 		self.addCleanup(patcher.stop)
 
@@ -489,7 +489,7 @@ class TestEditDetectionLines(ClassesBase):
 		self.east, self.west = make_cost_center("QBT East"), make_cost_center("QBT West")
 		qb_entity_map.record("Cost Center", self.east, "Class", "77", "Pull")
 		qb_entity_map.record("Cost Center", self.west, "Class", "78", "Pull")
-		patcher = mock.patch("quickbooks_connector.qb_totals.charge_rows", side_effect=lambda doc: list(doc.taxes))
+		patcher = mock.patch("quickbooks_connector.tax.totals.charge_rows", side_effect=lambda doc: list(doc.taxes))
 		patcher.start()
 		self.addCleanup(patcher.stop)
 
@@ -537,8 +537,8 @@ class TestEditDetectionLines(ClassesBase):
 		record = {"Line": [expense_line(100), expense_line(6)]}
 		record["Line"][0]["AccountBasedExpenseLineDetail"]["ClassRef"] = {"value": "77"}
 		record["Line"][1]["AccountBasedExpenseLineDetail"]["ClassRef"] = {"value": "78"}
-		with mock.patch("quickbooks_connector.qb_totals.charge_rows", return_value=[]), \
-				mock.patch("quickbooks_connector.qb_tax.us_tax_rows", side_effect=lambda doc: list(doc.taxes)):
+		with mock.patch("quickbooks_connector.tax.totals.charge_rows", return_value=[]), \
+				mock.patch("quickbooks_connector.tax.payloads.us_tax_rows", side_effect=lambda doc: list(doc.taxes)):
 			self.assertEqual(qc.changes(bill, record, self.ctx()), [])
 
 

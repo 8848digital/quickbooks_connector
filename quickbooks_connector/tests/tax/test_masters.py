@@ -12,7 +12,7 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector import qb_entity_map
-from quickbooks_connector import qb_tax_masters as tm
+from quickbooks_connector.tax import masters as tm
 from quickbooks_connector.pull.context import PullContext
 from quickbooks_connector.tests.fixtures import TEST_ABBR, TEST_COMPANY
 
@@ -308,5 +308,5 @@ class TestScheduling(unittest.TestCase):
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=frappe._dict(is_connected=1)), \
 				mock.patch("frappe.only_for"), mock.patch("frappe.enqueue") as enqueue:
 			self.assertEqual(tm.start_sync(), {"queued": True})
-		self.assertEqual(enqueue.call_args.args[0], "quickbooks_connector.qb_tax_masters.run_job")
+		self.assertEqual(enqueue.call_args.args[0], "quickbooks_connector.tax.masters.run_job")
 		self.assertEqual(enqueue.call_args.kwargs["queue"], "long")

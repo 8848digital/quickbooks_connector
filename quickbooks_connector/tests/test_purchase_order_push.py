@@ -11,7 +11,8 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_issues, qb_purchase_order_hooks as hooks, qb_purchase_order_push as pop, qb_totals
+from quickbooks_connector import qb_issues, qb_purchase_order_hooks as hooks, qb_purchase_order_push as pop
+from quickbooks_connector.tax import totals as qb_totals
 
 M = "quickbooks_connector.qb_purchase_order_push"
 H = "quickbooks_connector.qb_purchase_order_hooks"
@@ -99,7 +100,7 @@ class Base(unittest.TestCase):
 				side_effect=lambda row: self.item_ids.get(row.item_code)),
 			"classes": mock.patch("quickbooks_connector.qb_classes.state", return_value=frappe._dict(
 				classes=False, class_per_line=False, class_per_txn=False, locations=False)),
-			"is_us": mock.patch("quickbooks_connector.qb_tax.is_us", return_value=True),
+			"is_us": mock.patch("quickbooks_connector.tax.payloads.is_us", return_value=True),
 			"get_value": mock.patch.object(frappe.db, "get_value", side_effect=self.get_value),
 			"set_value": mock.patch.object(frappe.db, "set_value"),
 			"cached": mock.patch.object(frappe, "get_cached_value", return_value="USD"),

@@ -12,9 +12,10 @@ from zoneinfo import ZoneInfo  # noqa: F401
 import frappe  # noqa: F401
 from frappe import _  # noqa: F401
 from frappe.utils import add_days, add_to_date, flt, get_datetime, get_system_timezone, getdate, now_datetime  # noqa: F401
-from quickbooks_connector import qb_classes, qb_refund_receipts, qb_sales_receipts, qb_tax_masters  # noqa: F401
+from quickbooks_connector import qb_classes, qb_refund_receipts, qb_sales_receipts
+from quickbooks_connector.tax import masters as qb_tax_masters
 from quickbooks_connector.qb_constants import MINOR_VERSION  # noqa: F401
-from quickbooks_connector.qb_totals import CHARGE_ITEM_PREFIX  # noqa: F401
+from quickbooks_connector.tax.totals import CHARGE_ITEM_PREFIX  # noqa: F401
 
 from quickbooks_connector.pull.specs import (  # noqa: F401
 	BANK_ENTITIES,

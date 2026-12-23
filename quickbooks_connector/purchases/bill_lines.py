@@ -8,7 +8,7 @@ import frappe
 from frappe.utils import flt
 from frappe.utils import strip_html
 
-from quickbooks_connector import qb_tax
+from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.qb_constants import MINOR_VERSION
 

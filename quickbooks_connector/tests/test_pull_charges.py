@@ -19,7 +19,7 @@ from unittest import mock
 import frappe
 from frappe.utils import flt, today
 
-from quickbooks_connector import qb_totals
+from quickbooks_connector.tax import totals as qb_totals
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import edits as pull_edits
 from quickbooks_connector.pull import specs as pull_specs

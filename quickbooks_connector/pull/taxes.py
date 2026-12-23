@@ -8,7 +8,7 @@ template."""
 import frappe
 from frappe.utils import flt
 
-from quickbooks_connector import qb_tax_masters
+from quickbooks_connector.tax import masters as qb_tax_masters
 from quickbooks_connector.pull import edits as pull_edits
 from quickbooks_connector.pull import specs as pull_specs
 
@@ -33,7 +33,7 @@ def keep_erpnext_taxes(doc, original, record):
 	Returns:
 		bool: True when the ERPNext taxes were kept.
 	"""
-	from quickbooks_connector import qb_totals
+	from quickbooks_connector.tax import totals as qb_totals
 
 	if not original.get("taxes"):
 		return False

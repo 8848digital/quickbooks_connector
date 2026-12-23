@@ -114,7 +114,9 @@ def build_payload(po, api, settings):
 	Returns:
 		dict: The payload (without Id / SyncToken).
 	"""
-	from quickbooks_connector import qb_classes, qb_currency, qb_masters, qb_tax, qb_totals
+	from quickbooks_connector import qb_classes, qb_currency, qb_masters
+	from quickbooks_connector.tax import payloads as qb_tax
+	from quickbooks_connector.tax import totals as qb_totals
 	from quickbooks_connector.purchases.bill_lines import _purchase_row_line, get_qb_expense_account_id
 
 	qb_masters.ensure_purchase_masters(po, api)

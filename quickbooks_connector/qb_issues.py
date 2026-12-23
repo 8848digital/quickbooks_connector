@@ -292,9 +292,9 @@ def _totals():
 	The qb_totals module (imported late: it imports this module's callers).
 
 	Returns:
-		module: quickbooks_connector.qb_totals.
+		module: quickbooks_connector.tax.totals.
 	"""
-	from quickbooks_connector import qb_totals
+	from quickbooks_connector.tax import totals as qb_totals
 
 	return qb_totals
 
