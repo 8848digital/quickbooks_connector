@@ -33,6 +33,7 @@ All in `quickbooks_connector/` (Python package of the app).
 | `qb_sales_receipt_push.py` | Paid (POS) Sales Invoice → QuickBooks SalesReceipt: checks (one account, fully paid, no return, currency) and the payload changes on top of the invoice payload (`api.create_qb_invoice_from_sales_invoice`) | `is_sales_receipt`, `check`, `apply_to_payload` |
 | `qb_refund_receipts.py` | QuickBooks RefundReceipt → credit note + refund Payment Entry | `make_refund_payment`, `amend`, `cancel_refunds` |
 | `qb_masters.py` | Customer / Supplier / Item linking and creation | `ensure_master`, `find_qb_id`, `qb_name` |
+| `masters/contractor.py` | 1099 contractors: Supplier `irs_1099` and `tax_id` ↔ Vendor `Vendor1099` and `TaxIdentifier` (masked tax IDs are never written to ERPNext) | `erp_values`, `qbo_values`, `add_to_payload`, `apply_pulled`, `new_supplier_fields` |
 | `qb_master_push.py` | Supplier and Item edits → QuickBooks | `on_supplier_update`, `on_item_update`, `post_master` |
 | `qb_customer_hooks.py` | Customer edits → QuickBooks | `on_customer_update`, `sync_customer_to_qb` |
 | `qb_invoice_hooks.py` / `qb_purchase_hooks.py` | Sales / Purchase Invoice submit and cancel | `on_sales_invoice_submit`, `on_purchase_invoice_submit`, `…_cancel` |
@@ -48,6 +49,31 @@ All in `quickbooks_connector/` (Python package of the app).
 | `qb_entity_map.py` | Entity Map rows | `record`, `get`, `for_document`, `rows_for_document`, `is_own_push`, `set_status` |
 | `qb_issues.py` | Sync Issues, retries, dashboard data | `track_push`, `record_failure`, `resolve`, `retry_issue`, `retry_due`, `retry_all_failed` |
 | `reconcile.py` | Read-only open-balance check | `run` |
+
+### Code layout
+
+The top folder holds many long modules side by side. **New code goes into sub-packages by area.** Existing modules stay where they are until the refactor issue moves them (their dotted paths are used in `hooks.py`, scheduled jobs and saved settings, so they move with compatibility shims, in one PR of their own).
+
+| Package | Holds | Existing modules it will take (refactor) |
+|---|---|---|
+| `core/` | QuickBooks client, Entity Map, Sync Issues, push locks and registry, reference numbers, loop guard, addresses, currency | `api.py` (client and OAuth part), `qb_entity_map`, `qb_issues`, `qb_push_lock`, `qb_push_registry`, `qb_refs`, `qb_doc_hooks`, `qb_address`, `qb_currency`, `qb_constants`, `test_guard` |
+| `masters/` | Customer, supplier, item, **contractor**, **employee**, account, term, class and location sync | `qb_masters`, `qb_master_sync`, `qb_master_push`, `qb_master_pull`, `qb_terms`, `qb_item_accounts`, `qb_accounts`, `qb_classes` |
+| `tax/` | Sales tax and VAT payloads, tax masters, lines below the items (discount, charges, rounding, write-off) | `qb_tax`, `qb_tax_masters`, `qb_totals` |
+| `sales/` | Invoices, credit memos, sales receipts, refund receipts | `api.py` (invoice and credit memo push), `qb_invoice_hooks`, `qb_sales_receipts`, `qb_sales_receipt_push`, `qb_refund_receipts` |
+| `purchases/` | Bills, vendor credits, purchase orders, expenses | `api.py` (bill and vendor credit push), `qb_purchase_hooks`, `qb_purchase_push`, `qb_purchase_order_push`, `qb_purchase_order_hooks`, `qb_expenses` |
+| `payments/` | Payments, bill payments, credits, $0 links, refunds, transfers, card payments | `qb_payment_push`, `qb_payment_hooks`, `qb_payment_checks`, `qb_payments`, `qb_payment_relink`, `qb_payment_accounts`, `qb_credits`, `qb_links`, `qb_refund_push`, `qb_transfer_push`, `qb_bank_transfers` |
+| `journals/` | Journal entries and bank records pulled as journals | `qb_journal_push`, `qb_journal_pull`, `qb_journal_hooks`, `qb_journal_links`, `qb_bank_journals` |
+| `pull/` | The pull run, its context, scheduling, first import, deleted and voided records | `qb_pull`, `qb_deleted` |
+| `attachments/` | **Files attached to documents** (new) | — |
+| `reports/` | Balance checks, Trial Balance Check | `reconcile`, `reconcile_net`, `reconcile_accounts`, `reconcile_trial_balance` |
+
+Unchanged: `hooks.py`, `install.py`, `repairs/`, `docs_tools/`, and the Frappe module folder `quickbooks_connector/quickbooks_connector/` (DocTypes, reports, workspace).
+
+Rules for new code:
+
+- One responsibility per file, about 300 lines, never more than 400. Split by what the code does.
+- Tests mirror the package: `quickbooks_connector/tests/masters/test_contractor.py` tests `quickbooks_connector/masters/contractor.py`. Each test folder has an `__init__.py`.
+- An existing module calls into a new package with one line (for example `qb_master_sync.erp_values` adds `masters.contractor.erp_values`). The logic lives in the new file.
 
 ## 2. Hooks
 
