@@ -230,7 +230,21 @@ def customer_payload(doc, display, api):
 
 
 def vendor_payload(doc, display, api):
-	return _party_payload("Supplier", doc, display, api)
+	"""
+	The QuickBooks Vendor of a new supplier, with its 1099 flag and tax ID
+	(#97).
+
+	Parameters:
+		doc (Document, required): The Supplier.
+		display (str, required): The QuickBooks display name.
+		api (QuickBooksAPI, required): QuickBooks client.
+
+	Returns:
+		dict: The payload.
+	"""
+	from quickbooks_connector.masters import contractor
+
+	return contractor.add_to_payload(_party_payload("Supplier", doc, display, api), doc, lambda key: True)
 
 
 def item_payload(doc, display, api):

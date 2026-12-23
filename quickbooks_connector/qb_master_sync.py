@@ -8,7 +8,8 @@ What is sent
 - Customer / Supplier: display name (also after a document rename), primary
   contact (given / family name, email, phone), billing address, shipping
   address (customers only: a QuickBooks vendor has none), payment terms (Term,
-  created or linked by name) and Disabled -> inactive.
+  created or linked by name) and Disabled -> inactive. A supplier also sends
+  its 1099 flag and tax ID (masters.contractor, #97).
 - Item: Item Code (also after a rename) -> Name, description, standard
   selling price -> UnitPrice, standard buying price -> PurchaseCost, Disabled,
   and for an item made in ERPNext its income account -> IncomeAccountRef
@@ -40,6 +41,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, strip_html
 
+from quickbooks_connector.masters import contractor
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
 PARAMS = {"minorversion": MINOR_VERSION}
@@ -218,7 +220,7 @@ def __push(doc, spec, force):
 			__pull_later(spec.entity, doc.quickbooks_id)
 			return "conflict"
 		keys = None  # ERPNext wins: its whole version
-	payload = __payload(doc, spec, values, current, api, keys, origin=row.origin if row else None)
+	payload = __payload(doc, spec, values, current, api, keys, origin=row.origin if row else None, before=before)
 	saved, blocked = post_master(api, spec.entity, payload, doc)
 	qb_entity_map.record(doc.doctype, doc.name, spec.entity, saved, "Push")
 	set_snapshots(spec.entity, doc.quickbooks_id, values, saved)
@@ -229,7 +231,7 @@ def __push(doc, spec, force):
 	return "sent"
 
 
-def __payload(doc, spec, values, current, api, keys=None, origin=None):
+def __payload(doc, spec, values, current, api, keys=None, origin=None, before=None):
 	"""
 	The QuickBooks update: sparse for a customer / vendor, full for an item
 	(QuickBooks needs Name and Type on item updates). Only the fields in keys
@@ -244,6 +246,8 @@ def __payload(doc, spec, values, current, api, keys=None, origin=None):
 		keys (list, optional): The erp_values() keys to send.
 		origin (str, optional): Entity Map origin of the record. The income
 			account of an item is sent only for an item made in ERPNext (#91).
+		before (dict, optional): The ERPNext snapshot of the last sync; a
+			vendor's tax ID is sent only when it changed since (#97).
 
 	Returns:
 		dict: The payload.
@@ -290,6 +294,8 @@ def __payload(doc, spec, values, current, api, keys=None, origin=None):
 		payload["ShipAddr"] = values["ship"]
 	if want("terms"):
 		__add_terms(doc, spec, values, payload, api)
+	if spec.entity == "Vendor":
+		contractor.add_to_payload(payload, doc, want, before)
 	__check_currency(doc, spec, values, current)
 	return payload
 
@@ -405,6 +411,7 @@ def erp_values(doc):
 		"terms": doc.get("payment_terms") or "",
 		"disabled": bool(cint(doc.get("disabled"))),
 		"currency": doc.get("default_currency") or "",
+		**(contractor.erp_values(doc) if doc.doctype == "Supplier" else {}),
 	}
 
 
@@ -450,6 +457,7 @@ def qbo_values(entity, record):
 		"ship": address("ShipAddr"),
 		"terms": ((record.get("SalesTermRef") or record.get("TermRef")) or {}).get("value") or "",
 		"active": record.get("Active", True),
+		**(contractor.qbo_values(record) if entity == "Vendor" else {}),
 	}
 
 

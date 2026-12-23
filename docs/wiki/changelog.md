@@ -2,6 +2,11 @@
 
 What changed in the connector, newest first.
 
+## 23 Dec 2026: 1099 contractors (0.10.7)
+
+- **New:** a supplier's **Is IRS 1099 reporting required for supplier?** and **Tax ID** follow the QuickBooks vendor's **Track payments for 1099** and tax ID, both ways, with the same snapshots and conflict rule as the other supplier fields. QuickBooks shows only the last digits of a tax ID: a masked tax ID is never written to ERPNext, and a changed one leaves a comment on the supplier. The full tax ID is sent only when it changed in ERPNext. 1099 forms are filed in QuickBooks. See [Customers, suppliers and items](customers-suppliers-and-items.md#6-1099-contractors). (#97)
+- **Developers:** new code goes into sub-packages by area (`masters/`, `sales/`, `purchases/`, …): see [Developer reference](developer-reference.md#code-layout).
+
 ## 23 Dec 2026: Wiki publishes again (0.10.6)
 
 - **Fixed:** the wiki publish stopped at the 0.10.3 entry below: it linked to the go-live runbook, which is not a wiki page. The entry names the file instead. (#95)

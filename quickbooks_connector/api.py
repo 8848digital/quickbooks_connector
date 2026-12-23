@@ -1141,6 +1141,10 @@ def create_or_update_supplier(qb_vendor):
         if primary_email.get('Address'):
             supplier_data["email_id"] = primary_email.get('Address')
 
+        from quickbooks_connector.masters import contractor
+
+        supplier_data.update(contractor.new_supplier_fields(qb_vendor))
+
         primary_phone = qb_vendor.get('PrimaryPhone', {})
         if primary_phone.get('FreeFormNumber'):
             supplier_data["mobile_no"] = primary_phone.get('FreeFormNumber')
