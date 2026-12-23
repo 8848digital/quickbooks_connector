@@ -1,6 +1,6 @@
 """Read-only reconciliation of open balances, QuickBooks vs ERPNext.
 
-    bench --site <site> execute quickbooks_connector.reconcile.run
+    bench --site <site> execute quickbooks_connector.reports.reconcile.run
 
 1. Net balance per customer and per vendor, per currency: QuickBooks
    Customer / Vendor Balance against the ERPNext Payment Ledger (open
@@ -49,14 +49,14 @@ def run(company=None):
 	api = QuickBooksAPI()
 	home = frappe.get_cached_value("Company", company, "default_currency")
 	print(f"Balances, QuickBooks vs ERPNext · company {company} · read-only\n")
-	from quickbooks_connector.reconcile_net import compare_net
+	from quickbooks_connector.reports.net_balances import compare_net
 
 	summary = compare_net(api, company, home)
 	for label, entity, party_ref, doctype, party_doctype, party_field in SIDES:
 		qbo = _qbo_open(api, entity)
 		erp = _erp_open(doctype, party_field, company)
 		summary[label] = _compare(label, entity, party_ref, doctype, party_doctype, party_field, qbo, erp, home)
-	from quickbooks_connector.reconcile_accounts import compare_accounts
+	from quickbooks_connector.reports.account_balances import compare_accounts
 
 	summary["Accounts"] = compare_accounts(api, company, settings)
 	summary["Trial Balance"] = trial_balance(api, company, settings)
@@ -78,7 +78,7 @@ def trial_balance(api, company, settings):
 	Returns:
 		dict: {"match": int, "mismatch": int, "rows": list}.
 	"""
-	from quickbooks_connector import reconcile_trial_balance
+	from quickbooks_connector.reports import trial_balance as reconcile_trial_balance
 
 	try:
 		result = reconcile_trial_balance.check(company, api=api, settings=settings)

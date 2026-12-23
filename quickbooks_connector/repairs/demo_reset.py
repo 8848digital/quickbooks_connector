@@ -30,7 +30,7 @@ rolls back. Nothing is sent to QuickBooks and nothing is saved.
 	bench --site site1.local execute quickbooks_connector.repairs.demo_reset.run --kwargs "{'run_code': 'P1'}"
 	bench --site site1.local execute quickbooks_connector.repairs.demo_reset.run --kwargs "{'run_code': 'P1', 'dry_run': 0}"
 
-Then run the balance check: bench --site site1.local execute quickbooks_connector.reconcile.run
+Then run the balance check: bench --site site1.local execute quickbooks_connector.reports.reconcile.run
 """
 
 import re
@@ -300,7 +300,7 @@ def execute(plan, settings):
 	print("\nResult")
 	for step, result in results:
 		print(f"  {step}: {result}")
-	print("\nNext: bench --site <site> execute quickbooks_connector.reconcile.run")
+	print("\nNext: bench --site <site> execute quickbooks_connector.reports.reconcile.run")
 	return results
 
 

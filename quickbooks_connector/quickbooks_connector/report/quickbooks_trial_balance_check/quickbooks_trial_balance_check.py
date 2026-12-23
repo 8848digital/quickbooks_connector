@@ -4,13 +4,13 @@
 """QuickBooks Trial Balance Check: the Trial Balance (as of a date) or the
 Profit and Loss (for a range), QuickBooks vs ERPNext per account, with the
 likely cause and the documents of each difference. Read-only: see
-quickbooks_connector.reconcile_trial_balance."""
+quickbooks_connector.reports.trial_balance."""
 
 import frappe
 from frappe import _
 from frappe.utils import cint
 
-from quickbooks_connector import reconcile_trial_balance as rtb
+from quickbooks_connector.reports import trial_balance as rtb
 
 
 def execute(filters=None):

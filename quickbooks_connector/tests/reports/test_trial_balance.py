@@ -12,7 +12,8 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import reconcile, reconcile_trial_balance as rtb
+from quickbooks_connector.reports import reconcile
+from quickbooks_connector.reports import trial_balance as rtb
 
 D = datetime.date
 ACCOUNTS = {

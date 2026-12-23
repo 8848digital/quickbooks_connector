@@ -558,7 +558,7 @@ class TestReconcile(unittest.TestCase):
 		import io
 		from contextlib import redirect_stdout
 
-		from quickbooks_connector import reconcile
+		from quickbooks_connector.reports import reconcile
 
 		qbo = [
 			{"Id": "1", "DocNumber": "A", "Balance": 100, "CustomerRef": {"value": "10"}},

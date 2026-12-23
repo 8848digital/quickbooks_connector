@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from quickbooks_connector import reconcile_accounts as ra
+from quickbooks_connector.reports import account_balances as ra
 
 
 class TestAccountCheck(unittest.TestCase):

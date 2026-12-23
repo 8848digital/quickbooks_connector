@@ -3,8 +3,8 @@
 
 """Read-only Trial Balance and Profit and Loss check, QuickBooks vs ERPNext.
 
-    bench --site <site> execute quickbooks_connector.reconcile_trial_balance.run
-    bench --site <site> execute quickbooks_connector.reconcile_trial_balance.run --kwargs "{'kind': 'Profit and Loss', 'from_date': '2026-12-01', 'to_date': '2026-12-31'}"
+    bench --site <site> execute quickbooks_connector.reports.trial_balance.run
+    bench --site <site> execute quickbooks_connector.reports.trial_balance.run --kwargs "{'kind': 'Profit and Loss', 'from_date': '2026-12-01', 'to_date': '2026-12-31'}"
 
 Also a section of reconcile.run and the script report QuickBooks Trial
 Balance Check.

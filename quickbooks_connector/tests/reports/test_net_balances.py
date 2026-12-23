@@ -5,9 +5,9 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
-from quickbooks_connector import reconcile_net
+from quickbooks_connector.reports import net_balances as reconcile_net
 
-M = "quickbooks_connector.reconcile_net"
+M = "quickbooks_connector.reports.net_balances"
 
 
 class FakeAPI:

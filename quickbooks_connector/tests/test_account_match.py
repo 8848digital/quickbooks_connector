@@ -11,7 +11,7 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector import qb_accounts
-from quickbooks_connector import reconcile_trial_balance as rtb
+from quickbooks_connector.reports import trial_balance as rtb
 
 TRUCK_DEPRECIATION = {"Id": "39", "Name": "Depreciation", "FullyQualifiedName": "Truck:Depreciation",
 	"AccountType": "Fixed Asset", "Classification": "Asset", "SubAccount": True}
