@@ -46,7 +46,7 @@ All in `quickbooks_connector/` (Python package of the app), grouped in sub-packa
 | `reports/` | `reconcile`, `net_balances`, `account_balances`, `trial_balance` | Read-only balance checks and the Trial Balance Check |
 | `attachments/` | — | Files attached to documents (next feature) |
 
-Unchanged: `hooks.py`, `install.py`, `patches/`, `repairs/`, `docs_tools/`, `commands/`, `utils/` and the Frappe module folder `quickbooks_connector/quickbooks_connector/` (DocTypes, reports, page, workspace).
+Not moved: `hooks.py`, `install.py`, `patches/`, `repairs/`, `maintenance/`, `docs_tools/`, `commands/`, `utils/`, `fixtures/`, `templates/`, `config/` and the Frappe module folder `quickbooks_connector/quickbooks_connector/` (DocTypes, reports, page, workspace).
 
 ### Old module paths
 
