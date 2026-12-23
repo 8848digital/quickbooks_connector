@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 23 Dec 2026: Go-live rule for sales tax and purchase tax accounts (0.10.3)
+
+- **Docs:** the [go-live runbook](../GO_LIVE_RUNBOOK.md) (2.4) asks for two separate ERPNext accounts: sales tax payable (a liability linked to the tax agency's QuickBooks account) and purchase tax (an expense, or in the item cost). One account for both can't match QuickBooks. (#89)
+
 ## 23 Dec 2026: Purchase tax goes to the tax row's account (0.10.2)
 
 - **Fixed:** a US Purchase Invoice, debit note, paid invoice (Expense) or Purchase Order with tax was sent with one line "Sales tax" on the expense account of the items (for example Cost of Goods Sold), while ERPNext books the tax on the tax row's account. Now each tax row is a line "Sales tax" on the QuickBooks account of the row's account (Account Links, Entity Map, the same name, else a new account), with the row's class, as for item and charge rows. A *Deduct* tax row is negative, a *Valuation* row is not sent. The pull's edit check counts all these lines as the tax. (#87)
