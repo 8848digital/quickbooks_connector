@@ -24,6 +24,7 @@ All in `quickbooks_connector/` (Python package of the app), grouped in sub-packa
 | | `sync_push`, `push`, `sync_pull` | Two-way master sync: ERPNext edits → QuickBooks, QuickBooks changes → ERPNext |
 | | `party_pull`, `item_pull`, `account_pull`, `first_import` | Customers, suppliers, items and accounts from QuickBooks; Sync All and the master import buttons |
 | | `contractor` | 1099 contractors: Supplier `irs_1099` and `tax_id` ↔ Vendor `Vendor1099` and `TaxIdentifier` (masked tax IDs are never written to ERPNext) |
+| | `employee`, `employee_push`, `employee_pull`, `employee_party`, `employee_payment` | Employees both ways (Entity Map entity Employee, snapshots, created on demand); Employee as a party: Journal Entry lines, Payment Entry → Check / Deposit, pulled expenses and deposits; QuickBooks A/R and A/P refused (#104) |
 | | `accounts`, `item_accounts`, `terms`, `classes` | Accounts both ways, item income / expense accounts, payment terms, classes ↔ cost centers and locations |
 | `tax/` | `payloads` | UK VAT and US sales tax payloads: `get_region`, `purchase_line`, `tax_mismatch` |
 | | `masters` | Tax rates and codes → tax accounts and templates (one way) |

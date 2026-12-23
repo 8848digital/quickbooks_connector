@@ -9,7 +9,7 @@ Bills, vendor credits and expenses entered in QuickBooks arrive in ERPNext as Pu
 | **Bill** | Submitted **Purchase Invoice** |
 | **Vendor Credit** | Submitted **debit note** (Purchase Invoice return) |
 | **Expense** or **Check** with a **vendor** as payee | **Paid** Purchase Invoice, paid from the QuickBooks bank or card account |
-| **Expense** or **Check** with another payee, or none | **Journal Entry**: expense accounts debited, the bank or card account credited |
+| **Expense** or **Check** with another payee, or none | **Journal Entry**: expense accounts debited, the bank or card account credited. An employee payee is the **Pay To / Recd From** ([Employees](employees.md)) |
 | **Credit card credit** (card refund) with a vendor as payee | **Paid** Purchase Invoice **return**: money back into the card account |
 | **Credit card credit** with another payee, or none | Journal Entry with the sides swapped |
 

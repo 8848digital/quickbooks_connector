@@ -229,7 +229,7 @@ The **Cheque/Reference No** (else the Payment Entry name) is sent as the QuickBo
 
 These Payment Entries are not sent. The push stops with status **Error** and a Sync Issue "Not supported yet: …":
 
-- Parties other than Customer and Supplier (Employee, Shareholder…).
+- Parties other than Customer, Supplier and Employee (Shareholder…). An employee payment is a QuickBooks Check or Deposit: see [Employees](employees.md#4-employees-on-transactions).
 - Taxes on a Payment Entry, and advances booked in a separate party account.
 - Deductions on a **supplier advance** (a Pay entry with no bill in **Payment References**).
 - Taxes or deductions on a **refund**, and a refund allocated to an invoice that is not a return.

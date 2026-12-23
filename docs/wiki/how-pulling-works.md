@@ -39,12 +39,13 @@ For a demo, keep auto pull **off** and press **Pull from QuickBooks** after each
 
 1. **Currencies** used by the QuickBooks company, with today's exchange rate.
    **Tax masters** (tax rates and tax codes), at most once an hour. See [US sales tax](us-sales-tax.md#4-tax-masters-from-quickbooks).
+   **Customers, vendors, items and employees** changed in QuickBooks. See [Employees](employees.md).
 2. **Documents**: Invoices, Credit Memos, Bills, Vendor Credits, Expenses (cash, check and card purchases, card refunds), Sales Receipts and Refund Receipts.
 3. **Payments**: customer Payments, then Bill Payments, which allocate to the documents above.
 4. **Bank movements**: Deposits, Transfers (also sales tax payments), Credit Card Payments. See [Bank, cash and card movements](bank-cash-and-card-movements.md).
 5. **Voids and deletes** since the last pull.
 
-Customers, vendors, items, accounts and tax accounts a document needs are created on the way, or linked when a record with the same name exists. With [classes and locations](classes-and-locations.md) on, so are its cost centers and locations.
+Customers, vendors, employees, items, accounts and tax accounts a document needs are created on the way, or linked when a record with the same name exists. With [classes and locations](classes-and-locations.md) on, so are its cost centers and locations.
 
 ## 5. Which period
 

@@ -10,6 +10,8 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | A customer **Payment** can't be voided through the connection. | It is **set to $0**, which frees the invoices the same way. |
 | A customer or vendor can't be made inactive while it has an open balance. | The other changes are saved; a Sync Issue explains why it stays active. |
 | A customer and a vendor can't share a name. | The push fails with "… the name is already used by another QuickBooks customer, vendor or employee"; rename and Retry. |
+| An **employee** can't be on an Accounts Receivable or Accounts Payable line (only customers and vendors), and has no currency. | An employee row on an account linked to A/R or A/P stops with the fix (link the account to another type); employee payments are in the company currency. See [Employees](employees.md). |
+| **Employees** can't be deleted, only made inactive. | Set the ERPNext status to Left or Inactive; it is sent as inactive. |
 | A transfer between two **different foreign currencies** (EUR → GBP) is refused. (USD ↔ EUR is accepted when sent in EUR.) | The push stops with "QuickBooks doesn't allow transfers between currencies — use a Journal Entry". |
 | The **sales tax payment** API is "not supported for this region" (US). | Sales tax payments are found in the Transaction List report and pulled as Journal Entries. |
 | A **refund receipt** needs item lines. | A refund pushed from ERPNext is a **Check** (customer) or **Deposit** (supplier), linked to its credit or debit note. |
@@ -24,7 +26,7 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | **Sales orders** are not a QuickBooks Online record. | Sales Orders stay in ERPNext. A payment's Sales Order reference is sent as an unapplied amount. |
 | QuickBooks has **no API for leads**. | Leads are managed in ERPNext. |
 | **Item receipts** exist only in QuickBooks Desktop. | Purchase Receipts stay in ERPNext (see the receipt row above). |
-| **Payroll** (paychecks, payroll liabilities, pay items) is not in the QuickBooks Accounting API. Intuit's Payroll API is for approved partners only. | Run payroll in QuickBooks or ERPNext; bring the totals over as a Journal Entry. |
+| **Payroll** (paychecks, payroll liabilities, pay items) is not in the QuickBooks Accounting API. Intuit's Payroll API is for approved partners only. | Run payroll in QuickBooks or ERPNext; bring the totals over as a Journal Entry. Employees themselves are synced: see [Employees](employees.md). |
 | **1099 forms** and the 1099 account mapping are not in the API. | The vendor's 1099 flag and tax ID are synced; file the forms in QuickBooks (Expenses > Contractors > Prepare 1099s). |
 | **Delayed charges and delayed credits** are not in the API. | Use an invoice or a credit memo. |
 | **Projects** can't be created through the Accounting API (it only reads the project flag of a customer). | Projects stay in ERPNext. |
@@ -47,7 +49,7 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | **Edits in QuickBooks** to a purchase order sent from ERPNext | Not pulled: the next push from ERPNext overwrites them. |
 | A Payment Entry that refers to a **Purchase Order** | Sent as an **unapplied** amount, as before. |
 
-Journal Entries: rows in two different foreign currencies are not sent (QuickBooks refuses them), nor parties other than Customer and Supplier (a Sync Issue says so).
+Journal Entries: rows in two different foreign currencies are not sent (QuickBooks refuses them), nor parties other than Customer, Supplier and Employee (a Sync Issue says so).
 
 What was built, and when: see the [Changelog](changelog.md).
 

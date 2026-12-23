@@ -2,6 +2,13 @@
 
 What changed in the connector, newest first.
 
+## 24 Dec 2026: Employees (0.11.0)
+
+- **New:** ERPNext Employees and QuickBooks Employees follow each other both ways: name, email, mobile, current address, status (Left with the relieving date ↔ inactive with the release date) and employee number. Same snapshots and conflict rule as customers. An employee is linked by display name or created on the other side when it is first needed; new QuickBooks employees come in with the pull (inactive ones only when a transaction needs them). See [Employees](employees.md). (#104)
+- **New:** party type **Employee** on Journal Entry rows, pushed and pulled (it used to stop with "Not supported yet"). A Payment Entry to an employee is a QuickBooks **Check**, from an employee a **Deposit**. Expenses, checks and deposits pulled with an employee get that employee in ERPNext. QuickBooks allows only customers on A/R and vendors on A/P: an employee row there stops with the fix. (#104)
+- **Changed:** the QuickBooks Entity Map has the new entity **Employee** (run `bench migrate`).
+- Payroll stays out: the QuickBooks API has none ([Limitations and roadmap](limitations-and-roadmap.md)).
+
 ## 23 Dec 2026: Code in sub-packages (0.10.9)
 
 - **Developers:** the code moved from long modules at the top of the package into sub-packages by area: `core/`, `masters/`, `tax/`, `sales/`, `purchases/`, `payments/`, `journals/`, `pull/`, `reports/` (and `attachments/` for the next feature). `api.py` (about 4,300 lines) and `qb_pull.py` (about 1,700) are split into files of one job each. Tests mirror the packages. Nothing changes for users. (#99)

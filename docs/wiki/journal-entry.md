@@ -61,7 +61,8 @@ The push stops with status **Error** and a Sync Issue "Not supported yet: …":
 - rows in **two different foreign currencies** (for example EUR and GBP) in one Journal Entry. QuickBooks allows the company currency and one foreign currency. Make one Journal Entry per currency;
 - two exchange rates for the foreign currency in one Journal Entry;
 - in a foreign-currency journal, a customer or supplier row on a USD receivable or payable account (QuickBooks needs the customer or vendor line in the journal currency);
-- party types other than Customer and Supplier (Employee, Shareholder…) on a row.
+- party types other than Customer, Supplier and Employee (Shareholder…) on a row;
+- an employee row on an account linked to QuickBooks Accounts Receivable or Accounts Payable (QuickBooks allows only customers and vendors there). See [Employees](employees.md#4-employees-on-transactions).
 
 ## 2. A Payment Entry that pays a Journal Entry
 
