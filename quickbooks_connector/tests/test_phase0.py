@@ -302,7 +302,7 @@ class TestCategoryItemsSkipped(unittest.TestCase):
 
 		with mock.patch("quickbooks_connector.core.settings.get_settings"), mock.patch.object(frappe, "get_doc") as get_doc, \
 			mock.patch.object(frappe, "db", mock.MagicMock()), \
-			mock.patch("quickbooks_connector.qb_masters.find_unlinked", return_value=None):
+			mock.patch("quickbooks_connector.masters.ensure.find_unlinked", return_value=None):
 			frappe.db.get_value.return_value = None
 			item_pull.create_or_update_item({"Id": "31", "Name": "Pruning", "Type": "Service"})
 		self.assertTrue(get_doc.called)

@@ -10,9 +10,9 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_item_accounts as ia
-from quickbooks_connector import qb_master_pull as mp
-from quickbooks_connector import qb_master_sync as ms
+from quickbooks_connector.masters import item_accounts as ia
+from quickbooks_connector.masters import sync_pull as mp
+from quickbooks_connector.masters import sync_push as ms
 from quickbooks_connector.repairs import issue_91_item_income_accounts as repair
 
 PAYLOAD = getattr(ms, "__payload")
@@ -99,8 +99,8 @@ class TestErpnextAccountFor(unittest.TestCase):
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), \
 			mock.patch.object(frappe, "get_all", return_value=list(mapped)), \
 			mock.patch.object(frappe.db, "get_value", side_effect=lambda dt, name, fields, as_dict=False: accounts.get(name)), \
-			mock.patch("quickbooks_connector.qb_accounts.ensure_account", return_value="Design income - UTC") as ensure, \
-			mock.patch("quickbooks_connector.qb_accounts._same_name_account", return_value=None):
+			mock.patch("quickbooks_connector.masters.accounts.ensure_account", return_value="Design income - UTC") as ensure, \
+			mock.patch("quickbooks_connector.masters.accounts._same_name_account", return_value=None):
 			return ia.erpnext_account_for(ctx, "82", create=create), ensure
 
 	def test_account_link_of_the_same_kind_wins(self):
@@ -127,7 +127,7 @@ class TestRepairPlan(unittest.TestCase):
 			mock.patch.object(ia, "erpnext_income_account", return_value=erp_now), \
 			mock.patch.object(ia, "qbo_income_id", return_value=qbo_target), \
 			mock.patch.object(ia, "erpnext_account_for", return_value=erp_target), \
-			mock.patch("quickbooks_connector.qb_accounts.qbo_account", side_effect=lambda ctx, i: accounts[i]), \
+			mock.patch("quickbooks_connector.masters.accounts.qbo_account", side_effect=lambda ctx, i: accounts[i]), \
 			mock.patch.object(frappe.db, "exists", return_value=False):
 			return repair.plan(None, settings)[0]
 

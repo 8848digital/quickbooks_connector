@@ -18,7 +18,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
-from quickbooks_connector import qb_accounts, qb_classes
+from quickbooks_connector.masters import accounts as qb_accounts
+from quickbooks_connector.masters import classes as qb_classes
 
 ENTITY = "Purchase"
 MODES = {"Cash": "Cash", "Check": "Cheque", "CreditCard": "Credit Card"}

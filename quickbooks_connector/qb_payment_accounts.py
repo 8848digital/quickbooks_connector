@@ -108,7 +108,7 @@ def resolve(ctx, company, record, currency, create=True):
 	if linked:
 		return frappe._dict(source="linked", account=linked, label=label)
 	try:
-		from quickbooks_connector import qb_accounts
+		from quickbooks_connector.masters import accounts as qb_accounts
 
 		qbo = qb_accounts.qbo_account(ctx, str(ref["value"]))
 		label = qbo.get("Name") or label
@@ -142,7 +142,7 @@ def __check_can_pay(company, ref, qbo, currency):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	name = (qbo.get("Name") or (ref.get("name") or "").split(":")[-1]).strip()
 	existing = frappe.db.get_value("Account", {"company": company, "account_name": name, "is_group": 0})
@@ -172,7 +172,8 @@ def create_account(ctx, company, ref, currency):
 	Returns:
 		str: The account. Raises when it can't take this payment.
 	"""
-	from quickbooks_connector import qb_accounts, qb_entity_map
+	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	account = qb_accounts.ensure_account(ctx, ref)
 	if not __usable(account, company, currency):

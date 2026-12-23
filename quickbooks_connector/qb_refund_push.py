@@ -63,7 +63,7 @@ def push_refund(pe, api, settings):
 	Returns:
 		dict: status, entity, qb_id, message.
 	"""
-	from quickbooks_connector import qb_masters
+	from quickbooks_connector.masters import ensure as qb_masters
 	from quickbooks_connector import qb_payment_push as push
 
 	from quickbooks_connector import qb_deleted
@@ -117,7 +117,8 @@ def resend_link(pe, api, settings, row):
 	Returns:
 		dict: The push result, or None when the link is still there.
 	"""
-	from quickbooks_connector import qb_deleted, qb_entity_map, qb_masters
+	from quickbooks_connector import qb_deleted, qb_entity_map
+	from quickbooks_connector.masters import ensure as qb_masters
 	from quickbooks_connector import qb_payment_push as push
 
 	old = qb_entity_map.for_document(DOCTYPE, pe.name, role="Credit Link")
@@ -160,7 +161,7 @@ def refund_payload(pe, spec, api, settings, party_id):
 	Returns:
 		dict
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 	from quickbooks_connector import qb_payment_push as push
 
 	customer = spec["entity"] == "Purchase"

@@ -43,7 +43,7 @@ class TestRowAccount(unittest.TestCase):
 			mock.patch("quickbooks_connector.purchases.bill_lines._purchase_item_id", side_effect=lambda r: self.item_ids.get(r.item_code)),
 			mock.patch("quickbooks_connector.purchases.bill_lines._qbo_item_expense_account", side_effect=lambda item_id: {"11": "80"}.get(item_id)),
 			mock.patch.object(frappe, "get_cached_value", side_effect=cached_value),
-			mock.patch("quickbooks_connector.qb_accounts.qbo_account_for",
+			mock.patch("quickbooks_connector.masters.accounts.qbo_account_for",
 				side_effect=lambda a, s, account, create=False: {"Id": QBO_ACCOUNTS[account]}),
 		]
 		for p in patches:

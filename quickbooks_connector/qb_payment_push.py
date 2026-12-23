@@ -269,7 +269,7 @@ def line(amount, txn_id, txn_type):
 
 
 def create(pe, api, settings):
-	from quickbooks_connector import qb_masters
+	from quickbooks_connector.masters import ensure as qb_masters
 
 	kind = kind_of(pe)
 	spec = KINDS[kind]
@@ -329,7 +329,7 @@ def create(pe, api, settings):
 
 
 def payment_payload(pe, kind, api, settings, party_id, lines, currency, rate, amount):
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	spec = KINDS[kind]
 	payload = {
@@ -360,7 +360,7 @@ def bill_payment_source(api, settings, account, zero_amount=False):
 	zero_amount: a $0 BillPayment that only links records moves no money, so
 	an account that is neither bank nor card (e.g. Undeposited Funds) is
 	replaced by a QuickBooks bank account, as for the other $0 links."""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	qbo = qb_accounts.qbo_account_for(api, settings, account)
 	if qbo.get("AccountType") == "Credit Card":
@@ -410,7 +410,7 @@ def push_deduction_journal(pe, kind, api, settings, party_id, currency, rate):
 	account (debit when ERPNext debits it), balanced on the party's A/R or
 	A/P account with the party as Entity. Applied in the payment like a
 	credit (sandbox V3, F2, G3)."""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	rows = deductions(pe)
 	net = sum(flt(d.amount) for d in rows)
@@ -492,7 +492,7 @@ def can_pay_bills(api, settings, account):
 	Returns:
 		bool
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	return qb_accounts.qbo_account_for(api, settings, account).get("AccountType") in ("Bank", "Credit Card")
 
@@ -504,7 +504,7 @@ def push_advance_journal(pe, api, settings, party_id, currency, rate, amount, la
 	BillPayment (sandbox F2, G4). Also a supplier payment from an account
 	QuickBooks can't pay bills from (label "supplier payment"), linked to its
 	bills at once."""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	payable = qb_accounts.qbo_account_for(api, settings, pe.paid_to)
 	bank = qb_accounts.qbo_account_for(api, settings, pe.paid_from)
@@ -609,7 +609,7 @@ def _deduction_lines(api, pe, current, invoice_lines):
 def _sync_advance_link(pe, api, settings, row):
 	"""Supplier advance (JournalEntry): one $0 BillPayment applies it to the
 	bills ERPNext allocated it to; deleted when nothing is allocated."""
-	from quickbooks_connector import qb_masters
+	from quickbooks_connector.masters import ensure as qb_masters
 
 	lines = reference_lines(pe, "pay", api)
 	link = qb_entity_map.for_document(DOCTYPE, pe.name, role="Advance Link")
@@ -878,7 +878,7 @@ def _bill_payment_to_advance(pe, api, settings, row, current):
 	Returns:
 		dict: The push result.
 	"""
-	from quickbooks_connector import qb_masters
+	from quickbooks_connector.masters import ensure as qb_masters
 
 	if deductions(pe):
 		not_supported(_("deductions on a supplier advance"))
@@ -958,7 +958,8 @@ def _resend_deduction(pe, api, settings):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_deleted, qb_masters
+	from quickbooks_connector import qb_deleted
+	from quickbooks_connector.masters import ensure as qb_masters
 
 	row = qb_entity_map.for_document(DOCTYPE, pe.name, role="Deduction")
 	if not row or row.status not in qb_deleted.REMOVED or not deductions(pe):

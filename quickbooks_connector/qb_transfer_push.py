@@ -75,7 +75,7 @@ def transfer_payload(pe, api, settings):
 	Returns:
 		dict
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	source = qb_accounts.qbo_account_for(api, settings, pe.paid_from)
 	target = qb_accounts.qbo_account_for(api, settings, pe.paid_to)

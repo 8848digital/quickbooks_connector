@@ -219,6 +219,6 @@ def qbo_account_type(account):
 		"erpnext_account": account}, "qbo_account_type")
 	if linked:
 		return linked
-	from quickbooks_connector.qb_accounts import qbo_account_type_for
+	from quickbooks_connector.masters.accounts import qbo_account_type_for
 
 	return qbo_account_type_for(frappe.get_cached_doc("Account", account))

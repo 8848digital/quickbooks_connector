@@ -9,7 +9,7 @@ from frappe import _
 from frappe.utils import cint
 from frappe.utils import now_datetime
 
-from quickbooks_connector import qb_masters
+from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.core import push_state as push_state
 from quickbooks_connector.core import settings as core_settings

@@ -36,7 +36,7 @@ def run():
 	Returns:
 		list: One dict per document that differs.
 	"""
-	from quickbooks_connector import qb_classes
+	from quickbooks_connector.masters import classes as qb_classes
 	from quickbooks_connector.core.client import QuickBooksAPI
 	from quickbooks_connector.core.settings import get_settings
 
@@ -66,7 +66,7 @@ def check(ctx, by_entity):
 	Returns:
 		list: dicts (doctype, name, entity, qbo_id, changes, qbo, erp).
 	"""
-	from quickbooks_connector import qb_classes
+	from quickbooks_connector.masters import classes as qb_classes
 
 	found = []
 	for link in frappe.get_all(MAP_DOCTYPE, filters={"status": "Linked", "reference_doctype": ["in", DOCTYPES],
@@ -111,6 +111,6 @@ def records(api):
 
 def _names(ids):
 	"""Class Ids as cost center names where the Entity Map links them."""
-	from quickbooks_connector import qb_classes
+	from quickbooks_connector.masters import classes as qb_classes
 
 	return sorted(qb_classes._linked_name("Class", i, "Cost Center") or i for i in ids)

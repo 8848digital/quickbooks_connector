@@ -107,7 +107,7 @@ def apply_to_payload(payload, si, api, settings):
 	Returns:
 		dict: The payload.
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	account = deposit_account(si)
 	for key in ("DueDate", "SalesTermRef"):

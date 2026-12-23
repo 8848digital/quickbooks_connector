@@ -12,7 +12,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_classes as qc
+from quickbooks_connector.masters import classes as qc
 from quickbooks_connector import qb_entity_map
 from quickbooks_connector.tests.fixtures import TEST_ABBR, TEST_COMPANY
 

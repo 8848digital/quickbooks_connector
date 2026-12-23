@@ -327,7 +327,7 @@ class TestPaidDocumentEditAndVoid(unittest.TestCase):
 
 class TestPhase3Purchase(unittest.TestCase):
 	def test_parent_group_from_settings_then_default(self):
-		from quickbooks_connector import qb_accounts
+		from quickbooks_connector.masters import accounts as qb_accounts
 
 		ctx = SimpleNamespace(company="C", settings=SimpleNamespace(get=lambda k: [frappe._dict(qbo_account_type="Expense", parent_account="Ops - C")] if k == "account_type_map" else None))
 		self.assertEqual(qb_accounts.parent_group(ctx, "Expense"), "Ops - C")
@@ -361,7 +361,8 @@ class TestPhase3Purchase(unittest.TestCase):
 		self.assertIn("payee", qb_expenses.financial_changes(pi, record))
 
 	def test_foreign_currency_expense_journal_entry_balances(self):
-		from quickbooks_connector import qb_accounts, qb_expenses
+		from quickbooks_connector import qb_expenses
+		from quickbooks_connector.masters import accounts as qb_accounts
 
 		currency = {"EUR Petty Cash": "EUR", "Meals": "USD", "Office": "USD"}
 		cached = {("Company", "default_currency"): "USD", ("Company", "cost_center"): "Main - C"}
@@ -393,7 +394,8 @@ class TestPhase3Purchase(unittest.TestCase):
 			self.assertIn("total", qb_expenses.financial_changes(je, record))
 
 	def test_card_refund_journal_entry_is_reversed(self):
-		from quickbooks_connector import qb_accounts, qb_expenses
+		from quickbooks_connector import qb_expenses
+		from quickbooks_connector.masters import accounts as qb_accounts
 
 		def get_cached_value(doctype, name, field):
 			if doctype == "Account":
@@ -475,7 +477,7 @@ class TestPhase4Currency(unittest.TestCase):
 			self.assertEqual(qb_currency.party_account("Customer", "Berlin", "C", "EUR"), "Debtors EUR - C")
 
 	def test_customer_payload_currency(self):
-		from quickbooks_connector import qb_masters
+		from quickbooks_connector.masters import ensure as qb_masters
 
 		doc = frappe._dict(name="Lyon", customer_name="Lyon", customer_type="Company", default_currency="EUR")
 		doc.get = lambda k, d=None: dict(doc).get(k, d)
@@ -967,7 +969,7 @@ class TestPushedCreditApplied(unittest.TestCase):
 
 class TestInactiveBlockedByBalance(unittest.TestCase):
 	def test_other_changes_saved_and_reason_returned(self):
-		from quickbooks_connector import qb_master_push
+		from quickbooks_connector.masters import push as qb_master_push
 
 		api_ = mock.MagicMock()
 		calls = []
@@ -987,7 +989,7 @@ class TestInactiveBlockedByBalance(unittest.TestCase):
 		self.assertIn("bills", reason)
 
 	def test_other_errors_still_raise(self):
-		from quickbooks_connector import qb_master_push
+		from quickbooks_connector.masters import push as qb_master_push
 
 		api_ = mock.MagicMock()
 		api_.make_request.side_effect = frappe.ValidationError("QuickBooks error 6240: Duplicate Name Exists Error")
@@ -995,7 +997,8 @@ class TestInactiveBlockedByBalance(unittest.TestCase):
 			qb_master_push.post_master(api_, "Vendor", {"Id": "311", "Active": False}, SimpleNamespace(name="X"))
 
 	def test_retry_repushes_a_master(self):
-		from quickbooks_connector import qb_issues, qb_master_push
+		from quickbooks_connector import qb_issues
+		from quickbooks_connector.masters import push as qb_master_push
 
 		doc = mock.MagicMock(doctype="Supplier", docstatus=0)
 		doc.get.side_effect = lambda k: "311" if k == "quickbooks_id" else None

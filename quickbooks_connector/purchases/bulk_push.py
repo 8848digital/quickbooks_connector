@@ -8,7 +8,7 @@ import json
 import frappe
 from frappe.utils import now_datetime
 
-from quickbooks_connector import qb_masters
+from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.core import settings as core_settings
 from quickbooks_connector.core import sync_log as sync_log
 from quickbooks_connector.purchases import bill_push as bill_push

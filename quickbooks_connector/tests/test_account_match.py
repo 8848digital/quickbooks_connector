@@ -10,7 +10,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_accounts
+from quickbooks_connector.masters import accounts as qb_accounts
 from quickbooks_connector.reports import trial_balance as rtb
 
 TRUCK_DEPRECIATION = {"Id": "39", "Name": "Depreciation", "FullyQualifiedName": "Truck:Depreciation",

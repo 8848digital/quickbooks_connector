@@ -230,7 +230,9 @@ def __lines(je, api, settings, currency=None, rate=1):
 	Returns:
 		list: The lines.
 	"""
-	from quickbooks_connector import qb_accounts, qb_classes, qb_masters
+	from quickbooks_connector.masters import accounts as qb_accounts
+	from quickbooks_connector.masters import classes as qb_classes
+	from quickbooks_connector.masters import ensure as qb_masters
 
 	classes = qb_classes.state(settings, api)
 	lines, converted = [], []

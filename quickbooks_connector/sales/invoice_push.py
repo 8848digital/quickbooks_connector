@@ -9,7 +9,9 @@ from frappe import _
 from frappe.utils import cint
 from frappe.utils import now_datetime
 
-from quickbooks_connector import qb_address, qb_classes, qb_currency, qb_issues, qb_masters, qb_refs
+from quickbooks_connector import qb_address, qb_currency, qb_issues, qb_refs
+from quickbooks_connector.masters import classes as qb_classes
+from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.tax import totals as qb_totals
 from quickbooks_connector import qb_sales_receipt_push

@@ -9,12 +9,12 @@ class QuickbooksSetting(Document):
 
 	def validate(self):
 		"""Sync Classes / Sync Locations need QuickBooks tracking on (qb_classes)."""
-		from quickbooks_connector import qb_classes
+		from quickbooks_connector.masters import classes as qb_classes
 
 		qb_classes.validate_settings(self)
 
 	def on_update(self):
 		"""Sync Locations on: make the accounting dimension (qb_classes)."""
-		from quickbooks_connector import qb_classes
+		from quickbooks_connector.masters import classes as qb_classes
 
 		qb_classes.on_settings_update(self)

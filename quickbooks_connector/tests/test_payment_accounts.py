@@ -56,7 +56,7 @@ class TestPaymentAccount(unittest.TestCase):
 	def test_unlinked_account_is_created_and_linked(self):
 		record = {"_entity": "Payment", "Id": "9", "DepositToAccountRef": {"value": "9036", "name": "QB Test Brokerage"}}
 		ctx = context(accounts={"9036": {"Id": "9036", "Name": "QB Test Brokerage", "AccountType": "Bank"}})
-		with mock.patch("quickbooks_connector.qb_accounts.ensure_account", return_value="Checking - UTC") as ensure:
+		with mock.patch("quickbooks_connector.masters.accounts.ensure_account", return_value="Checking - UTC") as ensure:
 			self.assertEqual(pa.payment_account(ctx, COMPANY, record, "USD"), "Checking - UTC")
 		ensure.assert_called_once()
 		self.record.assert_called_once_with("Account", "Checking - UTC", "Account", "9036", "Pull", origin="QuickBooks")
@@ -64,7 +64,7 @@ class TestPaymentAccount(unittest.TestCase):
 	def test_created_account_that_cannot_take_payments_fails(self):
 		record = {"_entity": "Payment", "Id": "9", "DepositToAccountRef": {"value": "84", "name": "Debtors"}}
 		ctx = context([("Debtors - UTC", "84")], accounts={"84": {"Id": "84", "Name": "Debtors"}})
-		with mock.patch("quickbooks_connector.qb_accounts.ensure_account", return_value="Debtors - UTC"), \
+		with mock.patch("quickbooks_connector.masters.accounts.ensure_account", return_value="Debtors - UTC"), \
 			self.assertRaises(frappe.ValidationError) as raised:
 			pa.payment_account(ctx, COMPANY, record, "USD")
 		self.record.assert_not_called()
@@ -74,7 +74,7 @@ class TestPaymentAccount(unittest.TestCase):
 	def test_create_failure_fails_with_missing_mapping(self):
 		record = {"_entity": "BillPayment", "Id": "7", "CheckPayment": {"BankAccountRef": {"value": "77", "name": "New Bank"}}}
 		ctx = context(accounts={"77": {"Id": "77", "Name": "New Bank", "AccountType": "Bank"}})
-		with mock.patch("quickbooks_connector.qb_accounts.ensure_account", side_effect=frappe.ValidationError("no parent")), \
+		with mock.patch("quickbooks_connector.masters.accounts.ensure_account", side_effect=frappe.ValidationError("no parent")), \
 			self.assertRaises(frappe.ValidationError) as raised:
 			pa.payment_account(ctx, COMPANY, record, "USD")
 		message = str(raised.exception)
@@ -89,7 +89,7 @@ class TestPaymentAccount(unittest.TestCase):
 	def test_dry_run_plans_the_account_without_creating_it(self):
 		record = {"DepositToAccountRef": {"value": "9036", "name": "QB Test Brokerage"}}
 		ctx = context(accounts={"9036": {"Id": "9036", "Name": "QB Test Brokerage", "AccountType": "Bank"}})
-		with mock.patch("quickbooks_connector.qb_accounts.ensure_account") as ensure:
+		with mock.patch("quickbooks_connector.masters.accounts.ensure_account") as ensure:
 			found = pa.resolve(ctx, COMPANY, record, "USD", create=False)
 		ensure.assert_not_called()
 		self.assertEqual((found.source, found.account, found.ref["value"]), ("create", "QB Test Brokerage (new, Bank)", "9036"))
@@ -98,7 +98,7 @@ class TestPaymentAccount(unittest.TestCase):
 	def test_non_money_quickbooks_type_fails_without_creating(self):
 		record = {"_entity": "Payment", "Id": "755", "DepositToAccountRef": {"value": "9037", "name": "QB Test Prepaid"}}
 		ctx = context(accounts={"9037": {"Id": "9037", "Name": "QB Test Prepaid", "AccountType": "Other Current Asset"}})
-		with mock.patch("quickbooks_connector.qb_accounts.ensure_account") as ensure:
+		with mock.patch("quickbooks_connector.masters.accounts.ensure_account") as ensure:
 			found = pa.resolve(ctx, COMPANY, record, "USD", create=False)
 			self.assertEqual(found.source, "failed")
 			self.assertIn("Other Current Asset", found.error)
@@ -121,7 +121,7 @@ class TestAccountTypeFromQuickBooks(unittest.TestCase):
 	"""Undeposited Funds becomes a Cash account, a card a Bank ledger under liabilities."""
 
 	def test_types(self):
-		from quickbooks_connector import qb_accounts
+		from quickbooks_connector.masters import accounts as qb_accounts
 
 		self.assertEqual(qb_accounts.SUBTYPE_ACCOUNT_TYPE["UndepositedFunds"], "Cash")
 		self.assertEqual(qb_accounts.DEFAULTS["Credit Card"], ("Current Liabilities", "Bank"))

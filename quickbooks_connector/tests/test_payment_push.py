@@ -86,9 +86,9 @@ class Base(unittest.TestCase):
 	def setUp(self):
 		self.patches = [
 			mock.patch(f"{M}.ensure_reference", side_effect=lambda dt, name, api: QBO_IDS[name]),
-			mock.patch("quickbooks_connector.qb_masters.ensure_master", side_effect=lambda dt, name, api=None: {"Customer": "58", "Supplier": "41"}[dt]),
-			mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", side_effect=lambda api, s, acc, create=False: ACCOUNTS[acc]),
-			mock.patch("quickbooks_connector.qb_accounts.payment_method_for", return_value="2"),
+			mock.patch("quickbooks_connector.masters.ensure.ensure_master", side_effect=lambda dt, name, api=None: {"Customer": "58", "Supplier": "41"}[dt]),
+			mock.patch("quickbooks_connector.masters.accounts.qbo_account_for", side_effect=lambda api, s, acc, create=False: ACCOUNTS[acc]),
+			mock.patch("quickbooks_connector.masters.accounts.payment_method_for", return_value="2"),
 			mock.patch(f"{M}.qb_entity_map.record"),
 			mock.patch(f"{M}.amended_original", return_value=None),
 			mock.patch.object(frappe.db, "set_value"),

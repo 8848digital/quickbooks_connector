@@ -152,7 +152,8 @@ def __snapshot_new_master(entity, record):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_master_pull, qb_master_sync
+	from quickbooks_connector.masters import sync_pull as qb_master_pull
+	from quickbooks_connector.masters import sync_push as qb_master_sync
 
 	name = qb_master_pull.linked(entity, record.get("Id"))
 	if name:

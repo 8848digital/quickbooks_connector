@@ -9,13 +9,14 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_address, qb_masters
+from quickbooks_connector import qb_address
+from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.purchases import bill_push as bill_push
 from quickbooks_connector.sales import invoice_push as invoice_push
 from quickbooks_connector.tests.utils import Capture, item_row, make_pi, make_settings, make_si
 
-M = "quickbooks_connector.qb_masters"
+M = "quickbooks_connector.masters.ensure"
 
 QB_ACCOUNTS = [
 	{"Id": "6", "Name": "Refunds", "AccountSubType": "DiscountsRefundsGiven"},
@@ -139,7 +140,7 @@ class MasterHarness:
 		self.log = p(mock.patch(f"{M}._log"))
 		p(mock.patch(f"{M}._primary_bill_addr", return_value={}))
 		# the item's ERPNext income account has no QuickBooks account: the setting / first income account
-		p(mock.patch("quickbooks_connector.qb_item_accounts.qbo_income_id", return_value=self.income_id))
+		p(mock.patch("quickbooks_connector.masters.item_accounts.qbo_income_id", return_value=self.income_id))
 		return self
 
 	def __exit__(self, *exc):
@@ -324,7 +325,7 @@ class TestItemIncomeAccount(unittest.TestCase):
 
 	def test_charge_item_keeps_the_default_rule(self):
 		doc = I("ERPNext charge - Freight")
-		with mock.patch("quickbooks_connector.qb_item_accounts.qbo_income_id", return_value="1150040002") as mapped:
+		with mock.patch("quickbooks_connector.masters.item_accounts.qbo_income_id", return_value="1150040002") as mapped:
 			api = SimpleNamespace(settings=make_settings(company="US Test Co"))
 			with mock.patch.object(qb_masters, "income_account_id", return_value="79"):
 				self.assertEqual(qb_masters.item_income_id(doc, api), "79")
@@ -377,7 +378,7 @@ class TestInvoicePushCreatesMasters(unittest.TestCase):
 			frappe.db.set_value.side_effect = state.set_value
 			with mock.patch.object(frappe, "get_doc", side_effect=lambda dt, name=None, *a, **k: state.docs[(dt, name)]), \
 				mock.patch(f"{M}._log"), mock.patch(f"{M}._primary_bill_addr", return_value={}), \
-				mock.patch("quickbooks_connector.qb_item_accounts.qbo_income_id", return_value=None):
+				mock.patch("quickbooks_connector.masters.item_accounts.qbo_income_id", return_value=None):
 				builder(doc)
 		return cap, qb
 
@@ -405,7 +406,7 @@ class TestInvoicePushCreatesMasters(unittest.TestCase):
 			frappe.db.get_value.side_effect = state.get_value
 			with mock.patch.object(frappe, "get_doc", side_effect=lambda dt, name=None, *a, **k: state.docs[(dt, name)]), \
 				mock.patch(f"{M}._log"), mock.patch(f"{M}._primary_bill_addr", return_value={}), \
-				mock.patch("quickbooks_connector.qb_item_accounts.qbo_income_id", return_value=None):
+				mock.patch("quickbooks_connector.masters.item_accounts.qbo_income_id", return_value=None):
 				with self.assertRaises(frappe.ValidationError):
 					invoice_push.create_qb_invoice_from_sales_invoice(si)
 			marked = invoice_push._mark_sales_invoice_sync_error.call_args[0][1]

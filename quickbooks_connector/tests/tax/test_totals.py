@@ -110,7 +110,7 @@ class PushBase(unittest.TestCase):
 
 	def setUp(self):
 		patches = {
-			"quickbooks_connector.qb_accounts.qbo_account_for": dict(side_effect=lambda api, s, acc, create=False:
+			"quickbooks_connector.masters.accounts.qbo_account_for": dict(side_effect=lambda api, s, acc, create=False:
 				{"Id": {ROUND_OFF: "91", WRITE_OFF: "92", FREIGHT_ACCOUNT: "93"}.get(acc, "94")}),
 			"frappe.get_cached_value": dict(side_effect=lambda dt, name, field=None:
 				{"round_off_account": ROUND_OFF, "default_currency": "USD"}.get(field)),
@@ -179,7 +179,7 @@ class TestSalesInvoiceTotal(PushBase):
 	def test_sales_receipt(self):
 		doc = make_si(rate=0, is_pos=1, outstanding_amount=0, payments=[SimpleNamespace(account="Cash - TC", amount=95.4,
 			mode_of_payment="Cash")], **discounted())
-		with mock.patch("quickbooks_connector.qb_accounts.payment_method_for", return_value=None):
+		with mock.patch("quickbooks_connector.masters.accounts.payment_method_for", return_value=None):
 			payload = self.push("salesreceipt", doc)
 		self.assertEqual(sales_total(payload), expected(doc))
 
@@ -279,7 +279,7 @@ class TestChargeItem(unittest.TestCase):
 
 	def charge_item(self, api):
 		with mock.patch("frappe.get_cached_value", return_value="Freight: In"), \
-				mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", return_value={"Id": "93"}):
+				mock.patch("quickbooks_connector.masters.accounts.qbo_account_for", return_value={"Id": "93"}):
 			return qb_totals.charge_item(api, make_settings(**US), FREIGHT_ACCOUNT)
 
 	def posted(self, api):

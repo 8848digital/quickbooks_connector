@@ -76,8 +76,8 @@ class Base(unittest.TestCase):
 		self.patches = [
 			mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings),
 			mock.patch("quickbooks_connector.qb_payment_push.ensure_reference", side_effect=lambda dt, name, api: QBO_IDS[name]),
-			mock.patch("quickbooks_connector.qb_masters.ensure_master", side_effect=lambda dt, name, api=None: {"Customer": "58", "Supplier": "41"}[dt]),
-			mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", side_effect=lambda api, s, acc, create=False: ACCOUNTS[acc]),
+			mock.patch("quickbooks_connector.masters.ensure.ensure_master", side_effect=lambda dt, name, api=None: {"Customer": "58", "Supplier": "41"}[dt]),
+			mock.patch("quickbooks_connector.masters.accounts.qbo_account_for", side_effect=lambda api, s, acc, create=False: ACCOUNTS[acc]),
 			mock.patch("quickbooks_connector.qb_credits._bank_account_id", return_value="35"),
 			mock.patch("quickbooks_connector.qb_entity_map.record"),
 			mock.patch("quickbooks_connector.qb_entity_map.set_status"),

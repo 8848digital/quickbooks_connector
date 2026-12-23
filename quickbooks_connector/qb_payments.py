@@ -426,7 +426,8 @@ def __bank_account(ctx, spec, pe, record, currency, bank_field):
 	Returns:
 		str: The ERPNext account (found or created).
 	"""
-	from quickbooks_connector import qb_accounts, qb_payment_accounts
+	from quickbooks_connector import qb_payment_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	current = pe.get(bank_field)
 	ref = qb_payment_accounts.money_account_ref(record) or qb_payment_accounts.undeposited_ref(ctx)

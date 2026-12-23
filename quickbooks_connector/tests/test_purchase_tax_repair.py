@@ -69,7 +69,7 @@ class TestFix(unittest.TestCase):
 		api = FakeAPI(bill(class_ref="5"))
 		step = {"doctype": "Purchase Invoice", "name": "PINV-1", "entity": "Bill", "qbo_id": "1031", "now": [("80", 18.0)],
 			"wanted": [("ST 6% - UTC", None, None, 18.0)]}
-		with mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", return_value={"Id": "120"}), \
+		with mock.patch("quickbooks_connector.masters.accounts.qbo_account_for", return_value={"Id": "120"}), \
 			mock.patch("quickbooks_connector.qb_entity_map.record") as record, \
 			mock.patch("quickbooks_connector.core.sync_log.log_action"), \
 			mock.patch.object(frappe.db, "set_value") as set_value:

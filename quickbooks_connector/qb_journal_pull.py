@@ -38,7 +38,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_classes, qb_push_registry
+from quickbooks_connector import qb_push_registry
+from quickbooks_connector.masters import classes as qb_classes
 
 ENTITY = "JournalEntry"
 DOCTYPE = "Journal Entry"
@@ -370,7 +371,7 @@ def __qbo_account_id(ctx, account):
 	Returns:
 		str: The QuickBooks account id.
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	return str(qb_accounts.qbo_account_for(ctx.api, ctx.settings, account, create=False)["Id"])
 
@@ -546,7 +547,8 @@ def __account(ctx, detail, party_type, party, currency):
 	Returns:
 		str: Account name.
 	"""
-	from quickbooks_connector import qb_accounts, qb_entity_map
+	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	ref = detail["AccountRef"]
 	if qb_accounts.qbo_account(ctx, ref["value"]).get("AccountType") in PARTY_ACCOUNT_TYPES:

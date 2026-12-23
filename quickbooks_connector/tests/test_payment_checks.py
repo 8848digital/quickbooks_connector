@@ -190,7 +190,7 @@ class TestAccountType(unittest.TestCase):
 	def test_falls_back_to_local_mapping(self):
 		with mock.patch("frappe.db.get_value", return_value=None), \
 				mock.patch("frappe.get_cached_doc", return_value=SimpleNamespace()), \
-				mock.patch("quickbooks_connector.qb_accounts.qbo_account_type_for", return_value="Bank"):
+				mock.patch("quickbooks_connector.masters.accounts.qbo_account_type_for", return_value="Bank"):
 			self.assertEqual(pc.qbo_account_type("Checking - C"), "Bank")
 
 

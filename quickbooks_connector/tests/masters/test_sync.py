@@ -12,11 +12,11 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_master_pull as mp
-from quickbooks_connector import qb_master_sync as ms
-from quickbooks_connector import qb_terms
+from quickbooks_connector.masters import sync_pull as mp
+from quickbooks_connector.masters import sync_push as ms
+from quickbooks_connector.masters import terms as qb_terms
 
-M = "quickbooks_connector.qb_master_sync"
+M = "quickbooks_connector.masters.sync_push"
 
 
 def party_values(**overrides):
@@ -100,7 +100,7 @@ class Base(unittest.TestCase):
 		with mock.patch(f"{M}.erp_values", return_value=values), \
 			mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=api), \
-			mock.patch("quickbooks_connector.qb_terms.term_ref", return_value={"value": "3", "name": "Net 30"}), \
+			mock.patch("quickbooks_connector.masters.terms.term_ref", return_value={"value": "3", "name": "Net 30"}), \
 			mock.patch.object(ms, "__pull_later", create=True) as later:
 			outcome = ms.push(doc)
 		return outcome, api, later

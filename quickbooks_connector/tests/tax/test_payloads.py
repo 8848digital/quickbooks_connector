@@ -43,7 +43,7 @@ def tax_account_patch():
 			raise AssertionError(f"unexpected account {account}")
 		return {"Id": TAX_QBO_ID}
 
-	return mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", side_effect=qbo_account_for)
+	return mock.patch("quickbooks_connector.masters.accounts.qbo_account_for", side_effect=qbo_account_for)
 
 
 class DbMocked(unittest.TestCase):

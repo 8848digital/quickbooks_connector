@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
 		endpoint, fn = {"invoice": ("invoice", sales_manual.manual_amend_invoice),
 			"bill": ("bill", purchase_manual.manual_amend_bill)}[builder]
 		with Capture(settings) as cap, \
-				mock.patch("quickbooks_connector.qb_masters.ensure_master", side_effect=self.ensure_master) as ensure:
+				mock.patch("quickbooks_connector.masters.ensure.ensure_master", side_effect=self.ensure_master) as ensure:
 			cap.docs[("Sales Invoice" if builder == "invoice" else "Purchase Invoice", doc.name)] = doc
 			result = fn(doc.name)
 			return result, cap.posted_all(endpoint), ensure

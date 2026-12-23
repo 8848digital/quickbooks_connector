@@ -68,7 +68,7 @@ class PullLookups:
 		"""ERPNext account for a QuickBooks account on a bill / expense line:
 		same name in the company, else created under the group for its
 		QuickBooks account type (qb_accounts)."""
-		from quickbooks_connector import qb_accounts
+		from quickbooks_connector.masters import accounts as qb_accounts
 
 		return qb_accounts.ensure_account(self, ref)
 

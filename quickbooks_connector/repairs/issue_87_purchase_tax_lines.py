@@ -93,7 +93,7 @@ def resolve(api, settings, account, cache):
 	Returns:
 		dict: Id and FullyQualifiedName, or None.
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	if account in cache:
 		return cache[account]

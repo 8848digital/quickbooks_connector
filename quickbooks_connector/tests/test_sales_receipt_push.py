@@ -99,8 +99,8 @@ class TestCheck(CheckBase):
 class TestPush(CheckBase):
 	def setUp(self):
 		super().setUp()
-		for target, kw in (("quickbooks_connector.qb_accounts.qbo_account_for", {"return_value": {"Id": "4"}}),
-				("quickbooks_connector.qb_accounts.payment_method_for", {"return_value": "1"})):
+		for target, kw in (("quickbooks_connector.masters.accounts.qbo_account_for", {"return_value": {"Id": "4"}}),
+				("quickbooks_connector.masters.accounts.payment_method_for", {"return_value": "1"})):
 			p = mock.patch(target, **kw)
 			self.addCleanup(p.stop)
 			setattr(self, target.rsplit(".", 1)[1], p.start())

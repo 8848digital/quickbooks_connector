@@ -59,8 +59,8 @@ def supplier_refund(**overrides):
 class PushBase(unittest.TestCase):
 	def setUp(self):
 		patches = [
-			mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", side_effect=lambda api, s, acc, create=False: ACCOUNTS[acc]),
-			mock.patch("quickbooks_connector.qb_masters.ensure_master", side_effect=lambda dt, name, api=None: {"Customer": "58", "Supplier": "41"}[dt]),
+			mock.patch("quickbooks_connector.masters.accounts.qbo_account_for", side_effect=lambda api, s, acc, create=False: ACCOUNTS[acc]),
+			mock.patch("quickbooks_connector.masters.ensure.ensure_master", side_effect=lambda dt, name, api=None: {"Customer": "58", "Supplier": "41"}[dt]),
 			mock.patch.object(pp, "ensure_reference", side_effect=lambda dt, name, api: {"SINV-RET": ("CreditMemo", "13"),
 				"PINV-RET": ("VendorCredit", "22"), "SINV-1": ("Invoice", "11")}[name]),
 			mock.patch.object(pp, "main_row", return_value=None),

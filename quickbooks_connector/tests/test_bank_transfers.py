@@ -49,7 +49,7 @@ def transfer_pe(**overrides):
 class PushBase(unittest.TestCase):
 	def setUp(self):
 		patches = [
-			mock.patch("quickbooks_connector.qb_accounts.qbo_account_for", side_effect=lambda api, s, acc, create=False: ACCOUNTS[acc]),
+			mock.patch("quickbooks_connector.masters.accounts.qbo_account_for", side_effect=lambda api, s, acc, create=False: ACCOUNTS[acc]),
 			mock.patch.object(pp, "main_row", return_value=None),
 			mock.patch.object(pp.qb_entity_map, "record"),
 			mock.patch.object(frappe.db, "set_value"),

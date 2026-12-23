@@ -61,7 +61,7 @@ def plan(api, settings, links=LINKS):
 		list: dicts with account, qbo_id, qbo_name, action ("add", "change",
 			"keep" or "skip"), reason, link_row, old_id, map_row, map_old_id.
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	out = []
 	for account, qbo_id in links:
@@ -98,7 +98,7 @@ def _skip_reason(acc, qbo, qb_accounts):
 	Parameters:
 		acc (frappe._dict, required): The ERPNext account (None when missing).
 		qbo (dict, required): The QuickBooks Account ({} when missing).
-		qb_accounts (module, required): quickbooks_connector.qb_accounts.
+		qb_accounts (module, required): quickbooks_connector.masters.accounts.
 
 	Returns:
 		str: The reason, or "".

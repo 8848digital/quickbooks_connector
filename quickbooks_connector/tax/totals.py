@@ -42,7 +42,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from quickbooks_connector import qb_classes
+from quickbooks_connector.masters import classes as qb_classes
 from quickbooks_connector.tax import payloads as qb_tax
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
@@ -116,7 +116,7 @@ def apply_sales_discount(payload, doc, settings, api):
 	detail = {"PercentBased": False}
 	account = getattr(doc, "additional_discount_account", None)
 	if account and api:
-		from quickbooks_connector import qb_accounts
+		from quickbooks_connector.masters import accounts as qb_accounts
 
 		detail["DiscountAccountRef"] = {"value": str(qb_accounts.qbo_account_for(api, settings, account, create=True)["Id"])}
 	payload["Line"].append({"DetailType": "DiscountLineDetail", "Amount": amount, "DiscountLineDetail": detail})
@@ -200,7 +200,7 @@ def charge_item(api, settings, account):
 	Returns:
 		str: The QuickBooks Item Id.
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	cache = api.__dict__.setdefault("_charge_items", {})
 	if account in cache:
@@ -390,7 +390,7 @@ def account_line(api, settings, account, amount, description):
 	Returns:
 		dict: The line.
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	qbo = qb_accounts.qbo_account_for(api, settings, account, create=True)
 	return {"DetailType": "AccountBasedExpenseLineDetail", "Amount": amount, "Description": description,

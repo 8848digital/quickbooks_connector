@@ -94,11 +94,11 @@ class Base(unittest.TestCase):
 			"settings": mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings),
 			"hook_settings": mock.patch(f"{H}.get_settings", return_value=self.settings),
 			"deletion": mock.patch("quickbooks_connector.core.cancel._record_qb_deletion"),
-			"masters": mock.patch("quickbooks_connector.qb_masters.ensure_purchase_masters"),
+			"masters": mock.patch("quickbooks_connector.masters.ensure.ensure_purchase_masters"),
 			"account": mock.patch("quickbooks_connector.purchases.bill_lines.get_qb_expense_account_id", return_value="7"),
 			"item_id": mock.patch("quickbooks_connector.purchases.bill_lines._purchase_item_id",
 				side_effect=lambda row: self.item_ids.get(row.item_code)),
-			"classes": mock.patch("quickbooks_connector.qb_classes.state", return_value=frappe._dict(
+			"classes": mock.patch("quickbooks_connector.masters.classes.state", return_value=frappe._dict(
 				classes=False, class_per_line=False, class_per_txn=False, locations=False)),
 			"is_us": mock.patch("quickbooks_connector.tax.payloads.is_us", return_value=True),
 			"get_value": mock.patch.object(frappe.db, "get_value", side_effect=self.get_value),

@@ -81,7 +81,7 @@ def _row_expense_account_id(row, api, settings):
     Returns:
         str: The QuickBooks account Id, or None.
     """
-    from quickbooks_connector import qb_accounts
+    from quickbooks_connector.masters import accounts as qb_accounts
 
     account = row.get("expense_account") if hasattr(row, "get") else getattr(row, "expense_account", None)
     if not account or _is_stock_account(account, settings.company):

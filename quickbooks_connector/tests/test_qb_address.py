@@ -86,7 +86,7 @@ class TestOutboundAddresses(unittest.TestCase):
 		self.assertEqual(addr["CountrySubDivisionCode"], "California")
 
 	def _customer_payload(self, settings):
-		from quickbooks_connector import qb_master_sync
+		from quickbooks_connector.masters import sync_push as qb_master_sync
 
 		customer = frappe._dict(doctype="Customer", name="Cust A", customer_primary_address="ADDR-1")
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings), \
@@ -169,7 +169,7 @@ class TestInboundCustomerSync(unittest.TestCase):
 		new_doc.insert.assert_called_once()
 
 	def test_on_master_update_skips_flagged_docs(self):
-		from quickbooks_connector import qb_master_sync
+		from quickbooks_connector.masters import sync_push as qb_master_sync
 
 		doc = frappe._dict(doctype="Customer", name="Cust A", quickbooks_id="14", flags=frappe._dict(from_quickbooks=True))
 		with mock.patch.object(qb_master_sync, "push") as push:
@@ -177,7 +177,7 @@ class TestInboundCustomerSync(unittest.TestCase):
 		push.assert_not_called()
 
 	def test_on_master_update_still_pushes_user_edits(self):
-		from quickbooks_connector import qb_master_sync
+		from quickbooks_connector.masters import sync_push as qb_master_sync
 
 		doc = frappe._dict(doctype="Customer", name="Cust A", quickbooks_id="14", flags=frappe._dict(), is_new=lambda: False)
 		with mock.patch.object(qb_master_sync, "push") as push:

@@ -569,7 +569,7 @@ def _retry_push(issue):
 			qb_purchase_order_push.push(doc.name)
 		return
 	if doctype in ("Supplier", "Item", "Customer") and doc.get("quickbooks_id"):
-		from quickbooks_connector import qb_master_push
+		from quickbooks_connector.masters import push as qb_master_push
 
 		qb_master_push.repush(doc)
 	elif doc.docstatus == 2:

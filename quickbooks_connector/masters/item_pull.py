@@ -5,7 +5,8 @@
 
 import frappe
 
-from quickbooks_connector import qb_entity_map, qb_masters
+from quickbooks_connector import qb_entity_map
+from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.core import settings as core_settings
 
@@ -31,7 +32,7 @@ def _pulled_item_income_account(qb_item, settings):
     """
     from types import SimpleNamespace
 
-    from quickbooks_connector import qb_item_accounts
+    from quickbooks_connector.masters import item_accounts as qb_item_accounts
 
     ref = (qb_item.get("IncomeAccountRef") or {}).get("value")
     account = None
@@ -66,7 +67,7 @@ def create_or_update_item(qb_item):
             ["name", "item_name"]
         )
         if existing:
-            from quickbooks_connector import qb_master_pull
+            from quickbooks_connector.masters import sync_pull as qb_master_pull
 
             return qb_master_pull.update_existing("Item", qb_item, existing[0])
         if not existing:

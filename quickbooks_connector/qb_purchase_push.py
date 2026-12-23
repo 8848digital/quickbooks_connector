@@ -109,7 +109,8 @@ def apply_to_payload(payload, pi, api, settings):
 	Returns:
 		dict: The payload.
 	"""
-	from quickbooks_connector import qb_accounts, qb_refs
+	from quickbooks_connector import qb_refs
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	check(pi)
 	vendor = payload.pop("VendorRef")

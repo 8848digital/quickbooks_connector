@@ -7,7 +7,8 @@ linked by name; linked records go through qb_master_pull)."""
 import frappe
 from frappe import _
 
-from quickbooks_connector import qb_address, qb_entity_map, qb_masters
+from quickbooks_connector import qb_address, qb_entity_map
+from quickbooks_connector.masters import ensure as qb_masters
 from quickbooks_connector.core import settings as core_settings
 
 
@@ -39,7 +40,7 @@ def create_or_update_customer(qb_customer):
         )
         if existing:
             # linked already: names, addresses, contact, terms (qb_master_pull)
-            from quickbooks_connector import qb_master_pull
+            from quickbooks_connector.masters import sync_pull as qb_master_pull
 
             return qb_master_pull.update_existing("Customer", qb_customer, existing[0])
         if not existing:
@@ -153,7 +154,7 @@ def create_or_update_supplier(qb_vendor):
             "name"
         )
         if existing:
-            from quickbooks_connector import qb_master_pull
+            from quickbooks_connector.masters import sync_pull as qb_master_pull
 
             return qb_master_pull.update_existing("Vendor", qb_vendor, existing)
         if not existing:

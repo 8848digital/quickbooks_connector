@@ -61,7 +61,7 @@ def sync_link(doc, role, party_type, party, records, api, currency=None, rate=No
 	if current and same_lines(current.get("Line") or [], wanted):
 		return str(row.qbo_id)
 
-	from quickbooks_connector import qb_masters
+	from quickbooks_connector.masters import ensure as qb_masters
 
 	payload = {
 		party_ref: {"value": qb_masters.ensure_master(party_type, party, api)},

@@ -95,7 +95,7 @@ class TestPaymentType(unittest.TestCase):
 class PushBase(CheckBase):
 	def setUp(self):
 		super().setUp()
-		self.qbo_account_for = self.patch("quickbooks_connector.qb_accounts.qbo_account_for",
+		self.qbo_account_for = self.patch("quickbooks_connector.masters.accounts.qbo_account_for",
 			side_effect=lambda api, settings, account, create=False: QBO_ACCOUNTS[account])
 		# the registry has its own tests (test_push_registry): no Redis here
 		self.registered = self.patch("quickbooks_connector.qb_push_registry._set", return_value=None)
