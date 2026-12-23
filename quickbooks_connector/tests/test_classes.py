@@ -410,3 +410,177 @@ class TestEditDetection(ClassesBase):
 
 	def test_location_changed_in_quickbooks(self):
 		self.assertEqual(qc.changes(self.doc(self.east, self.boston), self.record("77", "10"), self.ctx), ["location"])
+
+
+def charge_line(amount, class_id=None):
+	"""A pushed "ERPNext charge" Invoice line (freight)."""
+	detail = {"ItemRef": {"value": "90", "name": "ERPNext charge - Freight and Forwarding Charges"}}
+	if class_id:
+		detail["ClassRef"] = {"value": class_id}
+	return {"DetailType": "SalesItemLineDetail", "Amount": amount, "SalesItemLineDetail": detail}
+
+
+def item_line(amount, class_id=None):
+	"""A QuickBooks Invoice item line."""
+	detail = {"ItemRef": {"value": "4", "name": "Widget"}}
+	if class_id:
+		detail["ClassRef"] = {"value": class_id}
+	return {"DetailType": "SalesItemLineDetail", "Amount": amount, "SalesItemLineDetail": detail}
+
+
+class TestPullChargeLines(ClassesBase):
+	"""#93: a charge line is a taxes-table row, not an item row."""
+
+	def setUp(self):
+		super().setUp()
+		self.east, self.west = make_cost_center("QBT East"), make_cost_center("QBT West")
+		qb_entity_map.record("Cost Center", self.east, "Class", "77", "Pull")
+		qb_entity_map.record("Cost Center", self.west, "Class", "78", "Pull")
+		self.ctx = SimpleNamespace(settings=ON, api=FakeApi(PER_LINE), company=TEST_COMPANY)
+		patcher = mock.patch("quickbooks_connector.qb_totals.charge_rows", side_effect=lambda doc: list(doc.taxes))
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def doc(self, *items, charges=()):
+		"""An unsaved Sales Invoice with item rows and charge rows."""
+		doc = frappe.new_doc("Sales Invoice")
+		doc.company = TEST_COMPANY
+		for cost_center in items:
+			doc.append("items", {"item_code": "A", "cost_center": cost_center})
+		for amount, cost_center in charges:
+			doc.append("taxes", {"charge_type": "Actual", "account_head": "Freight", "tax_amount": amount,
+				"cost_center": cost_center})
+		return doc
+
+	def test_item_after_a_charge_line_takes_its_own_class(self):
+		doc = self.doc(None, None, charges=[(15, None)])
+		record = {"Line": [item_line(100, "77"), charge_line(15), item_line(600, "78")]}
+		qc.apply_to_pulled(doc, record, self.ctx)
+		self.assertEqual([r.cost_center for r in doc.items], [self.east, self.west])
+
+	def test_charge_row_takes_the_class_of_its_line(self):
+		doc = self.doc(None, charges=[(15, cc("Main"))])
+		qc.apply_to_pulled(doc, {"Line": [item_line(100), charge_line(15, "78")]}, self.ctx)
+		self.assertEqual(doc.taxes[0].cost_center, self.west)
+
+	def test_class_removed_in_quickbooks_gives_the_default(self):
+		doc = self.doc(None, charges=[(15, self.west)])
+		qc.apply_to_pulled(doc, {"Line": [item_line(100), charge_line(15)]}, self.ctx)
+		self.assertEqual(doc.taxes[0].cost_center, cc("Main"))
+
+	def test_charge_line_without_a_row_of_its_amount_is_skipped(self):
+		doc = self.doc(None, charges=[(15, None)])
+		qc.apply_to_pulled(doc, {"Line": [item_line(100), charge_line(0.26, "78"), charge_line(15, "77")]}, self.ctx)
+		self.assertEqual(doc.taxes[0].cost_center, self.east)
+
+	def test_is_charge_line(self):
+		self.assertTrue(qc.is_charge_line(charge_line(15)))
+		self.assertFalse(qc.is_charge_line(item_line(15)))
+		self.assertFalse(qc.is_charge_line(expense_line()))
+
+
+class TestEditDetectionLines(ClassesBase):
+	"""#93: both sides count the same lines."""
+
+	US = frappe._dict(sync_classes=1, sync_locations=0, company=TEST_COMPANY, qb_region="US")
+
+	def setUp(self):
+		super().setUp()
+		self.east, self.west = make_cost_center("QBT East"), make_cost_center("QBT West")
+		qb_entity_map.record("Cost Center", self.east, "Class", "77", "Pull")
+		qb_entity_map.record("Cost Center", self.west, "Class", "78", "Pull")
+		patcher = mock.patch("quickbooks_connector.qb_totals.charge_rows", side_effect=lambda doc: list(doc.taxes))
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def ctx(self, prefs=PER_LINE, settings=None):
+		"""A pull context."""
+		return SimpleNamespace(settings=settings or self.US, api=FakeApi(prefs), company=TEST_COMPANY)
+
+	def doc(self, items, charge_cost_center=None, header=None):
+		"""A Sales Invoice with item rows and one freight row of 15."""
+		doc = frappe.new_doc("Sales Invoice")
+		doc.company, doc.cost_center = TEST_COMPANY, header
+		for cost_center in items:
+			doc.append("items", {"item_code": "A", "cost_center": cost_center})
+		doc.append("taxes", {"charge_type": "Actual", "account_head": "Freight", "tax_amount": 15,
+			"cost_center": charge_cost_center or cc("Main")})
+		return doc
+
+	def test_charge_row_class_is_counted_on_both_sides(self):
+		record = {"Line": [item_line(100, "77"), charge_line(15, "78")]}
+		self.assertEqual(qc.changes(self.doc([self.east], self.west), record, self.ctx()), [])
+
+	def test_charge_row_class_changed_in_quickbooks(self):
+		record = {"Line": [item_line(100, "77"), charge_line(15, "77")]}
+		self.assertEqual(qc.changes(self.doc([self.east], self.west), record, self.ctx()), ["class"])
+
+	def test_charge_rows_are_left_out_outside_the_us(self):
+		record = {"Line": [item_line(100, "77"), charge_line(15)]}
+		self.assertEqual(qc.changes(self.doc([self.east], self.west), record, self.ctx(settings=ON)), [])
+
+	def test_class_per_transaction_compares_the_header(self):
+		record = {"ClassRef": {"value": "78"}, "Line": [item_line(100), item_line(50), charge_line(15)]}
+		doc = self.doc([self.west, cc("Main")], header=self.west)
+		self.assertEqual(qc.changes(doc, record, self.ctx(PER_TXN)), [])
+
+	def test_class_per_transaction_header_changed(self):
+		record = {"ClassRef": {"value": "77"}, "Line": [item_line(100)]}
+		self.assertEqual(qc.changes(self.doc([self.west], header=self.west), record, self.ctx(PER_TXN)), ["class"])
+
+	def test_purchase_tax_row_class_is_counted(self):
+		bill = frappe.new_doc("Purchase Invoice")
+		bill.company = TEST_COMPANY
+		bill.append("items", {"item_code": "A", "cost_center": self.east})
+		bill.append("taxes", {"charge_type": "Actual", "account_head": "ST", "tax_amount": 6, "cost_center": self.west,
+			"category": "Total"})
+		record = {"Line": [expense_line(100), expense_line(6)]}
+		record["Line"][0]["AccountBasedExpenseLineDetail"]["ClassRef"] = {"value": "77"}
+		record["Line"][1]["AccountBasedExpenseLineDetail"]["ClassRef"] = {"value": "78"}
+		with mock.patch("quickbooks_connector.qb_totals.charge_rows", return_value=[]), \
+				mock.patch("quickbooks_connector.qb_tax.us_tax_rows", side_effect=lambda doc: list(doc.taxes)):
+			self.assertEqual(qc.changes(bill, record, self.ctx()), [])
+
+
+class TestJournalAmendKeepsClass(ClassesBase):
+	"""#93: a Journal Entry amendment keeps the QuickBooks class."""
+
+	def setUp(self):
+		super().setUp()
+		self.west = make_cost_center("QBT West")
+		self.on = SimpleNamespace(settings=ON, api=FakeApi(PER_LINE), company=TEST_COMPANY)
+		self.off = SimpleNamespace(settings=OFF_SETTINGS, api=FakeApi(PER_LINE), company=TEST_COMPANY)
+
+	def test_classes_off_keeps_the_old_cost_center(self):
+		self.assertTrue(qc.keeps_cost_center(self.west, {}, self.off))
+
+	def test_class_on_the_line_wins(self):
+		self.assertFalse(qc.keeps_cost_center(cc("Main"), {"ClassRef": {"value": "78"}}, self.on))
+
+	def test_class_removed_in_quickbooks_is_not_put_back(self):
+		self.assertFalse(qc.keeps_cost_center(self.west, {}, self.on))
+
+	def test_default_cost_center_is_kept(self):
+		self.assertTrue(qc.keeps_cost_center(cc("Main"), {}, self.on))
+
+	def test_amendment_rows(self):
+		from quickbooks_connector import qb_journal_pull as jp
+
+		old = frappe.new_doc("Journal Entry")
+		old.append("accounts", {"account": "A", "debit_in_account_currency": 10, "cost_center": self.west})
+		old.append("accounts", {"account": "B", "credit_in_account_currency": 10, "cost_center": self.west})
+		new = frappe.new_doc("Journal Entry")
+		new.append("accounts", {"account": "A", "cost_center": cc("Main")})
+		new.append("accounts", {"account": "B", "cost_center": None})
+		east = {"value": "77"}
+		record = {"Line": [
+			{"DetailType": "JournalEntryLineDetail", "Amount": 10, "JournalEntryLineDetail": {"PostingType": "Debit",
+				"AccountRef": {"value": "A"}, "ClassRef": east}},
+			{"DetailType": "JournalEntryLineDetail", "Amount": 10, "JournalEntryLineDetail": {"PostingType": "Credit",
+				"AccountRef": {"value": "B"}}}]}
+		new.accounts[0].cost_center = "East from QuickBooks"
+		with mock.patch.object(jp, "__qbo_account_id", side_effect=lambda ctx, account: account), \
+				mock.patch.object(jp, "__party_id", return_value=""):
+			getattr(jp, "__keep_erpnext_values")(self.on, old, new, record)
+		self.assertEqual(new.accounts[0].cost_center, "East from QuickBooks")
+		self.assertIsNone(new.accounts[1].cost_center)
