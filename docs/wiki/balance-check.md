@@ -98,6 +98,7 @@ Compares every account, not only parties and bank accounts. It only reads: Quick
 ### Run it
 
 - **Report:** QuickBooks workspace > **Trial Balance Check** (also under **Setup & Monitoring**).
+  The report runs in the background (a *prepared report*): set the filters, click **Generate New Report**, and open the result when it is ready (about half a minute for a year).
 - **Command:** it is the last block of `reconcile.run`. On its own:
 
 ```bash
