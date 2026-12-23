@@ -25,7 +25,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from quickbooks_connector import qb_bank_journals as bj
+from quickbooks_connector.journals import bank_journals as bj
 
 # QuickBooks entities pulled as paid (POS) Sales Invoices
 POS_ENTITIES = ("SalesReceipt",)

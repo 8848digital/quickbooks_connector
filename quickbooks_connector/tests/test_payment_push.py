@@ -438,7 +438,7 @@ class TestUpdateAllocations(Base):
 		row = frappe._dict(qbo_entity=entity, qbo_id="647", status="Linked", origin="QuickBooks")
 		api = FakeAPI(gets={("payment", "647"): current})
 		with mock.patch(f"{M}._linked_main", return_value=row), mock.patch(f"{M}.qb_entity_map.for_document", return_value=None), \
-			mock.patch("quickbooks_connector.qb_journal_links.journal_lines", return_value=[]), \
+			mock.patch("quickbooks_connector.journals.links.journal_lines", return_value=[]), \
 			mock.patch(f"{M}.qb_push_registry.post", side_effect=lambda api, e, data, dt, n, params: api.make_request(
 				e.lower(), method="POST", data=data, params=params)[e]):
 			pp.update_allocations(pe, api, self.settings)

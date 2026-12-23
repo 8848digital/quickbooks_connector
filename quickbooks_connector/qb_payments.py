@@ -13,7 +13,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
-from quickbooks_connector import qb_journal_links, qb_push_registry, qb_refs
+from quickbooks_connector import qb_push_registry, qb_refs
+from quickbooks_connector.journals import links as qb_journal_links
 
 
 @dataclass(frozen=True)

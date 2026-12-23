@@ -166,7 +166,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 
 			return qb_expenses.apply_purchase(self, record)
 		if entity == "JournalEntry":
-			from quickbooks_connector import qb_journal_pull
+			from quickbooks_connector.journals import pull as qb_journal_pull
 
 			return qb_journal_pull.apply_journal(self, record)
 		if entity in pull_specs.PAYMENT_ENTITIES:

@@ -32,7 +32,7 @@ class TestPullSkipsPushInProgress(unittest.TestCase):
 		self.ctx = SimpleNamespace(note=mock.Mock(), company="US Test Co")
 
 	def test_journal_entry_is_skipped_not_created(self):
-		from quickbooks_connector import qb_journal_pull
+		from quickbooks_connector.journals import pull as qb_journal_pull
 
 		record = {"Id": "773", "SyncToken": "0", "PrivateNote": "ERPNext ACC-PAY-1: deductions of the payment", "Line": []}
 		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \
@@ -134,7 +134,7 @@ class TestPullSkipsRegisteredPush(unittest.TestCase):
 			self.registry.forget(self.registry._key(entity, "id", "990002"))
 
 	def _journal(self):
-		from quickbooks_connector import qb_journal_pull
+		from quickbooks_connector.journals import pull as qb_journal_pull
 
 		record = {"Id": "990002", "SyncToken": "1", "PrivateNote": "edited in QuickBooks", "Line": []}
 		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \

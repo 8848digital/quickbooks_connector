@@ -6,11 +6,11 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_journal_push as jp
+from quickbooks_connector.journals import push as jp
 from quickbooks_connector import qb_payment_push as pp
 from quickbooks_connector.tests.test_payment_push import ACCOUNTS, QBO_IDS, FakeAPI, FakePE, make_pe, ref
 
-M = "quickbooks_connector.qb_journal_push"
+M = "quickbooks_connector.journals.push"
 
 
 def row(account, debit=0, credit=0, party_type=None, party=None, reference_type=None, reference_name=None,
@@ -301,6 +301,6 @@ class TestPulledJournalCancel(Base):
 class TestPaymentPaysJournal(Base):
 	def test_payment_entry_reference_to_journal_entry_is_a_journal_line(self):
 		pe = make_pe(references=[ref("Journal Entry", "ACC-JV-2026-00101", 50)], paid_amount=50, total_allocated_amount=50)
-		with mock.patch("quickbooks_connector.qb_journal_push.ensure_pushed", return_value="951"):
+		with mock.patch("quickbooks_connector.journals.push.ensure_pushed", return_value="951"):
 			lines = pp.reference_lines(pe, "receive", FakeAPI())
 		self.assertEqual(lines, [{"Amount": 50, "LinkedTxn": [{"TxnId": "951", "TxnType": "JournalEntry"}]}])

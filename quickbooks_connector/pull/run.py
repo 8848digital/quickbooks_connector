@@ -212,14 +212,14 @@ def pull_deleted_and_voided(ctx, since):
 						continue
 					if entity in pull_specs.BANK_ENTITIES:
 						if deleted:
-							from quickbooks_connector import qb_bank_journals
+							from quickbooks_connector.journals import bank_journals as qb_bank_journals
 
 							ctx.run_in_savepoint(entity, record, lambda e=entity, r=record: qb_bank_journals.cancel_deleted(ctx, e, r),
 								operation="Delete")
 						continue
 					if entity == "JournalEntry":
 						if deleted:
-							from quickbooks_connector import qb_journal_pull
+							from quickbooks_connector.journals import pull as qb_journal_pull
 
 							ctx.run_in_savepoint(entity, record, lambda r=record: qb_journal_pull.cancel_deleted(ctx, r),
 								operation="Delete")
@@ -251,7 +251,7 @@ def _cancel_deleted_payment(ctx, entity, record):
 		ctx.run_in_savepoint(entity, record, lambda: qb_payments.cancel_payment(ctx, pay_spec, name, record, "Deleted"),
 			operation="Delete")
 	else:
-		from quickbooks_connector import qb_journal_links
+		from quickbooks_connector.journals import links as qb_journal_links
 
 		if qb_journal_links.linked_journal(entity, record.get("Id")):  # a $0 payment that linked journals (G4)
 			ctx.run_in_savepoint(entity, record, lambda: qb_journal_links.deleted(entity, record), operation="Delete")

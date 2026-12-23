@@ -32,7 +32,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from quickbooks_connector import qb_bank_journals as bj
+from quickbooks_connector.journals import bank_journals as bj
 
 DOCTYPE = "Payment Entry"
 MONEY_TYPES = ("Bank", "Cash")

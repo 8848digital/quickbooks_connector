@@ -22,7 +22,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate, now_datetime
 
-from quickbooks_connector import qb_bank_journals as bj
+from quickbooks_connector.journals import bank_journals as bj
 
 ENTITY = "RefundReceipt"
 REFUND_ENTITIES = (ENTITY,)

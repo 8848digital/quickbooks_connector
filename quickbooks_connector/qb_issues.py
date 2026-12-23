@@ -470,7 +470,7 @@ def _retry_pull(issue):
 	frappe.flags.in_quickbooks_pull = True
 	try:
 		if issue.operation == "Delete" and spec.entity == "JournalEntry":
-			from quickbooks_connector import qb_journal_pull
+			from quickbooks_connector.journals import pull as qb_journal_pull
 
 			record = {"Id": issue.qbo_id, "DocNumber": issue.qbo_doc_number}
 			ctx.run_in_savepoint(spec.entity, record, lambda: qb_journal_pull.cancel_deleted(ctx, record), operation="Delete")
@@ -510,7 +510,7 @@ def _retry_bank_pull(ctx, issue):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_bank_journals
+	from quickbooks_connector.journals import bank_journals as qb_bank_journals
 	from quickbooks_connector.pull import fetch as pull_fetch
 
 	entity = issue.qbo_entity
@@ -550,7 +550,7 @@ def _retry_push(issue):
 			qb_payment_push.push(doc.name)
 		return
 	if doctype == "Journal Entry":
-		from quickbooks_connector import qb_journal_push
+		from quickbooks_connector.journals import push as qb_journal_push
 
 		if doc.docstatus == 2:
 			qb_journal_push.remove_from_quickbooks(doc)

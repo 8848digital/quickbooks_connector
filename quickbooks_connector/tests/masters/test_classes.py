@@ -564,7 +564,7 @@ class TestJournalAmendKeepsClass(ClassesBase):
 		self.assertTrue(qc.keeps_cost_center(cc("Main"), {}, self.on))
 
 	def test_amendment_rows(self):
-		from quickbooks_connector import qb_journal_pull as jp
+		from quickbooks_connector.journals import pull as jp
 
 		old = frappe.new_doc("Journal Entry")
 		old.append("accounts", {"account": "A", "debit_in_account_currency": 10, "cost_center": self.west})

@@ -209,7 +209,7 @@ class TestBankRetry(unittest.TestCase):
 		ctx.run_in_savepoint.side_effect = lambda e, r, fn, operation=None: fn()
 		issue = frappe._dict(qbo_entity="Deposit", qbo_id="5", qbo_doc_number=None, operation=operation, name="QBI-1")
 		with mock.patch("quickbooks_connector.pull.fetch.fetch_one", return_value=record), \
-			mock.patch("quickbooks_connector.qb_bank_journals.cancel_deleted", return_value=True) as cancel, \
+			mock.patch("quickbooks_connector.journals.bank_journals.cancel_deleted", return_value=True) as cancel, \
 			mock.patch.object(qb_issues, "resolve"):
 			qb_issues._retry_bank_pull(ctx, issue)
 		return ctx, cancel

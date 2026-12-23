@@ -246,7 +246,7 @@ def reference_lines(pe, kind, api):
 		if ref.reference_doctype == "Journal Entry":
 			if not amount:
 				continue
-			from quickbooks_connector import qb_journal_push
+			from quickbooks_connector.journals import push as qb_journal_push
 
 			# the JournalEntry is applied like an invoice (A/R or A/P debit) or a credit
 			entity, qb_id = "JournalEntry", qb_journal_push.ensure_pushed(ref.reference_name, api)
@@ -663,7 +663,8 @@ def _keep_credit_lines(kind, row, current, money_lines):
 	Returns:
 		list: The payment's new lines.
 	"""
-	from quickbooks_connector import qb_journal_links, qb_payments
+	from quickbooks_connector import qb_payments
+	from quickbooks_connector.journals import links as qb_journal_links
 
 	spec = KINDS[kind]
 	journal_kinds = {qbo_id: what for _je, qbo_id, _amount, what in

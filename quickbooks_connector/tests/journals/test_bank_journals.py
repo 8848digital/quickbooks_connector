@@ -10,7 +10,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_bank_journals as bj
+from quickbooks_connector.journals import bank_journals as bj
 
 ACCOUNTS = {"35": "Checking - UTC", "36": "Savings - UTC", "34": "Opening Balance Equity - UTC", "79": "Sales - UTC"}
 

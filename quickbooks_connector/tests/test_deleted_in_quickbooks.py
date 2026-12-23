@@ -147,7 +147,7 @@ class TestPullRouting(unittest.TestCase):
 		ctx = mock.MagicMock()
 		ctx.api.make_request.return_value = {"CDCResponse": [{"QueryResponse": [{"JournalEntry": [RECORD]}]}]}
 		with mock.patch.object(qd, "handle", return_value=True) as handle, \
-			mock.patch("quickbooks_connector.qb_journal_pull.cancel_deleted") as journal_cancel:
+			mock.patch("quickbooks_connector.journals.pull.cancel_deleted") as journal_cancel:
 			pull_run.pull_deleted_and_voided(ctx, frappe.utils.now_datetime())
 		handle.assert_called_once_with(ctx, "JournalEntry", RECORD)
 		ctx.run_in_savepoint.assert_not_called()

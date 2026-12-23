@@ -236,7 +236,7 @@ class TestEntityMapSurvivesRollback(unittest.TestCase):
 
 class TestJournalEntry(unittest.TestCase):
 	def test_link_fails_retry_updates_the_same_journal(self):
-		from quickbooks_connector import qb_journal_push as jp
+		from quickbooks_connector.journals import push as jp
 
 		rows = MapRows()
 		api = StoreAPI()

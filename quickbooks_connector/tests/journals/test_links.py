@@ -10,7 +10,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_journal_links as jl
+from quickbooks_connector.journals import links as jl
 from quickbooks_connector.qb_payment_push import NotSupported
 from quickbooks_connector.qb_payments import PAY_SPECS, desired_allocations
 
