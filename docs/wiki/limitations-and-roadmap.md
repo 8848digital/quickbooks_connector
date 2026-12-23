@@ -21,8 +21,13 @@ What QuickBooks itself doesn't allow, what the connector doesn't do yet, and the
 | A **bill can't be linked to a purchase order** through the API (the link is refused or dropped). | The purchase order is **closed** when the ERPNext order is fully billed, and its note lists the bills. See [Purchase orders](purchase-orders.md). |
 | **Purchase orders** need QuickBooks Online Plus or Advanced, with purchase orders turned on. | Without them the push stops with a Sync Issue that says so. |
 | QuickBooks has **no receipt record** for goods received. | Purchase Receipts are not sent; **% Received** is only in ERPNext. |
-| **Sales orders**: not in the QuickBooks API we use. | Sales Orders stay in ERPNext. A payment's Sales Order reference is sent as an unapplied amount. |
-| QuickBooks has **no API for leads**. | Leads are managed in ERPNext; QuickBooks has no API for leads. |
+| **Sales orders** are not a QuickBooks Online record. | Sales Orders stay in ERPNext. A payment's Sales Order reference is sent as an unapplied amount. |
+| QuickBooks has **no API for leads**. | Leads are managed in ERPNext. |
+| **Item receipts** exist only in QuickBooks Desktop. | Purchase Receipts stay in ERPNext (see the receipt row above). |
+| **Payroll** (paychecks, payroll liabilities, pay items) is not in the QuickBooks Accounting API. Intuit's Payroll API is for approved partners only. | Run payroll in QuickBooks or ERPNext; bring the totals over as a Journal Entry. |
+| **1099 forms** and the 1099 account mapping are not in the API. | The vendor's 1099 flag and tax ID are synced; file the forms in QuickBooks (Expenses > Contractors > Prepare 1099s). |
+| **Delayed charges and delayed credits** are not in the API. | Use an invoice or a credit memo. |
+| **Projects** can't be created through the Accounting API (it only reads the project flag of a customer). | Projects stay in ERPNext. |
 
 ## 2. Not built yet
 
