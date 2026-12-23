@@ -274,15 +274,22 @@ On production, in this order:
 bench --site <site> execute quickbooks_connector.reconcile.run
 ```
 
-It only reads. It prints three checks; the summary line must read **0 mismatch** for all five counts.
+It only reads. It prints four checks; the summary line must read **0 mismatch** for all six counts, or only differences you can explain from the **cause** lines.
 
 | Check | Compares | Expected |
 |---|---|---|
 | Net Customers / Net Vendors | Each party's balance (open documents minus unapplied payments and credits), per currency | ✓ on every line |
 | Customers / Vendors | Open invoices and bills per party | ✓ on every line |
 | Accounts | Each linked bank, card and Undeposited Funds account: QuickBooks balance vs ERPNext GL | ✓ on every line |
+| Trial Balance | Every account of the QuickBooks Trial Balance vs the ERPNext GL, with the likely cause and documents of each difference | ✓, or a cause you accept (stock and cost of goods sold, owned by ERPNext) |
 
-Also compare, for the Sync Start Date to today: QuickBooks **Profit and Loss** and **Balance Sheet** with ERPNext's, and the **A/R** and **A/P Aging** totals.
+Then run the **Profit and Loss** check for the Sync Start Date to today, in the report **QuickBooks Trial Balance Check** (Check = *Profit and Loss*) or:
+
+```bash
+bench --site <site> execute quickbooks_connector.reconcile_trial_balance.run --kwargs "{'kind': 'Profit and Loss', 'from_date': '<sync start date>'}"
+```
+
+Also compare the **A/R** and **A/P Aging** totals. See the wiki page *Balance check*, section 4, for every cause.
 
 ### 4.5 What to do with each difference
 
@@ -292,6 +299,10 @@ Also compare, for the Sync Start Date to today: QuickBooks **Profit and Loss** a
 | `… is Paid in ERPNext (outstanding 0.00)` | Payment in ERPNext only | Find the Payment Entry; it shouldn't exist before go-live. Cancel it, or push it after go-live. |
 | `… paid in QuickBooks (…, balance 0.00)` / voided / deleted | Payment or void not pulled | **Pull from QuickBooks**; check the payment's Sync Issue. |
 | `ERPNext 375.00 vs QuickBooks 158.50` | A credit or payment applied differently | Compare the applied payments and credits on both documents. Usually QuickBooks applied a credit automatically (turn that off, 1.2). |
+| Trial Balance ✗ with *not linked* | An account without an Account Link | Add the Account Link (2.3, 2.4), run again. |
+| Trial Balance ✗ with *records not synced yet* | Documents in one system only | Push or pull them (the lines below the account name them). |
+| Trial Balance ✗ with *booked on another account* | The document is in both systems, on different accounts | Compare the document's lines in both; fix the Account Link or the item / tax account. |
+| Trial Balance ✗ with *income account comes from the QuickBooks item* | QuickBooks item on another income account | Align the item's income account (2.4). |
 | Account ✗ (for example Undeposited Funds) | A bank movement in one system only, or a payment on another account | Pull; compare the QuickBooks register with ERPNext's General Ledger for that account; fix the Account Link (2.3). |
 | `[QuickBooks <name> #<id>, not in ERPNext]` | Party not imported | **Sync Customers / Sync Suppliers**, then pull again. |
 | A difference QuickBooks can't express (for example an old invoice without item lines) | Data limit | Write it on the sign-off sheet as a known difference with its amount and the accountant's decision. |
@@ -346,7 +357,9 @@ Users go back to QuickBooks alone until the new date.
 | Balances | `bench --site <site> execute quickbooks_connector.reconcile.run` | 0 mismatch, or the known differences only | Section 4.5 |
 | Pending pushes | Sales / Purchase Invoice and Payment Entry lists, filter QuickBooks Sync Status = *Pending* or *Error* | None older than an hour | **Push to QuickBooks** on the document; Sync Issue for the reason |
 
-Weekly: compare QuickBooks and ERPNext Trial Balance; keep the reconcile output.
+| Trial Balance | Last block of `reconcile.run`, or QuickBooks workspace > **Trial Balance Check** | ✓, or the accepted causes only | The cause and document lines under the account |
+
+Weekly: run the **Profit and Loss** check for the week (QuickBooks workspace > **Trial Balance Check**, Check = *Profit and Loss*); keep the reconcile output.
 
 ### 6.2 Token
 
