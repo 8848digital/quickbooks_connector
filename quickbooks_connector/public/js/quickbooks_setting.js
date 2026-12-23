@@ -97,7 +97,7 @@ function setup_quickbooks_buttons(frm) {
 
 function fetch_us_tax_codes(frm) {
     frappe.call({
-        method: "quickbooks_connector.api.get_us_tax_codes",
+        method: "quickbooks_connector.core.client.get_us_tax_codes",
         freeze: true,
         freeze_message: __("Fetching tax codes from QuickBooks..."),
         callback: function(r) {
@@ -157,7 +157,7 @@ function setup_sync_section(frm) {
             __("Sync Suppliers"),
             function() {
                 frappe.call({
-                    method: "quickbooks_connector.api.sync_suppliers",
+                    method: "quickbooks_connector.masters.first_import.sync_suppliers",
                     freeze: true,
                     freeze_message: __("Syncing Suppliers from QuickBooks..."),
                     callback(r) {
@@ -184,7 +184,7 @@ function setup_sync_section(frm) {
             __("Sync Accounts"),
             function() {
                 frappe.call({
-                    method: "quickbooks_connector.api.sync_accounts",
+                    method: "quickbooks_connector.masters.first_import.sync_accounts",
                     freeze: true,
                     freeze_message: __("Syncing accounts from QuickBooks..."),
                     callback: function(r) {
@@ -218,7 +218,7 @@ function setup_sync_section(frm) {
             __("Sync Bill Payments"),
             function() {
                 frappe.call({
-                    method: "quickbooks_connector.api.sync_bill_payments",
+                    method: "quickbooks_connector.payments.first_import.sync_bill_payments",
                     freeze: true,
                     freeze_message: __("Syncing bill payments from QuickBooks..."),
                     callback: function(r) {
@@ -281,7 +281,7 @@ function setup_logs_section(frm) {
 
     frm.add_custom_button("Clear Logs", async () => {
         const r = await frappe.call({
-            method: "quickbooks_connector.api.clear_sync_logs",
+            method: "quickbooks_connector.core.sync_log.clear_sync_logs",
             args: { settings_name: frm.doc.name }
         });
         frappe.msgprint(r.message?.message || "Logs cleared");
@@ -375,7 +375,7 @@ function connect_to_quickbooks(frm) {
             frappe.show_progress(__('Connecting...'), 10, 100, __('Preparing connection'));
 
             frappe.call({
-                method: "quickbooks_connector.api.get_authorization_url",
+                method: "quickbooks_connector.core.oauth.get_authorization_url",
                 freeze: true,
                 freeze_message: __("Generating QuickBooks authorization URL..."),
                 callback: function(r) {
@@ -412,7 +412,7 @@ function connect_to_quickbooks(frm) {
 
 function test_quickbooks_connection(frm) {
     frappe.call({
-        method: "quickbooks_connector.api.test_connection",
+        method: "quickbooks_connector.core.client.test_connection",
         freeze: true,
         freeze_message: __("Testing QuickBooks connection..."),
         callback: function(r) {
@@ -439,7 +439,7 @@ function disconnect_quickbooks(frm) {
         __("<b>Disconnect QuickBooks</b><br><br>This will remove all connection data and tokens. Are you sure?"),
         function() {
             frappe.call({
-                method: "quickbooks_connector.api.disconnect",
+                method: "quickbooks_connector.core.oauth.disconnect",
                 freeze: true,
                 freeze_message: __("Disconnecting from QuickBooks..."),
                 callback: function(r) {
@@ -458,7 +458,7 @@ function disconnect_quickbooks(frm) {
 
 function refresh_quickbooks_tokens(frm) {
     frappe.call({
-        method: "quickbooks_connector.api.refresh_tokens",
+        method: "quickbooks_connector.core.oauth.refresh_tokens",
         freeze: true,
         freeze_message: __("Refreshing QuickBooks tokens..."),
         callback: function(r) {
@@ -501,7 +501,7 @@ function validate_quickbooks_setting(frm) {
 
 function view_company_info(frm) {
     frappe.call({
-        method: "quickbooks_connector.api.get_company_info",
+        method: "quickbooks_connector.core.client.get_company_info",
         freeze: true,
         freeze_message: __("Fetching company information..."),
         callback: function(r) {
@@ -535,7 +535,7 @@ function sync_all_data(frm) {
         __("<b>Sync All Data</b><br><br>This will sync all data types from QuickBooks to ERPNext. Continue?"),
         function() {
             frappe.call({
-                method: "quickbooks_connector.api.sync_all",
+                method: "quickbooks_connector.masters.first_import.sync_all",
                 freeze: true,
                 freeze_message: __("Syncing data from QuickBooks..."),
                 callback: function(r) { handle_sync_response(frm, r, "Full Sync"); }
@@ -550,7 +550,7 @@ function sync_customers_data(frm) {
         __("Sync customers from QuickBooks?"),
         function() {
             frappe.call({
-                method: "quickbooks_connector.api.sync_customers",
+                method: "quickbooks_connector.masters.first_import.sync_customers",
                 freeze: true,
                 freeze_message: __("Syncing customers..."),
                 callback: function(r) { handle_sync_response(frm, r, "Customers Sync"); }
@@ -564,7 +564,7 @@ function sync_items_data(frm) {
         __("Sync items from QuickBooks?"),
         function() {
             frappe.call({
-                method: "quickbooks_connector.api.sync_items",
+                method: "quickbooks_connector.masters.first_import.sync_items",
                 freeze: true,
                 freeze_message: __("Syncing items..."),
                 callback: function(r) { handle_sync_response(frm, r, "Items Sync"); }
@@ -578,7 +578,7 @@ function sync_payments_data(frm) {
         __("Sync payments from QuickBooks?"),
         function() {
             frappe.call({
-                method: "quickbooks_connector.api.sync_payments",
+                method: "quickbooks_connector.payments.first_import.sync_payments",
                 freeze: true,
                 freeze_message: __("Syncing payments..."),
                 callback: function(r) { handle_sync_response(frm, r, "Payments Sync"); }
@@ -612,7 +612,7 @@ function handle_sync_response(frm, r, sync_type) {
 
 function view_sync_status(frm) {
     frappe.call({
-        method: "quickbooks_connector.api.get_sync_status",
+        method: "quickbooks_connector.core.sync_log.get_sync_status",
         callback: function(r) {
             if (r.message && r.message.success) {
                 let message = `
@@ -682,7 +682,7 @@ frappe.ui.form.on("Quickbooks Setting", "before_unload", function(frm) {
 });
 function two_way_master_sync(frm) {
     frappe.call({
-        method: "quickbooks_connector.api.get_master_sync_counts",
+        method: "quickbooks_connector.masters.first_import.get_master_sync_counts",
         callback: function(r) {
             const c = r.message || {};
             const message = __("Pull customers, vendors and items from QuickBooks, then create the ERPNext ones that are missing in QuickBooks.")
@@ -697,7 +697,7 @@ function two_way_master_sync(frm) {
                     frm.reload_doc();
                 });
                 frappe.call({
-                    method: "quickbooks_connector.api.two_way_master_sync",
+                    method: "quickbooks_connector.masters.first_import.two_way_master_sync",
                     callback: function() {
                         frappe.show_alert({ message: __("Two-way master sync started"), indicator: "blue" });
                     }
@@ -717,7 +717,7 @@ function sync_tax_masters(frm) {
             show_tax_masters_result(result || {});
         });
         frappe.call({
-            method: "quickbooks_connector.qb_tax_masters.start_sync",
+            method: "quickbooks_connector.tax.masters.start_sync",
             callback: function() {
                 frappe.show_alert({ message: __("Tax masters sync started"), indicator: "blue" });
             }
@@ -769,7 +769,7 @@ function show_master_sync_result(result) {
 
 function pull_from_quickbooks(frm) {
     frappe.call({
-        method: "quickbooks_connector.qb_pull.pull_invoices",
+        method: "quickbooks_connector.pull.run.pull_invoices",
         freeze: true,
         freeze_message: __("Pulling invoices, credit memos, bills and vendor credits from QuickBooks..."),
         callback: function(r) {
@@ -805,7 +805,7 @@ function import_from_quickbooks(frm) {
             [frappe.datetime.str_to_user(frm.doc.sync_start_date)]),
         function() {
             frappe.call({
-                method: "quickbooks_connector.qb_pull.start_import",
+                method: "quickbooks_connector.pull.first_import.start_import",
                 callback: function(r) {
                     if (r.message) frappe.show_alert({ message: r.message.message, indicator: "blue" }, 10);
                 }

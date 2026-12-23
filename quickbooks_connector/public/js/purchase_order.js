@@ -16,7 +16,7 @@ frappe.ui.form.on("Purchase Order", {
 			in_quickbooks ? __("Update in QuickBooks") : __("Push to QuickBooks"),
 			async () => {
 				const r = await frappe.call({
-					method: "quickbooks_connector.qb_purchase_order_hooks.push_purchase_order",
+					method: "quickbooks_connector.purchases.order_hooks.push_purchase_order",
 					args: { purchase_order: frm.doc.name },
 					freeze: true,
 					freeze_message: __("Sending to QuickBooks..."),

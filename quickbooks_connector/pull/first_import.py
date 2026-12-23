@@ -88,7 +88,7 @@ def import_entities(entities, since, dry_run=1):
 	normal pull: for records older than the pull cursor, for example after
 	an update adds a new entity type (Deposit, Transfer, ...).
 
-	    bench --site <site> execute quickbooks_connector.qb_pull.import_entities \
+	    bench --site <site> execute quickbooks_connector.pull.first_import.import_entities \
 	        --kwargs "{'entities': ['Deposit'], 'since': '2026-01-01'}"
 
 	Parameters:

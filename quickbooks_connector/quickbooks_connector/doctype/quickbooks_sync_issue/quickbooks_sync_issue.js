@@ -4,7 +4,7 @@
 frappe.ui.form.on("QuickBooks Sync Issue", {
 	refresh(frm) {
 		const call = (method, label) => frappe.call({
-			method: `quickbooks_connector.qb_issues.${method}`,
+			method: `quickbooks_connector.core.issues.${method}`,
 			args: { name: frm.doc.name },
 			freeze: true,
 			freeze_message: label,
@@ -29,7 +29,7 @@ frappe.ui.form.on("QuickBooks Sync Issue", {
 		if (frm.doc.qbo_id) {
 			frm.add_custom_button(__("View in QuickBooks"), () => {
 				frappe.call({
-					method: "quickbooks_connector.qb_issues.quickbooks_url",
+					method: "quickbooks_connector.core.issues.quickbooks_url",
 					args: { name: frm.doc.name },
 					callback: (r) => r.message && window.open(r.message, "_blank"),
 				});

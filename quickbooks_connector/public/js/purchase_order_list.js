@@ -3,7 +3,7 @@
 
 // QuickBooks additions to ERPNext's Purchase Order list (see qb_list_common.js).
 quickbooks_connector.list.extend("Purchase Order", {
-	method: "quickbooks_connector.qb_purchase_order_hooks.bulk_push_purchase_orders",
+	method: "quickbooks_connector.purchases.order_hooks.bulk_push_purchase_orders",
 	arg: "purchase_orders",
 	party_field: "supplier",
 	synced: ["Synced", "Synced with Warning", "Closed"],

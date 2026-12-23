@@ -13,7 +13,7 @@ frappe.ui.form.on("Journal Entry", {
 			label,
 			async () => {
 				const r = await frappe.call({
-					method: "quickbooks_connector.qb_journal_hooks.push_journal_entry",
+					method: "quickbooks_connector.journals.hooks.push_journal_entry",
 					args: { journal_entry: frm.doc.name },
 					freeze: true,
 					freeze_message: __("Sending to QuickBooks..."),

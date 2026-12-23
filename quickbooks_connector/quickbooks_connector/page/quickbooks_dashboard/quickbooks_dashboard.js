@@ -26,7 +26,7 @@ class QuickBooksDashboard {
 	}
 
 	refresh() {
-		frappe.call({ method: "quickbooks_connector.qb_issues.get_dashboard_data" }).then((r) => {
+		frappe.call({ method: "quickbooks_connector.core.issues.get_dashboard_data" }).then((r) => {
 			this.data = r.message;
 			this.render();
 		});
@@ -91,7 +91,7 @@ class QuickBooksDashboard {
 	}
 
 	act(method, name, label) {
-		frappe.call({ method: `quickbooks_connector.qb_issues.${method}`, args: { name }, freeze: true, freeze_message: label })
+		frappe.call({ method: `quickbooks_connector.core.issues.${method}`, args: { name }, freeze: true, freeze_message: label })
 			.then((r) => {
 				const m = r.message || {};
 				frappe.show_alert({ message: m.message || __("Done"), indicator: m.resolved ? "green" : "orange" });
@@ -100,7 +100,7 @@ class QuickBooksDashboard {
 	}
 
 	retry_all() {
-		frappe.call({ method: "quickbooks_connector.qb_issues.retry_all_failed", freeze: true, freeze_message: __("Retrying failed syncs...") })
+		frappe.call({ method: "quickbooks_connector.core.issues.retry_all_failed", freeze: true, freeze_message: __("Retrying failed syncs...") })
 			.then((r) => {
 				const m = r.message || {};
 				frappe.show_alert({ message: __("Retried {0}, resolved {1}", [m.retried || 0, m.resolved || 0]), indicator: "blue" });
@@ -109,7 +109,7 @@ class QuickBooksDashboard {
 	}
 
 	sync_now() {
-		frappe.call({ method: "quickbooks_connector.qb_pull.pull_invoices", freeze: true,
+		frappe.call({ method: "quickbooks_connector.pull.run.pull_invoices", freeze: true,
 			freeze_message: __("Pulling invoices, credit memos, bills and vendor credits from QuickBooks...") })
 			.then((r) => {
 				const m = r.message || {};
