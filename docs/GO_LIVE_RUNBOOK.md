@@ -50,7 +50,8 @@ Tick each line before you plan the cut-over day.
 | 4 | Company defaults: receivable, payable, default income, default expense, round off, default cost center, exchange gain / loss account (multicurrency). | Consultant | ☐ |
 | 5 | Currencies the client uses enabled; the pull adds the QuickBooks company's currencies too. | Consultant | ☐ |
 | 6 | Scheduler on (`bench --site <site> scheduler status`) and workers running (`supervisorctl status`). | Developer | ☐ |
-| 7 | Daily backups on; off-site copy checked. | Developer | ☐ |
+| 7 | Separate tax accounts: sales tax payable (liability) only in sales templates, purchase tax (expense) only in purchase templates; never one account for both (see 2.4). | Consultant | ☐ |
+| 8 | Daily backups on; off-site copy checked. | Developer | ☐ |
 
 ---
 
@@ -117,6 +118,16 @@ Check: `bench --site <site> execute quickbooks_connector.reconcile.run` lists ea
 - **Company > Default Expense Account**: ERPNext sets it to *Cost of Goods Sold* on a new company. Change it to the client's usual purchase expense account.
 - **Item > Item Defaults** (or **Item Group > Item Defaults**): a row for this company with the item's **Default Expense Account** (and **Default Income Account**), for every item bought or sold.
 - In QuickBooks, give each item the same expense account. A bill line on another account than the item's is sent as an account line (#75). An invoice line always uses the item's income account: the connector keeps it equal to the ERPNext one, set by the side that made the item (#91). An item made in ERPNext needs an income account linked to QuickBooks (2.3/2.4); an item made in QuickBooks gets its QuickBooks income account in ERPNext (created when missing).
+
+**Sales tax and purchase tax: two separate accounts.** Never use one ERPNext account for both (for example one *ST 6% - ABBR* on sales and purchase templates). One ERPNext account has one QuickBooks account, but QuickBooks books the two sides to different accounts, so the Trial Balance Check shows a difference that no Account Link can fix.
+
+| | Sales tax payable | Purchase tax |
+|---|---|---|
+| What it is | Tax collected from customers, owed to the tax agency | Tax paid to suppliers. In the US it is normally a **cost**, not a liability: a business does not reclaim it from the state (unlike UK VAT). |
+| ERPNext account | A liability, account type *Tax*, under *Duties and Taxes* (for example *CA Sales Tax Payable - ABBR*). Used only in **Sales** Taxes and Charges templates. | An **expense** account (for example *Purchase Tax - ABBR* under *Indirect Expenses*), used only in **Purchase** Taxes and Charges templates. Or include the tax in the item cost (tax row category *Valuation and Total*); test one bill on the staging copy first. |
+| QuickBooks account | The tax agency's liability account (for example *Board of Equalization Payable*). Add the Account Link in Quickbooks Setting > Account Links. Several ERPNext tax accounts can link to the same agency account. | The QuickBooks account linked to the ERPNext account (Account Links, else the same name, else a new account). Each tax row of a bill is a "Sales tax" line on that account (#87). |
+
+Check: in the Trial Balance Check, each sales tax account and each purchase tax account matches on its own.
 
 ### 2.5 Classes and locations: decide before the import
 
@@ -396,6 +407,7 @@ More in the wiki: *Sync Dashboard and Sync Issues*, *Troubleshooting*, *Balance 
 | Backup file names (step 2) | | |
 | Import counts (Sync Log) | | |
 | Reconcile summary after import | | |
+| Sales tax and purchase tax accounts separate, sales tax accounts linked to the agency accounts (2.4) | | |
 | Known differences (party / account, amount, decision) | | |
 | Auto push and auto pull turned on at | | |
 | Accountant sign-off | | |
