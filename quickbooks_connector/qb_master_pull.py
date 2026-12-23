@@ -11,7 +11,9 @@ What is applied
   Address, GivenName / FamilyName / email / phone -> primary Contact, Term ->
   Payment Terms Template, Active -> Disabled.
 - Item: Name -> item_name (the Item Code is renamed only with the same
-  setting), Description, UnitPrice -> standard selling Item Price, Active.
+  setting), Description, UnitPrice -> standard selling Item Price, Active,
+  and for an item made in QuickBooks IncomeAccountRef -> the Item Default
+  income account (qb_item_accounts, #91).
 - ERPNext-only fields stay as they are (group, territory, credit limit, item
   group, UOM, stock flag, valuation).
 
@@ -91,12 +93,13 @@ def update_existing(entity, record, name, force=False):
 	row = qb_entity_map.get(entity, record["Id"])
 	doc = frappe.get_doc(doctype, name)
 	now = ms.normalize(ms.qbo_values(entity, record))
-	before = ms.snapshot(row, "qbo")
+	before = ms.snapshot(row, "qbo", now)
 	if not force and before == now:
 		return "skipped"  # unchanged in QuickBooks since the last sync (or our own push)
 	keys = None if force else (ms.changed_keys(before, now) if before is not None else first_sync_keys(now))
-	erp_before = ms.snapshot(row, "erp")
-	if not force and before is not None and erp_before is not None and erp_before != ms.normalize(ms.erp_values(doc)):
+	erp_now = ms.normalize(ms.erp_values(doc))
+	erp_before = ms.snapshot(row, "erp", erp_now)
+	if not force and before is not None and erp_before is not None and erp_before != erp_now:
 		if ms.record_conflict("Pull", doc, entity, ms.erp_values(doc), record, row.origin) == "ERPNext":
 			ms.push(doc, force=True)
 			return "conflict"
@@ -104,7 +107,7 @@ def update_existing(entity, record, name, force=False):
 	previous = frappe.flags.in_quickbooks_pull
 	frappe.flags.in_quickbooks_pull = True  # loop guard for the Address / Contact / Item Price hooks
 	try:
-		doc = __apply(entity, doc, record, keys)
+		doc = __apply(entity, doc, record, keys, origin=row.origin if row else None)
 	finally:
 		frappe.flags.in_quickbooks_pull = previous
 	qb_entity_map.record(doctype, doc.name, entity, record, "Pull")
@@ -126,7 +129,7 @@ def first_sync_keys(values):
 	return [key for key, value in values.items() if key == "active" or value not in (None, "", {}, 0, 0.0)]
 
 
-def __apply(entity, doc, record, keys=None):
+def __apply(entity, doc, record, keys=None, origin=None):
 	"""
 	Write the QuickBooks values to the ERPNext record and its linked records.
 
@@ -135,6 +138,8 @@ def __apply(entity, doc, record, keys=None):
 		doc (Document, required): The ERPNext record.
 		record (dict, required): The QuickBooks record.
 		keys (list, optional): The qbo_values() keys to apply (all when None).
+		origin (str, optional): Entity Map origin. An item's income account is
+			applied only for an item made in QuickBooks (#91).
 
 	Returns:
 		Document: The record, reloaded (its name may have changed).
@@ -147,6 +152,8 @@ def __apply(entity, doc, record, keys=None):
 		__save(doc)
 		if want("price"):
 			__selling_price(doc.name, record.get("UnitPrice"))
+		if want("income") and origin == "QuickBooks":
+			__income_account(doc, record)
 		return frappe.get_doc("Item", doc.name)
 	spec = ms.SPECS[doc.doctype]
 	if want("name"):
@@ -363,6 +370,33 @@ def __item_fields(doc, record, want):
 		doc.description = description
 	if want("active"):
 		doc.disabled = 0 if record.get("Active", True) else 1
+
+
+def __income_account(doc, record):
+	"""
+	QuickBooks IncomeAccountRef -> the Item Default income account of the
+	company, for an item made in QuickBooks (#91). A charge item is left
+	alone.
+
+	Parameters:
+		doc (Document, required): The Item.
+		record (dict, required): The QuickBooks Item.
+
+	Returns:
+		None
+	"""
+	from types import SimpleNamespace
+
+	from quickbooks_connector import qb_item_accounts
+	from quickbooks_connector.api import QuickBooksAPI, get_settings
+
+	ref = (record.get("IncomeAccountRef") or {}).get("value")
+	if not ref or qb_item_accounts.is_charge_item(doc.name):
+		return
+	company = get_settings().company
+	account = qb_item_accounts.erpnext_account_for(SimpleNamespace(company=company, api=QuickBooksAPI()), ref)
+	if account:
+		qb_item_accounts.set_item_income_account(doc.name, company, account)
 
 
 def __selling_price(item_code, unit_price):

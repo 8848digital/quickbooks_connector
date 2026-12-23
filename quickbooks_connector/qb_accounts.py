@@ -54,13 +54,10 @@ def ensure_account(ctx, ref):
 	existing = _same_name_account(ctx.company, name, qbo)
 	if existing:
 		return existing
-	if frappe.db.exists("Account", {"company": ctx.company, "account_name": name}):
-		# the short name is taken by an account of another kind (Truck:Depreciation, a
-		# fixed asset, and Depreciation - UTC, an expense): use the full name
-		name = (qbo.get("FullyQualifiedName") or name).replace(":", " ").strip()
-		existing = _same_name_account(ctx.company, name, qbo)
-		if existing:
-			return existing
+	name = new_account_name(ctx.company, name, qbo)
+	existing = _same_name_account(ctx.company, name, qbo)
+	if existing:
+		return existing
 	account_type = qbo.get("AccountType") or ""
 	parent = parent_group(ctx, account_type)
 	currency = (qbo.get("CurrencyRef") or {}).get("value")
@@ -76,6 +73,26 @@ def ensure_account(ctx, ref):
 	account.insert()
 	frappe.get_doc("Account", account.name).add_comment("Comment", _("Created by the QuickBooks pull for QuickBooks account {0} ({1}).").format(name, account_type))
 	return account.name
+
+
+def new_account_name(company, name, qbo):
+	"""
+	The account name ensure_account gives a QuickBooks account: its short
+	name, or its full name when the short name is taken by an account of
+	another kind (Truck:Depreciation, a fixed asset, and Depreciation - UTC,
+	an expense -> "Truck Depreciation").
+
+	Parameters:
+		company (str, required): The ERPNext company.
+		name (str, required): The QuickBooks short name.
+		qbo (dict, required): The QuickBooks Account.
+
+	Returns:
+		str: The account name (without the company abbreviation).
+	"""
+	if frappe.db.exists("Account", {"company": company, "account_name": name}):
+		return (qbo.get("FullyQualifiedName") or name).replace(":", " ").strip()
+	return name
 
 
 def compatible(qbo, root_type):
@@ -228,6 +245,33 @@ def qbo_account_for(api, settings, account, create=False):
 			"(missing mapping)").format(account))
 	cache[account] = found
 	return found
+
+
+def find_qbo_account(api, settings, account):
+	"""
+	The QuickBooks account of an ERPNext account, read only: the Account
+	Link, the Entity Map, then the same name of the same kind. Unlike
+	qbo_account_for it saves nothing and creates nothing (for dry runs).
+
+	Parameters:
+		api (QuickBooksAPI, required): QuickBooks client.
+		settings (Document, required): Quickbooks Setting.
+		account (str, required): The ERPNext account.
+
+	Returns:
+		dict: The QuickBooks Account, or None.
+	"""
+	from quickbooks_connector import qb_entity_map
+
+	qbo_id = next((str(row.qbo_account_id) for row in settings.get("account_links") or []
+		if row.erpnext_account == account and row.qbo_account_id), None)
+	qbo_id = qbo_id or frappe.db.get_value(qb_entity_map.DOCTYPE, {"reference_doctype": "Account",
+		"reference_name": account, "qbo_entity": "Account", "status": "Linked"}, "qbo_id")
+	if qbo_id:
+		found = _qbo_account_by_id(api, qbo_id)
+		if found:
+			return found
+	return _qbo_account_by_name(api, frappe.get_cached_doc("Account", account))
 
 
 def _qbo_account_by_id(api, qbo_id):
