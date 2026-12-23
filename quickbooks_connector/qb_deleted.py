@@ -217,7 +217,8 @@ def cancel(ctx, row, entity, record, kind=GONE):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map, qb_payments
+	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.payments import pull as qb_payments
 	from quickbooks_connector.pull import specs as pull_specs
 
 	doctype, name, how = row.reference_doctype, row.reference_name, KINDS[kind].how

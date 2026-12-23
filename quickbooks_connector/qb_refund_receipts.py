@@ -79,7 +79,7 @@ def refund_payments(credit_note_name):
 	Returns:
 		list: Payment Entry names.
 	"""
-	from quickbooks_connector import qb_payments
+	from quickbooks_connector.payments import pull as qb_payments
 
 	return [p for p in qb_payments.payments_of("Sales Invoice", credit_note_name)
 		if frappe.db.get_value("Payment Entry", p, "quickbooks_entity") == ENTITY]
@@ -95,7 +95,7 @@ def cancel_refunds(credit_note_name):
 	Returns:
 		list: Names of the cancelled Payment Entries.
 	"""
-	from quickbooks_connector import qb_payments
+	from quickbooks_connector.payments import pull as qb_payments
 
 	return [pe.name for pe in qb_payments.cancel_payments(refund_payments(credit_note_name))]
 

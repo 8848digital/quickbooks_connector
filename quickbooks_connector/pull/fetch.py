@@ -28,7 +28,7 @@ def fetch_changed(ctx, entity, since):
 	"""
 	rows = list(query_changed(ctx.api, entity, since))
 	if entity == "Transfer":  # sales tax payments: Transfers the query doesn't list (qb_bank_transfers)
-		from quickbooks_connector import qb_bank_transfers
+		from quickbooks_connector.payments import bank_transfers as qb_bank_transfers
 
 		seen = {str(r["Id"]) for r in rows}
 		try:

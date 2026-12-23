@@ -15,13 +15,13 @@ import frappe
 from quickbooks_connector.core import push_state as push_state
 from quickbooks_connector.sales import invoice_push as invoice_push
 from quickbooks_connector import qb_entity_map
-from quickbooks_connector import qb_payment_push as pp
-from quickbooks_connector import qb_refund_push as rp
-from quickbooks_connector.tests import test_payment_push as tpp
-from quickbooks_connector.tests import test_refunds as trf
+from quickbooks_connector.payments import push as pp
+from quickbooks_connector.payments import refund_push as rp
+from quickbooks_connector.tests.payments import test_push as tpp
+from quickbooks_connector.tests.payments import test_refunds as trf
 from quickbooks_connector.tests.utils import Capture, make_si
 
-M = "quickbooks_connector.qb_payment_push"
+M = "quickbooks_connector.payments.push"
 TEST_REALM = "TEST-REALM-31"
 
 
@@ -133,7 +133,7 @@ class TestCashBillPayment(Base):
 			paid_to="Creditors - UTC", received_amount=318, paid_amount=318,
 			references=[tpp.ref("Purchase Invoice", "PINV-1", 318)])
 		api = StoreAPI(fail_post={"billpayment"})
-		with mock.patch("quickbooks_connector.qb_credits._bank_account_id", return_value="35"):
+		with mock.patch("quickbooks_connector.payments.credits._bank_account_id", return_value="35"):
 			with self.assertRaisesRegex(frappe.ValidationError, "billpayment refused"):
 				pp.create(pe, api, self.settings)
 			pp.update_allocations(pe, api, self.settings)  # what push() does when the Main row exists

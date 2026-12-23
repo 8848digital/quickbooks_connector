@@ -117,7 +117,7 @@ def manual_create_credit_memo(sales_invoice_name):
 def _apply_pushed_credit(api_obj, doc, credit_id):
     """Apply the pushed credit to the original in QuickBooks when ERPNext
     applied it there; a failure is reported, the credit itself is kept."""
-    from quickbooks_connector import qb_credits
+    from quickbooks_connector.payments import credits as qb_credits
 
     try:
         payment_id = qb_credits.apply_pushed_credit(api_obj, doc, credit_id)

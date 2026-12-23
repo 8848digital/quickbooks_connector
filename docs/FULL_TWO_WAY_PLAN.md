@@ -352,7 +352,7 @@ Cancel → delete; amend → new Transfer (G2b shows update works, but cancel ha
 | `hooks.py` | doc_events for Payment Entry, Journal Entry, Unreconcile Payment; `doctype_js` / `doctype_list_js` for Payment Entry |
 | `public/js/payment_entry.js`, `payment_entry_list.js` (new) | button, bulk action, sync status indicator |
 | doctypes / fixtures / patch | settings section and the Account Link child doctype; PE custom fields; Entity Map options and `link_role` |
-| `tests/test_payment_push.py` (new) | payload snapshots (multi-invoice, partial, credit note, unapplied, overpaid BillPayment, JE advance, deductions, EUR), cancel and amend paths, echo, zero-call, failure compensation, allocation updates |
+| `tests/payments/test_push.py` (new) | payload snapshots (multi-invoice, partial, credit note, unapplied, overpaid BillPayment, JE advance, deductions, EUR), cancel and amend paths, echo, zero-call, failure compensation, allocation updates |
 
 ### 4.12 Effort
 

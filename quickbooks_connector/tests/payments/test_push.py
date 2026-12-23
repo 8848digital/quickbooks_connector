@@ -7,10 +7,10 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_payment_push as pp
+from quickbooks_connector.payments import push as pp
 from quickbooks_connector import qb_refs
 
-M = "quickbooks_connector.qb_payment_push"
+M = "quickbooks_connector.payments.push"
 
 
 class FakeAPI:
@@ -253,7 +253,7 @@ class TestPay(Base):
 			paid_to="Creditors - UTC", received_amount=318, paid_amount=318, references=[ref("Purchase Invoice", "PINV-1", 318)])
 		api = FakeAPI()
 		with mock.patch(f"{M}.qb_entity_map.for_document", return_value=None), \
-			mock.patch("quickbooks_connector.qb_credits._bank_account_id", return_value="35"):
+			mock.patch("quickbooks_connector.payments.credits._bank_account_id", return_value="35"):
 			result = pp.create(pe, api, self.settings)
 		(_m, endpoint, je, _p), (_m2, endpoint2, link, _p2) = api.posts()
 		self.assertEqual((endpoint, endpoint2), ("journalentry", "billpayment"))
@@ -348,12 +348,12 @@ class TestNotSupported(Base):
 
 	def test_payment_breaking_a_quickbooks_rule_fails_before_any_call(self):
 		"""#34: submit is allowed; the push stops with the rule and the fix."""
-		from quickbooks_connector import qb_payment_checks
+		from quickbooks_connector.payments import checks as qb_payment_checks
 
 		pe = make_pe(paid_to="EUR Petty Cash - UTC", paid_to_account_currency="EUR")
 		api = FakeAPI()
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings), \
-			mock.patch("quickbooks_connector.qb_payment_checks.qbo_account_type", return_value="Bank"), \
+			mock.patch("quickbooks_connector.payments.checks.qbo_account_type", return_value="Bank"), \
 			mock.patch("quickbooks_connector.qb_issues.record_failure") as record_failure:
 			with self.assertRaises(qb_payment_checks.QuickBooksRule):
 				pp.push(pe, api=api)
@@ -476,7 +476,7 @@ class TestUpdateAllocations(Base):
 		row = frappe._dict(qbo_entity="JournalEntry", qbo_id="1010", status="Linked", origin="ERPNext")
 		api = FakeAPI()
 		with mock.patch(f"{M}._linked_main", return_value=row), mock.patch(f"{M}.qb_entity_map.for_document", return_value=None), \
-			mock.patch("quickbooks_connector.qb_credits._bank_account_id", return_value="35"):
+			mock.patch("quickbooks_connector.payments.credits._bank_account_id", return_value="35"):
 			pp.update_allocations(pe, api, self.settings)
 		payload = api.posts("billpayment")[0][2]
 		self.assertEqual((payload["TotalAmt"], payload["PayType"]), (0, "Check"))
@@ -552,7 +552,7 @@ class TestCancel(Base):
 
 class TestEchoAndLoopGuard(unittest.TestCase):
 	def test_pull_skips_own_push_without_any_call(self):
-		from quickbooks_connector import qb_payments
+		from quickbooks_connector.payments import pull as qb_payments
 
 		ctx = mock.MagicMock()
 		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=True), \
@@ -563,7 +563,7 @@ class TestEchoAndLoopGuard(unittest.TestCase):
 		self.assertEqual(ctx.note.call_args.args[0], "skipped")
 
 	def test_hooks_do_nothing_during_pull(self):
-		from quickbooks_connector import qb_payment_hooks as hooks
+		from quickbooks_connector.payments import hooks
 
 		doc = make_pe(flags=frappe._dict(from_quickbooks=True))
 		with mock.patch.object(hooks, "get_settings") as settings, mock.patch.object(frappe, "enqueue") as enqueue, \
@@ -576,7 +576,7 @@ class TestEchoAndLoopGuard(unittest.TestCase):
 		remove.assert_not_called()
 
 	def test_submit_queues_after_commit_only_when_enabled(self):
-		from quickbooks_connector import qb_payment_hooks as hooks
+		from quickbooks_connector.payments import hooks
 
 		doc = make_pe(flags=frappe._dict())
 		for auto, queued in ((0, False), (1, True)):
@@ -618,7 +618,7 @@ class TestReissueKeepsQuickBooksRecords(unittest.TestCase):
 	def test_remade_supplier_advance_takes_over_its_journal_and_link(self):
 		# #22: the pull amended a bill and re-made the advance that paid it; the "-1" payment must own
 		# the same JournalEntry and $0 BillPayment, or its next push makes a second payment
-		from quickbooks_connector import qb_payments
+		from quickbooks_connector.payments import pull as qb_payments
 
 		old = frappe._dict(name="ACC-PAY-2026-00185", references=[ref("Purchase Invoice", "PINV-1", 106.25)])
 		new = mock.MagicMock()

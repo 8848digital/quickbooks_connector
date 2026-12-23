@@ -84,7 +84,7 @@ def apply_credits(ctx, spec, record, party):
 	Returns:
 		tuple: (Journal Entry names, True when a link was added).
 	"""
-	from quickbooks_connector.qb_payment_push import not_supported
+	from quickbooks_connector.payments.push import not_supported
 
 	credits = [line for line in journal_lines(spec, record) if line[3] == "credit"]
 	if not credits:
@@ -190,7 +190,7 @@ def deleted(entity, record):
 		bool: False when the payment was not such a link (nothing to do),
 		True when its links are already gone in ERPNext.
 	"""
-	from quickbooks_connector.qb_payment_push import not_supported
+	from quickbooks_connector.payments.push import not_supported
 
 	from quickbooks_connector import qb_entity_map
 
@@ -245,7 +245,7 @@ def __plan(spec, record, credits):
 					frappe.throw(_("{0} {1} of QuickBooks {2} {3} is missing in ERPNext").format(
 						spec.doc_type, txn.get("TxnId"), spec.entity, record.get("Id")))
 				charges.append([name, flt(line.get("Amount"))])
-	from quickbooks_connector import qb_payments
+	from quickbooks_connector.payments import pull as qb_payments
 
 	memo_credits += qb_payments._deduction_credits(record)  # Payment Entries' own journals (apply_journal_credits)
 	for charge in charges:  # those credits pay the first documents (as desired_allocations)
@@ -282,7 +282,7 @@ def __link_journal(spec, record, party, je, document, amount):
 	"""
 	from erpnext.accounts.utils import reconcile_against_document
 
-	from quickbooks_connector.qb_payment_push import not_supported
+	from quickbooks_connector.payments.push import not_supported
 
 	side = "credit_in_account_currency" if spec.payment_type == "Receive" else "debit_in_account_currency"
 	rows = frappe.get_all("Journal Entry Account", filters={"parent": je, "party_type": spec.party_type, "party": party},
@@ -328,7 +328,7 @@ def __allocate_payment(spec, record, pe, je, amount):
 	"""
 	from erpnext.accounts.utils import reconcile_against_document
 
-	from quickbooks_connector.qb_payment_push import not_supported
+	from quickbooks_connector.payments.push import not_supported
 
 	linked = sum(flt(r.allocated_amount) for r in pe.references
 		if r.reference_doctype == "Journal Entry" and r.reference_name == je)

@@ -139,7 +139,7 @@ bench --site qbtest.local set-config pause_scheduler 1
 bench --site qbtest.local run-tests --app quickbooks_connector
 
 # one module
-bench --site qbtest.local run-tests --module quickbooks_connector.tests.test_payment_push
+bench --site qbtest.local run-tests --module quickbooks_connector.tests.payments.test_push
 ```
 
 During a test run, `frappe.enqueue` queues nothing (the job is recorded and dropped) and a call to Intuit fails at once. See `quickbooks_connector/test_guard.py`.

@@ -235,9 +235,9 @@ def pull_deleted_and_voided(ctx, since):
 
 
 def _cancel_deleted_payment(ctx, entity, record):
-	from quickbooks_connector import qb_payments
+	from quickbooks_connector.payments import pull as qb_payments
 
-	from quickbooks_connector import qb_credits
+	from quickbooks_connector.payments import credits as qb_credits
 
 	from quickbooks_connector import qb_push_registry
 

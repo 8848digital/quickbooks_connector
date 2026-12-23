@@ -9,7 +9,7 @@ from rq.job import JobStatus
 
 from quickbooks_connector import qb_push_lock
 
-JOB = "quickbooks_connector.qb_payment_push.push_in_background"
+JOB = "quickbooks_connector.payments.push.push_in_background"
 
 
 class TestQueue(unittest.TestCase):
@@ -75,7 +75,7 @@ class TestHold(unittest.TestCase):
 		probe.release()
 
 	def test_push_takes_the_lock_before_reading_the_document(self):
-		from quickbooks_connector import qb_payment_push
+		from quickbooks_connector.payments import push as qb_payment_push
 
 		order = []
 		with mock.patch.object(qb_push_lock, "hold", side_effect=lambda *a, **k: order.append("hold")), \
@@ -86,7 +86,7 @@ class TestHold(unittest.TestCase):
 		self.assertEqual(order, ["hold", "read"])
 
 	def test_busy_job_is_queued_again_not_dropped(self):
-		from quickbooks_connector import qb_payment_push
+		from quickbooks_connector.payments import push as qb_payment_push
 
 		with mock.patch.object(qb_payment_push, "push", side_effect=qb_push_lock.PushBusy("busy")), \
 			mock.patch.object(qb_push_lock, "enqueue_now") as again, mock.patch.object(frappe.db, "rollback"), \

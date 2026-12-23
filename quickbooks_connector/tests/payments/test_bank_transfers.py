@@ -9,10 +9,10 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_bank_transfers as bt
-from quickbooks_connector import qb_payment_push as pp
-from quickbooks_connector import qb_transfer_push as tp
-from quickbooks_connector.tests.test_payment_push import FakePE, make_pe
+from quickbooks_connector.payments import bank_transfers as bt
+from quickbooks_connector.payments import push as pp
+from quickbooks_connector.payments import transfer_push as tp
+from quickbooks_connector.tests.payments.test_push import FakePE, make_pe
 
 ACCOUNTS = {
 	"Checking - UTC": {"Id": "35", "AccountType": "Bank"},

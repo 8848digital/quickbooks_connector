@@ -11,7 +11,7 @@ from unittest import mock
 import frappe
 from frappe.utils import flt, today
 
-from quickbooks_connector import qb_payments
+from quickbooks_connector.payments import pull as qb_payments
 
 CO = "US Test Co"
 

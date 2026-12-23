@@ -11,9 +11,9 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_payment_checks as pc
+from quickbooks_connector.payments import checks as pc
 
-M = "quickbooks_connector.qb_payment_checks"
+M = "quickbooks_connector.payments.checks"
 
 
 def payment(**kw):

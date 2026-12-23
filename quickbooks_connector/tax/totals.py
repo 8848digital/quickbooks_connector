@@ -500,7 +500,7 @@ def expected_total(doc, entity, qbo):
 		total = flt(doc.get("rounded_total")) or flt(doc.get("grand_total"))
 		return abs(flt(total - flt(doc.get("write_off_amount")), 2))
 	if doc.doctype == "Payment Entry":
-		from quickbooks_connector import qb_payment_push
+		from quickbooks_connector.payments import push as qb_payment_push
 
 		kind = "receive" if doc.get("payment_type") == "Receive" else "pay"
 		return abs(flt(qb_payment_push.party_currency_and_rate(doc, kind)[2], 2))

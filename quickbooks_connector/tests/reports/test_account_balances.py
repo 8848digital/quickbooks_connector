@@ -12,7 +12,7 @@ from quickbooks_connector.reports import account_balances as ra
 
 class TestAccountCheck(unittest.TestCase):
 	def _row(self, account, linked="Checking - UTC", gl=0):
-		with mock.patch("quickbooks_connector.qb_payment_accounts.linked_account", return_value=linked), \
+		with mock.patch("quickbooks_connector.payments.accounts.linked_account", return_value=linked), \
 			mock.patch.object(ra, "gl_balance", return_value=gl), \
 			mock.patch("frappe.get_cached_value", return_value="USD"):
 			return ra.account_row(account, "US Test Co", SimpleNamespace())

@@ -5,7 +5,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from quickbooks_connector import qb_credits, qb_payments
+from quickbooks_connector.payments import credits as qb_credits
+from quickbooks_connector.payments import pull as qb_payments
 from quickbooks_connector.pull import run as pull_run
 
 SPEC = qb_payments.PAY_SPECS["Payment"]

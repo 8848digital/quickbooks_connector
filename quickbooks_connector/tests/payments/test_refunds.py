@@ -13,10 +13,10 @@ from quickbooks_connector.journals import bank_journals as bj
 from quickbooks_connector import qb_expenses
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import specs as pull_specs
-from quickbooks_connector import qb_payment_push as pp
-from quickbooks_connector import qb_refund_push as rp
+from quickbooks_connector.payments import push as pp
+from quickbooks_connector.payments import refund_push as rp
 from quickbooks_connector import qb_refund_receipts as rr
-from quickbooks_connector.tests.test_payment_push import make_pe, ref
+from quickbooks_connector.tests.payments.test_push import make_pe, ref
 
 ACCOUNTS = {
 	"Checking - UTC": {"Id": "35", "AccountType": "Bank", "Name": "Checking"},
@@ -179,8 +179,8 @@ class TestRefundReceiptPull(unittest.TestCase):
 		doc.cancel.side_effect = lambda: order.append("credit note")
 		with mock.patch.object(frappe, "get_doc", return_value=doc), \
 			mock.patch.object(rr, "cancel_refunds", side_effect=lambda n: order.append("refund")), \
-			mock.patch("quickbooks_connector.qb_payments.payments_of", return_value=[]), \
-			mock.patch("quickbooks_connector.qb_payments.reissue_payments", return_value=[]) as reissue, \
+			mock.patch("quickbooks_connector.payments.pull.payments_of", return_value=[]), \
+			mock.patch("quickbooks_connector.payments.pull.reissue_payments", return_value=[]) as reissue, \
 			mock.patch("quickbooks_connector.qb_entity_map.record"), mock.patch("quickbooks_connector.core.sync_log.log_action"):
 			ctx.cancel_linked(pull_specs.SPECS["RefundReceipt"], "SI-RET", {"Id": "66"}, "Deleted")
 		self.assertEqual(order, ["refund", "credit note"])

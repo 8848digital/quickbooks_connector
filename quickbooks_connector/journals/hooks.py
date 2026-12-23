@@ -90,7 +90,7 @@ def on_unreconcile_submit(doc, method=None):
 	if not qb_entity_map.rows_for_document(doc.voucher_type, doc.voucher_no):
 		return  # never sent: nothing in QuickBooks to change
 	if doc.voucher_type == "Payment Entry":
-		from quickbooks_connector import qb_payment_hooks
+		from quickbooks_connector.payments import hooks as qb_payment_hooks
 
 		qb_payment_hooks.on_payment_entry_update_after_submit(frappe.get_doc("Payment Entry", doc.voucher_no))
 	elif doc.voucher_type == DOCTYPE:

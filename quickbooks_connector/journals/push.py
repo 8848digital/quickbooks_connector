@@ -27,9 +27,10 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime
 
-from quickbooks_connector import qb_entity_map, qb_issues, qb_links, qb_push_registry, qb_refs
+from quickbooks_connector import qb_entity_map, qb_issues, qb_push_registry, qb_refs
+from quickbooks_connector.payments import links as qb_links
 from quickbooks_connector.qb_constants import MINOR_VERSION
-from quickbooks_connector.qb_payment_push import not_supported
+from quickbooks_connector.payments.push import not_supported
 
 DOCTYPE = "Journal Entry"
 PARAMS = {"minorversion": MINOR_VERSION}
@@ -429,7 +430,7 @@ def __referenced_records(je, api):
 	Returns:
 		tuple: (party type, party, [(entity, id, amount)]); (None, None, []) when none.
 	"""
-	from quickbooks_connector.qb_payment_push import ensure_reference
+	from quickbooks_connector.payments.push import ensure_reference
 
 	party_type, party = __party_of_references(je)
 	totals = defaultdict(float)

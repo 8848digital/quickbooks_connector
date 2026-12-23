@@ -13,7 +13,7 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector import qb_deleted as qd
-from quickbooks_connector import qb_payment_push as pp
+from quickbooks_connector.payments import push as pp
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import run as pull_run
 from quickbooks_connector.pull import specs as pull_specs
@@ -208,7 +208,7 @@ class TestCancelSetting(PullBase):
 	def test_payment_is_cancelled_through_the_payment_path(self):
 		self.mocks["get"].return_value = row(reference_doctype="Payment Entry", reference_name="ACC-PAY-1",
 			qbo_entity="Payment", qbo_id="800")
-		with mock.patch("quickbooks_connector.qb_payments.cancel_payment") as cancel_payment:
+		with mock.patch("quickbooks_connector.payments.pull.cancel_payment") as cancel_payment:
 			qd.handle_void(fake_ctx(qd.CANCEL), "Payment", {"Id": "800", "TotalAmt": 0, "Line": []})
 		self.assertEqual((cancel_payment.call_args.args[2], cancel_payment.call_args.args[4]), ("ACC-PAY-1", "Voided"))
 
@@ -226,7 +226,7 @@ class TestPullRouting(unittest.TestCase):
 	def test_query_pull_checks_the_void_first(self):
 		ctx = mock.MagicMock()
 		with mock.patch.object(qd, "handle_void", return_value=True) as handle, \
-				mock.patch("quickbooks_connector.qb_payments.apply_payment") as apply_payment:
+				mock.patch("quickbooks_connector.payments.pull.apply_payment") as apply_payment:
 			pull_context.PullContext.apply(ctx, "Payment", {"Id": "800"})
 		handle.assert_called_once_with(ctx, "Payment", {"Id": "800"}, savepoint=False)
 		apply_payment.assert_not_called()
@@ -234,7 +234,7 @@ class TestPullRouting(unittest.TestCase):
 	def test_query_pull_goes_on_when_not_ours(self):
 		ctx = mock.MagicMock()
 		with mock.patch.object(qd, "handle_void", return_value=False), \
-				mock.patch("quickbooks_connector.qb_payments.apply_payment") as apply_payment:
+				mock.patch("quickbooks_connector.payments.pull.apply_payment") as apply_payment:
 			pull_context.PullContext.apply(ctx, "Payment", {"Id": "800"})
 		apply_payment.assert_called_once_with(ctx, "Payment", {"Id": "800"})
 
@@ -277,8 +277,8 @@ class TestPushAgain(unittest.TestCase):
 		with mock.patch("quickbooks_connector.qb_push_lock.hold"), \
 				mock.patch("quickbooks_connector.core.settings.get_settings",
 					return_value=SimpleNamespace(is_connected=1, company="US Test Co")), \
-				mock.patch("quickbooks_connector.qb_payment_checks.check_before_push"), \
-				mock.patch("quickbooks_connector.qb_refund_push.is_refund", return_value=False), \
+				mock.patch("quickbooks_connector.payments.checks.check_before_push"), \
+				mock.patch("quickbooks_connector.payments.refund_push.is_refund", return_value=False), \
 				mock.patch.object(qd, "clear_ids") as clear, \
 				mock.patch.object(pp, "main_row", return_value=row(qbo_entity="Payment", status=qd.VOIDED)), \
 				mock.patch.object(pp, "create", return_value={"status": "synced"}) as create, \

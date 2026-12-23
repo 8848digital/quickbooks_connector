@@ -11,7 +11,7 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector import qb_deleted as qd
-from quickbooks_connector import qb_payment_push as pp
+from quickbooks_connector.payments import push as pp
 from quickbooks_connector.pull import run as pull_run
 from quickbooks_connector.pull import specs as pull_specs
 
@@ -124,7 +124,7 @@ class TestPullCancelSetting(PullBase):
 
 	def test_customer_payment_is_cancelled_through_the_payment_path(self):
 		self.mocks["get"].return_value = row(qbo_entity="Payment", qbo_id="800")
-		with mock.patch("quickbooks_connector.qb_payments.cancel_payment") as cancel_payment:
+		with mock.patch("quickbooks_connector.payments.pull.cancel_payment") as cancel_payment:
 			qd.handle(fake_ctx(qd.CANCEL), "Payment", {"Id": "800", "status": "Deleted"})
 		self.assertEqual(cancel_payment.call_args.args[2], "ACC-PAY-2026-00180")
 
@@ -244,7 +244,7 @@ class TestPaymentPushResends(unittest.TestCase):
 		patches = [
 			mock.patch("quickbooks_connector.qb_push_lock.hold"),
 			mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings),
-			mock.patch("quickbooks_connector.qb_refund_push.is_refund", return_value=False),
+			mock.patch("quickbooks_connector.payments.refund_push.is_refund", return_value=False),
 		]
 		for p in patches:
 			p.start()

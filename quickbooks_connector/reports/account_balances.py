@@ -72,7 +72,7 @@ def account_row(account, company, settings):
 	Returns:
 		dict: qbo_name, erp_account, currency, qbo, erp, diff, ok.
 	"""
-	from quickbooks_connector import qb_payment_accounts
+	from quickbooks_connector.payments import accounts as qb_payment_accounts
 
 	currency = (account.get("CurrencyRef") or {}).get("value") or frappe.get_cached_value("Company", company, "default_currency")
 	ref = {"value": account["Id"], "name": account.get("FullyQualifiedName") or account.get("Name")}

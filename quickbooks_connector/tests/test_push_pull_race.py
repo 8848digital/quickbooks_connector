@@ -45,7 +45,7 @@ class TestPullSkipsPushInProgress(unittest.TestCase):
 		self.assertIn("ACC-PAY-1", self.ctx.note.call_args[0][3])
 
 	def test_payment_is_skipped_not_created(self):
-		from quickbooks_connector import qb_payments
+		from quickbooks_connector.payments import pull as qb_payments
 
 		record = {"Id": "774", "SyncToken": "0", "TotalAmt": 95, "CustomerRef": {"value": "1"}, "Line": [],
 			"PrivateNote": "ERPNext ACC-PAY-1"}
@@ -147,7 +147,7 @@ class TestPullSkipsRegisteredPush(unittest.TestCase):
 		return build
 
 	def _payment(self):
-		from quickbooks_connector import qb_payments
+		from quickbooks_connector.payments import pull as qb_payments
 
 		record = {"Id": "990002", "SyncToken": "1", "TotalAmt": 95, "CustomerRef": {"value": "1"}, "Line": [],
 			"PrivateNote": "edited in QuickBooks"}

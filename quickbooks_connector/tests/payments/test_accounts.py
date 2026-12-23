@@ -7,7 +7,7 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector import qb_issues
-from quickbooks_connector import qb_payment_accounts as pa
+from quickbooks_connector.payments import accounts as pa
 
 COMPANY = "US Test Co"
 

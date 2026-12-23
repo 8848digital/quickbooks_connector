@@ -170,7 +170,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 
 			return qb_journal_pull.apply_journal(self, record)
 		if entity in pull_specs.PAYMENT_ENTITIES:
-			from quickbooks_connector import qb_payments
+			from quickbooks_connector.payments import pull as qb_payments
 
 			return qb_payments.apply_payment(self, entity, record)
 		spec = pull_specs.SPECS[entity]
@@ -249,7 +249,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 	def _only_paid_by_payment_entries(doc):
 		"""True when Payment Entries explain everything paid on the document
 		(no credit note or journal entry allocated): those can be moved."""
-		from quickbooks_connector import qb_payments
+		from quickbooks_connector.payments import pull as qb_payments
 
 		names = qb_payments.payments_of(doc.doctype, doc.name)
 		if not names:
@@ -264,7 +264,8 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 		submit it from QuickBooks, then amend the payments against the new
 		document. One savepoint: if any step fails, all of it is rolled back
 		and a Sync Issue is opened. Nothing is sent to QuickBooks."""
-		from quickbooks_connector import qb_entity_map, qb_payments
+		from quickbooks_connector import qb_entity_map
+		from quickbooks_connector.payments import pull as qb_payments
 		from quickbooks_connector.core.sync_log import log_action
 
 		cancelled = qb_payments.cancel_payments(qb_payments.payments_of(doc.doctype, doc.name))
@@ -317,7 +318,7 @@ class PullContext(pull_builder.PullBuilder, pull_lookups.PullLookups):
 		without pushing anything back (from_quickbooks + pull flag)."""
 		from quickbooks_connector.core.sync_log import log_action
 
-		from quickbooks_connector import qb_payments
+		from quickbooks_connector.payments import pull as qb_payments
 
 		if spec.entity in qb_refund_receipts.REFUND_ENTITIES:
 			qb_refund_receipts.cancel_refunds(name)  # cancelled with it, not kept as an advance

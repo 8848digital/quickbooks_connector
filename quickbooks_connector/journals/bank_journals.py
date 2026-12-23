@@ -252,7 +252,8 @@ def account_for(ctx, ref, currency, party_type=None, party=None):
 	Returns:
 		str: Account name. Throws "Missing account: ..." when there is none.
 	"""
-	from quickbooks_connector import qb_entity_map, qb_payment_accounts
+	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.payments import accounts as qb_payment_accounts
 	from quickbooks_connector.masters import accounts as qb_accounts
 
 	qbo = qb_accounts.qbo_account(ctx, str(ref["value"]))
@@ -289,7 +290,7 @@ def undeposited_account(ctx, currency):
 	Returns:
 		str
 	"""
-	from quickbooks_connector import qb_payment_accounts
+	from quickbooks_connector.payments import accounts as qb_payment_accounts
 
 	ref = qb_payment_accounts.undeposited_ref(ctx)
 	if not ref:

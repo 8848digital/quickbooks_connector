@@ -11,7 +11,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_payments
+from quickbooks_connector.payments import pull as qb_payments
 
 ROWS = [frappe._dict(qbo_entity="Payment", qbo_id="921", link_role="Main"),
 	frappe._dict(qbo_entity="JournalEntry", qbo_id="920", link_role="Deduction")]

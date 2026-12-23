@@ -11,8 +11,8 @@ from unittest import mock
 import frappe
 
 from quickbooks_connector.journals import links as jl
-from quickbooks_connector.qb_payment_push import NotSupported
-from quickbooks_connector.qb_payments import PAY_SPECS, desired_allocations
+from quickbooks_connector.payments.push import NotSupported
+from quickbooks_connector.payments.pull import PAY_SPECS, desired_allocations
 
 SPEC = PAY_SPECS["Payment"]
 RECONCILE = "erpnext.accounts.utils.reconcile_against_document"
@@ -89,7 +89,7 @@ class TestCredits(Base):
 
 	def test_money_allocates_only_what_the_journal_leaves(self):
 		record = payment(85, ("Invoice", "640", 100), ("JournalEntry", "841", 15))
-		with mock.patch("quickbooks_connector.qb_payments._deduction_credits", return_value=0):
+		with mock.patch("quickbooks_connector.payments.pull._deduction_credits", return_value=0):
 			self.assertEqual(desired_allocations(SPEC, record), {"SINV-640": 85})
 
 	def test_payment_own_deduction_journal_is_not_a_journal_link(self):

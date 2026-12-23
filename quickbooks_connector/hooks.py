@@ -74,16 +74,16 @@ doc_events = {
     },
     "Payment Entry": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
-        "validate": "quickbooks_connector.qb_payment_checks.validate",
-        "on_submit": "quickbooks_connector.qb_payment_hooks.on_payment_entry_submit",
-        "on_update_after_submit": "quickbooks_connector.qb_payment_hooks.on_payment_entry_update_after_submit",
-        "on_cancel": ["quickbooks_connector.qb_payment_hooks.on_payment_entry_cancel", "quickbooks_connector.qb_deleted.on_cancel",
-            "quickbooks_connector.qb_payment_checks.on_cancel"]
+        "validate": "quickbooks_connector.payments.checks.validate",
+        "on_submit": "quickbooks_connector.payments.hooks.on_payment_entry_submit",
+        "on_update_after_submit": "quickbooks_connector.payments.hooks.on_payment_entry_update_after_submit",
+        "on_cancel": ["quickbooks_connector.payments.hooks.on_payment_entry_cancel", "quickbooks_connector.qb_deleted.on_cancel",
+            "quickbooks_connector.payments.checks.on_cancel"]
     },
     "Journal Entry": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
-        "on_submit": "quickbooks_connector.qb_journal_hooks.on_journal_entry_submit",
-        "on_cancel": ["quickbooks_connector.qb_journal_hooks.on_journal_entry_cancel", "quickbooks_connector.qb_deleted.on_cancel"]
+        "on_submit": "quickbooks_connector.journals.hooks.on_journal_entry_submit",
+        "on_cancel": ["quickbooks_connector.journals.hooks.on_journal_entry_cancel", "quickbooks_connector.qb_deleted.on_cancel"]
     },
     "Purchase Order": {
         "before_insert": "quickbooks_connector.qb_doc_hooks.clear_quickbooks_fields_on_amend",
@@ -92,31 +92,31 @@ doc_events = {
         "on_change": "quickbooks_connector.qb_purchase_order_hooks.on_purchase_order_change"
     },
     "Unreconcile Payment": {
-        "on_submit": "quickbooks_connector.qb_journal_hooks.on_unreconcile_submit"
+        "on_submit": "quickbooks_connector.journals.hooks.on_unreconcile_submit"
     },
     "Customer": {
-        "on_update": "quickbooks_connector.qb_master_sync.on_master_update",
-        "after_rename": "quickbooks_connector.qb_master_sync.on_master_rename"
+        "on_update": "quickbooks_connector.masters.sync_push.on_master_update",
+        "after_rename": "quickbooks_connector.masters.sync_push.on_master_rename"
     },
     "Supplier": {
-        "on_update": "quickbooks_connector.qb_master_sync.on_master_update",
-        "after_rename": "quickbooks_connector.qb_master_sync.on_master_rename"
+        "on_update": "quickbooks_connector.masters.sync_push.on_master_update",
+        "after_rename": "quickbooks_connector.masters.sync_push.on_master_rename"
     },
     "Item": {
-        "on_update": "quickbooks_connector.qb_master_sync.on_master_update",
-        "after_rename": "quickbooks_connector.qb_master_sync.on_master_rename"
+        "on_update": "quickbooks_connector.masters.sync_push.on_master_update",
+        "after_rename": "quickbooks_connector.masters.sync_push.on_master_rename"
     },
     "Address": {
-        "on_update": "quickbooks_connector.qb_master_sync.on_linked_change",
-        "on_trash": "quickbooks_connector.qb_master_sync.on_linked_change"
+        "on_update": "quickbooks_connector.masters.sync_push.on_linked_change",
+        "on_trash": "quickbooks_connector.masters.sync_push.on_linked_change"
     },
     "Contact": {
-        "on_update": "quickbooks_connector.qb_master_sync.on_linked_change",
-        "on_trash": "quickbooks_connector.qb_master_sync.on_linked_change"
+        "on_update": "quickbooks_connector.masters.sync_push.on_linked_change",
+        "on_trash": "quickbooks_connector.masters.sync_push.on_linked_change"
     },
     "Item Price": {
-        "on_update": "quickbooks_connector.qb_master_sync.on_item_price_change",
-        "on_trash": "quickbooks_connector.qb_master_sync.on_item_price_change"
+        "on_update": "quickbooks_connector.masters.sync_push.on_item_price_change",
+        "on_trash": "quickbooks_connector.masters.sync_push.on_item_price_change"
     }
 }
  

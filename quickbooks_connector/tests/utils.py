@@ -208,7 +208,7 @@ class Capture:
 		p(mock.patch("quickbooks_connector.qb_issues.record_failure"))
 		p(mock.patch("quickbooks_connector.qb_issues.resolve"))
 		# applying a pushed credit to its original has its own tests (test_sandbox_complete)
-		self.apply_pushed_credit = p(mock.patch("quickbooks_connector.qb_credits.apply_pushed_credit", return_value=None))
+		self.apply_pushed_credit = p(mock.patch("quickbooks_connector.payments.credits.apply_pushed_credit", return_value=None))
 		p(mock.patch("quickbooks_connector.sales.invoice_push._mark_sales_invoice_sync_error"))
 		p(mock.patch("quickbooks_connector.purchases.bill_push._mark_purchase_invoice_sync_error"))
 		p(mock.patch("quickbooks_connector.purchases.bill_push._mark_purchase_invoice_sync_success"))

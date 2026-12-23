@@ -542,7 +542,7 @@ def _retry_push(issue):
 	doc = frappe.get_doc(issue.reference_doctype, issue.reference_name)
 	doctype = doc.doctype
 	if doctype == "Payment Entry":
-		from quickbooks_connector import qb_payment_push
+		from quickbooks_connector.payments import push as qb_payment_push
 
 		if doc.docstatus == 2:
 			qb_payment_push.remove_from_quickbooks(doc)

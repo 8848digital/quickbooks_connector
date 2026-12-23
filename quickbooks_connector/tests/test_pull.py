@@ -27,7 +27,8 @@ class TestPullGuard(unittest.TestCase):
 		self.assertTrue(pull_in_progress(frappe._dict(flags=frappe._dict())))
 
 	def test_push_hooks_make_no_quickbooks_call_during_pull(self):
-		from quickbooks_connector import qb_invoice_hooks, qb_payment_hooks, qb_purchase_hooks
+		from quickbooks_connector import qb_invoice_hooks, qb_purchase_hooks
+		from quickbooks_connector.payments import hooks as qb_payment_hooks
 		from quickbooks_connector.masters import sync_push as qb_master_sync
 
 		frappe.flags.in_quickbooks_pull = True

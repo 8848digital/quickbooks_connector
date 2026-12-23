@@ -61,8 +61,8 @@ VOIDABLE_ENTITIES = ("Invoice", "SalesReceipt", "RefundReceipt")
 # deletes cancel through qb_bank_journals.cancel_deleted
 BANK_ENTITIES = {
 	"Deposit": "quickbooks_connector.journals.bank_journals.apply_deposit",
-	"Transfer": "quickbooks_connector.qb_bank_transfers.apply_transfer",
-	"CreditCardPayment": "quickbooks_connector.qb_bank_transfers.apply_card_payment",
+	"Transfer": "quickbooks_connector.payments.bank_transfers.apply_transfer",
+	"CreditCardPayment": "quickbooks_connector.payments.bank_transfers.apply_card_payment",
 }
 
 

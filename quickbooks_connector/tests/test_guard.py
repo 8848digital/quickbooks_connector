@@ -47,7 +47,7 @@ class TestBlockedSideEffects(unittest.TestCase):
 	def test_enqueue_queues_nothing(self):
 		before = len(tg.BLOCKED_JOBS)
 		self.assertIs(frappe.enqueue, tg._no_enqueue)
-		frappe.enqueue("quickbooks_connector.qb_payment_push.push_in_background", queue="short", payment_entry="PE-X")
+		frappe.enqueue("quickbooks_connector.payments.push.push_in_background", queue="short", payment_entry="PE-X")
 		self.assertEqual(len(tg.BLOCKED_JOBS), before + 1)
 		self.assertEqual(tg.BLOCKED_JOBS[-1][1]["payment_entry"], "PE-X")
 
