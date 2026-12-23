@@ -131,6 +131,20 @@ class TestQuickBooksSide(unittest.TestCase):
 		self.assertEqual(set(rtb.qbo_transactions(api, "56", D(2026, 12, 1), D(2026, 12, 23), name="Fuel")), {"602"})
 		self.assertEqual(set(rtb.qbo_transactions(api, "55", D(2026, 12, 1), D(2026, 12, 23))), {"601", "602"})
 
+	def test_general_ledger_of_many_accounts_is_split_by_full_name(self):
+		api = FakeAPI({"reports/GeneralLedger": parent_gl_report()})
+		found = rtb.qbo_transactions_many(api, {"55": ("Automobile", 1), "56": ("Automobile:Fuel", 1),
+			"79": ("Sales of Product Income", -1)}, D(2026, 12, 1), D(2026, 12, 23))
+		self.assertEqual({k: set(v) for k, v in found.items()}, {"55": {"601"}, "56": {"602"}, "79": set()})
+		self.assertEqual(found["56"]["602"]["amount"], 54.55)
+		self.assertEqual(len(api.calls), 1)
+		self.assertEqual(set(api.calls[0][1]["account"].split(",")), {"55", "56", "79"})
+
+	def test_general_ledger_accounts_are_sent_in_batches(self):
+		api = FakeAPI({"reports/GeneralLedger": parent_gl_report()})
+		rtb.qbo_transactions_many(api, {str(i): (f"A{i}", 1) for i in range(5)}, D(2026, 12, 1), D(2026, 12, 23), batch=2)
+		self.assertEqual([len(c[1]["account"].split(",")) for c in api.calls], [2, 2, 1])
+
 	def test_documents_read_the_account_by_its_own_name(self):
 		with mock.patch.object(rtb, "erp_vouchers", return_value={}), \
 				mock.patch.object(rtb, "qbo_transactions", return_value={}) as read, \
@@ -437,6 +451,16 @@ class TestCheck(unittest.TestCase):
 		self.assertEqual([c[1]["start_date"] for c in self.api.calls if c[0] == "reports/GeneralLedger"], ["2026-01-01",
 			"2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01", "2026-07-01", "2026-08-01",
 			"2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01"])  # drill-down of the difference only
+
+	def test_one_general_ledger_request_a_month_for_all_differences(self):
+		api = FakeAPI({**self.api.answers, "reports/TrialBalance": tb_report([("35", "Checking", "1000.00", ""),
+			("79", "Sales", "", "700.00"), ("7", "Advertising", "40.00", "")])})
+		with mock.patch.object(rtb, "erp_to_qbo", return_value={"Sales - UTC": "79"}):
+			result = rtb.check("US Test Co", as_of="2026-12-22", api=api, settings=self.settings)
+		self.assertGreaterEqual(result["mismatch"], 2)
+		gl = [c[1] for c in api.calls if c[0] == "reports/GeneralLedger"]
+		self.assertEqual(len(gl), 12)  # one a month, not one per account and month
+		self.assertTrue(all(set(c["account"].split(",")) >= {"7", "79"} for c in gl))
 
 	def test_profit_and_loss_without_documents(self):
 		result = rtb.check("US Test Co", kind=rtb.PROFIT_AND_LOSS, from_date="2026-12-01", to_date="2026-12-22",

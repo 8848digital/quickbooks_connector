@@ -160,7 +160,7 @@ The documents are listed for the **From Date** to the as-of date (by default the
 
 A parent account (one with sub-accounts) is compared on its own amount, as in the Trial Balance; its sub-accounts have their own lines.
 
-QuickBooks reports stop at 400,000 cells. The document list reads the QuickBooks General Ledger month by month and splits a month in two when it is too large, so a busy company works too; it only takes longer.
+QuickBooks reports stop at 400,000 cells. The document list reads the QuickBooks General Ledger month by month, for all accounts that differ in one request a month, and splits a month in two when it is too large, so a busy company works too; it only takes longer. When the report is still slow, untick **Show Documents of Differences**: the account lines come back in a few seconds.
 
 ## Related topics
 

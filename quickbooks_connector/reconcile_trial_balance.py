@@ -29,7 +29,9 @@ likely causes and, with show_documents, the documents that differ (QuickBooks
 General Ledger of the account against the ERPNext GL vouchers).
 
 QuickBooks reports stop at 400,000 cells: the General Ledger is read month by
-month, and a range that comes back too large is split in two.
+month, and a range that comes back too large is split in two. One request per
+month covers every account that differs (in batches of GL_BATCH accounts), so
+the report stays within the web request time.
 
 Nothing is written: QuickBooks is only queried (GET) and ERPNext only read
 (SELECT). The one possible write is the normal access-token refresh.
@@ -46,6 +48,7 @@ from quickbooks_connector.qb_constants import MINOR_VERSION
 TOLERANCE = 0.01
 CELL_LIMIT = 400000  # QuickBooks report limit
 DOC_LIMIT = 30  # documents listed per account
+GL_BATCH = 50  # accounts per General Ledger request (one request per month and batch)
 TRIAL_BALANCE = "Trial Balance"
 PROFIT_AND_LOSS = "Profit and Loss"
 # QuickBooks entities that are not transactions (their ids overlap transaction ids)
@@ -123,12 +126,17 @@ def check(company=None, kind=TRIAL_BALANCE, as_of=None, from_date=None, to_date=
 		drill = (getdate(from_date) if from_date else start, end)
 	rows = build_rows(qbo, erp, qbo_accounts, mapping, home, show_zero)
 	context = stock_context(company)
+	ledger = {}
+	if show_documents:
+		wanted = {r["qbo_id"]: (full_name(qbo_accounts.get(r["qbo_id"]) or {}) or r["qbo_account"],
+			debit_sign(qbo_accounts.get(r["qbo_id"]) or {})) for r in rows if not r["ok"] and r["qbo_id"]}
+		ledger = qbo_transactions_many(api, wanted, *drill)
 	for row in rows:
 		if row["ok"]:
 			continue
 		if show_documents:
 			row["documents"], row["counts"] = documents(api, company, row, *drill,
-				sign=debit_sign(qbo_accounts.get(row["qbo_id"]) or {}))
+				sign=debit_sign(qbo_accounts.get(row["qbo_id"]) or {}), qbo=ledger.get(row["qbo_id"], {}))
 		row["causes"] = causes(row, qbo_accounts.get(row["qbo_id"]) or {}, home, context)
 	match = sum(1 for r in rows if r["ok"])
 	return {"kind": kind, "period": (start, end), "company": company, "home": home, "rows": rows, "match": match,
@@ -423,6 +431,77 @@ def qbo_transactions(api, qbo_id, start, end, sign=1, name=None):
 	return found
 
 
+def full_name(qbo_account):
+	"""A QuickBooks account's full name (Parent:Child), else its name."""
+	return qbo_account.get("FullyQualifiedName") or qbo_account.get("Name") or ""
+
+
+def qbo_transactions_many(api, accounts, start, end, batch=GL_BATCH):
+	"""
+	The QuickBooks transactions of several accounts in a range, from one
+	General Ledger request per month (and per batch of accounts) instead of
+	one per account and month. Each account section of the report is found
+	by its path of section headers, which is the account's full name
+	(Automobile:Fuel); a parent's own rows sit under its own path, its
+	sub-accounts under theirs.
+
+	Example: 48 accounts over 12 months: 12 requests instead of 576.
+
+	Parameters:
+		api (QuickBooksAPI, required): QuickBooks client.
+		accounts (dict, required): QuickBooks account Id -> (full name, debit_sign()).
+		start (date, required): First day.
+		end (date, required): Last day.
+		batch (int, optional): Accounts per request.
+
+	Returns:
+		dict: account Id -> {transaction Id -> {"type", "id", "date", "number", "amount"}}, as
+		qbo_transactions().
+	"""
+	by_path = {(name or "").strip().lower(): qbo_id for qbo_id, (name, _sign) in accounts.items() if name}
+	found = {qbo_id: {} for qbo_id in accounts}
+	ids = sorted(accounts)
+	for first, last in month_ranges(start, end):
+		for part in chunks(ids, batch):
+			for data in report_parts(api, "GeneralLedger", {"account": ",".join(part)}, first, last):
+				index = column_index(data)
+				for path, cols in rows_with_path(data):
+					qbo_id = by_path.get(path)
+					txn = cols[index["type"]] if index["type"] < len(cols) else {}
+					if not qbo_id or not txn.get("id"):
+						continue  # another account, Beginning Balance, totals
+					row = found[qbo_id].setdefault(str(txn["id"]), {"type": txn.get("value"), "id": str(txn["id"]),
+						"date": value(cols, index["date"]), "number": value(cols, index["number"]), "amount": 0.0})
+					row["amount"] = flt(row["amount"] + flt(value(cols, index["amount"])) * accounts[qbo_id][1], 2)
+	return found
+
+
+def rows_with_path(data):
+	"""
+	The data rows of a General Ledger with the path of section headers above
+	each, lower case: ("automobile:fuel", ColData).
+
+	Parameters:
+		data (dict, required): The General Ledger response.
+
+	Returns:
+		list: (path, ColData) tuples.
+	"""
+	out = []
+
+	def walk(rows, path):
+		for row in rows or []:
+			header = (row.get("Header") or {}).get("ColData") or []
+			current = path + [(value(header, 0) or "").strip().lower()] if header else path
+			if row.get("Rows"):
+				walk(row["Rows"].get("Row"), current)
+			elif row.get("ColData"):
+				out.append((":".join(current), row["ColData"]))
+
+	walk((data.get("Rows") or {}).get("Row"), [])
+	return out
+
+
 def column_index(data):
 	"""Positions of the General Ledger columns used, by key or title."""
 	wanted = {"date": ("tx_date", "date"), "type": ("txn_type", "transaction type"), "number": ("doc_num", "num"),
@@ -707,7 +786,7 @@ def statement_mismatch(qbo_account, erp_accounts):
 # ------------------------------------------------------------- documents
 
 
-def documents(api, company, row, start, end, sign=1):
+def documents(api, company, row, start, end, sign=1, qbo=None):
 	"""
 	The documents behind a difference in a range: ERPNext vouchers on the
 	row's accounts not in QuickBooks or booked there on another account,
@@ -724,13 +803,16 @@ def documents(api, company, row, start, end, sign=1):
 		start (date, required): First day.
 		end (date, required): Last day.
 		sign (int, optional): debit_sign() of the QuickBooks account.
+		qbo (dict, optional): The account's QuickBooks transactions, already read
+			(qbo_transactions_many); read here when None.
 
 	Returns:
 		tuple: (list of documents, at most DOC_LIMIT, largest first; counts per kind).
 	"""
 	erp = erp_vouchers(company, row["erp_accounts"], start, end)
-	own_name = (row.get("qbo_account") or "").split(":")[-1]
-	qbo = qbo_transactions(api, row["qbo_id"], start, end, sign, name=own_name) if row["qbo_id"] else {}
+	if qbo is None:
+		own_name = (row.get("qbo_account") or "").split(":")[-1]
+		qbo = qbo_transactions(api, row["qbo_id"], start, end, sign, name=own_name) if row["qbo_id"] else {}
 	qbo_of = qbo_ids_of(erp)
 	doc_of = docs_of_qbo(list(qbo))
 	out, counts = [], {"erp_only": 0, "erp_other_account": 0, "erpnext_only_type": 0, "qbo_only": 0,
