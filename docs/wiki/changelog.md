@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 23 Dec 2026: What QuickBooks can't do (0.10.8)
+
+- **Docs:** [Limitations and roadmap](limitations-and-roadmap.md) lists what the QuickBooks Online API can't do, with what to do instead: item receipts (QuickBooks Desktop only), payroll, 1099 forms, sales orders, delayed charges and credits, leads, project creation. The roadmap issue text is up to date. (#100)
+
 ## 23 Dec 2026: 1099 contractors (0.10.7)
 
 - **New:** a supplier's **Is IRS 1099 reporting required for supplier?** and **Tax ID** follow the QuickBooks vendor's **Track payments for 1099** and tax ID, both ways, with the same snapshots and conflict rule as the other supplier fields. QuickBooks shows only the last digits of a tax ID: a masked tax ID is never written to ERPNext, and a changed one leaves a comment on the supplier. The full tax ID is sent only when it changed in ERPNext. 1099 forms are filed in QuickBooks. See [Customers, suppliers and items](customers-suppliers-and-items.md#6-1099-contractors). (#97)
