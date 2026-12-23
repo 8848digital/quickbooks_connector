@@ -14,7 +14,7 @@ It runs four checks:
 2. Run:
 
 ```bash
-bench --site <your site> execute quickbooks_connector.reconcile.run
+bench --site <your site> execute quickbooks_connector.reports.reconcile.run
 ```
 
 It takes about 30 seconds on a small company.
@@ -102,8 +102,8 @@ Compares every account, not only parties and bank accounts. It only reads: Quick
 - **Command:** it is the last block of `reconcile.run`. On its own:
 
 ```bash
-bench --site <your site> execute quickbooks_connector.reconcile_trial_balance.run
-bench --site <your site> execute quickbooks_connector.reconcile_trial_balance.run --kwargs "{'kind': 'Profit and Loss', 'from_date': '2026-12-01', 'to_date': '2026-12-31'}"
+bench --site <your site> execute quickbooks_connector.reports.trial_balance.run
+bench --site <your site> execute quickbooks_connector.reports.trial_balance.run --kwargs "{'kind': 'Profit and Loss', 'from_date': '2026-12-01', 'to_date': '2026-12-31'}"
 ```
 
 | Option | Meaning | Default |

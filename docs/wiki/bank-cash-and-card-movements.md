@@ -131,7 +131,7 @@ QuickBooks doesn't report a **deleted** sales tax payment. If you delete one in 
 The pull reads records changed since the last pull. To bring in older deposits, transfers, receipts or refunds once (for example after an update), run:
 
 ```
-bench --site <site> execute quickbooks_connector.qb_pull.import_entities --kwargs "{'entities': ['Deposit', 'Transfer', 'SalesReceipt', 'RefundReceipt', 'CreditCardPayment'], 'since': '2026-01-01'}"
+bench --site <site> execute quickbooks_connector.pull.first_import.import_entities --kwargs "{'entities': ['Deposit', 'Transfer', 'SalesReceipt', 'RefundReceipt', 'CreditCardPayment'], 'since': '2026-01-01'}"
 ```
 
 It lists what it would create and changes nothing. Add `'dry_run': 0` to create the documents.

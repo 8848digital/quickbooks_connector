@@ -103,7 +103,7 @@ Payments and journals from ERPNext post to the QuickBooks account linked here. A
 | The account ERPNext receives customer money into before banking | **Undeposited Funds** | Other Current Asset | **Receipts only**: customer payments and sales receipts. Bank the money with a deposit (pulled as a Journal Entry). |
 | Each foreign-currency bank (`EUR Petty Cash - ABBR`) | The QuickBooks account in the same currency | Bank | Currency must match. A payment may mix only the home currency and the party's currency. |
 
-Check: `bench --site <site> execute quickbooks_connector.reconcile.run` lists each linked money account in its *Accounts* block. Every money account the client uses must appear there.
+Check: `bench --site <site> execute quickbooks_connector.reports.reconcile.run` lists each linked money account in its *Accounts* block. Every money account the client uses must appear there.
 
 ### 2.4 Income, expense and tax accounts
 
@@ -259,7 +259,7 @@ Never run the first import on production first.
 3. List what the import would bring, per entity, without changing anything:
 
    ```bash
-   bench --site <staging> execute quickbooks_connector.qb_pull.import_entities \
+   bench --site <staging> execute quickbooks_connector.pull.first_import.import_entities \
      --kwargs "{'entities': ['Invoice', 'CreditMemo', 'Bill', 'VendorCredit', 'Purchase', 'SalesReceipt', 'RefundReceipt', 'JournalEntry', 'Payment', 'BillPayment', 'Deposit', 'Transfer', 'CreditCardPayment'], 'since': '<Sync Start Date>'}"
    ```
 
@@ -282,7 +282,7 @@ On production, in this order:
 ### 4.4 Reconcile
 
 ```bash
-bench --site <site> execute quickbooks_connector.reconcile.run
+bench --site <site> execute quickbooks_connector.reports.reconcile.run
 ```
 
 It only reads. It prints four checks; the summary line must read **0 mismatch** for all six counts, or only differences you can explain from the **cause** lines.
@@ -297,7 +297,7 @@ It only reads. It prints four checks; the summary line must read **0 mismatch** 
 Then run the **Profit and Loss** check for the Sync Start Date to today, in the report **QuickBooks Trial Balance Check** (Check = *Profit and Loss*) or:
 
 ```bash
-bench --site <site> execute quickbooks_connector.reconcile_trial_balance.run --kwargs "{'kind': 'Profit and Loss', 'from_date': '<sync start date>'}"
+bench --site <site> execute quickbooks_connector.reports.trial_balance.run --kwargs "{'kind': 'Profit and Loss', 'from_date': '<sync start date>'}"
 ```
 
 Also compare the **A/R** and **A/P Aging** totals. See the wiki page *Balance check*, section 4, for every cause.
@@ -365,7 +365,7 @@ Users go back to QuickBooks alone until the new date.
 |---|---|---|---|
 | Open Sync Issues | **Sync Dashboard** | No open issue older than a day | Read the issue, fix the cause, **Retry** (table 6.3) |
 | Last pull | Quickbooks Setting > **Last Pull At** | Within the last 10 minutes | Workers or scheduler stopped (`supervisorctl status`, `bench --site <site> scheduler status`); token expired: **Refresh Tokens**, **Test Connection** |
-| Balances | `bench --site <site> execute quickbooks_connector.reconcile.run` | 0 mismatch, or the known differences only | Section 4.5 |
+| Balances | `bench --site <site> execute quickbooks_connector.reports.reconcile.run` | 0 mismatch, or the known differences only | Section 4.5 |
 | Pending pushes | Sales / Purchase Invoice and Payment Entry lists, filter QuickBooks Sync Status = *Pending* or *Error* | None older than an hour | **Push to QuickBooks** on the document; Sync Issue for the reason |
 
 | Trial Balance | Last block of `reconcile.run`, or QuickBooks workspace > **Trial Balance Check** | ✓, or the accepted causes only | The cause and document lines under the account |

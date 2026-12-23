@@ -2,6 +2,12 @@
 
 What changed in the connector, newest first.
 
+## 23 Dec 2026: Code in sub-packages (0.10.9)
+
+- **Developers:** the code moved from long modules at the top of the package into sub-packages by area: `core/`, `masters/`, `tax/`, `sales/`, `purchases/`, `payments/`, `journals/`, `pull/`, `reports/` (and `attachments/` for the next feature). `api.py` (about 4,300 lines) and `qb_pull.py` (about 1,700) are split into files of one job each. Tests mirror the packages. Nothing changes for users. (#99)
+- The old module paths keep working: scheduled jobs, the OAuth redirect URI registered with Intuit (`quickbooks_connector.api.oauth_callback`), pages opened before the update and `bench execute` commands in older notes. A test checks every one. See [Developer reference](developer-reference.md#old-module-paths).
+- `bench execute` commands in this guide name the new modules, for example `quickbooks_connector.reports.reconcile.run`.
+
 ## 23 Dec 2026: What QuickBooks can't do (0.10.8)
 
 - **Docs:** [Limitations and roadmap](limitations-and-roadmap.md) lists what the QuickBooks Online API can't do, with what to do instead: item receipts (QuickBooks Desktop only), payroll, 1099 forms, sales orders, delayed charges and credits, leads, project creation. The roadmap issue text is up to date. (#100)
