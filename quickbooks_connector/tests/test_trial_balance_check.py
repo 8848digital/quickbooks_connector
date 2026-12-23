@@ -127,16 +127,17 @@ class TestQuickBooksSide(unittest.TestCase):
 
 	def test_general_ledger_of_a_parent_reads_only_its_own_rows(self):
 		api = FakeAPI({"reports/GeneralLedger": parent_gl_report()})
-		self.assertEqual(set(rtb.qbo_transactions(api, "55", D(2026, 12, 1), D(2026, 12, 23), name="Automobile")), {"601"})
-		self.assertEqual(set(rtb.qbo_transactions(api, "56", D(2026, 12, 1), D(2026, 12, 23), name="Fuel")), {"602"})
-		self.assertEqual(set(rtb.qbo_transactions(api, "55", D(2026, 12, 1), D(2026, 12, 23))), {"601", "602"})
+		self.assertEqual(set(rtb.qbo_transactions(api, "55", D(2026, 12, 1), D(2026, 12, 23), name="Automobile")), {("Purchase", "601")})
+		self.assertEqual(set(rtb.qbo_transactions(api, "56", D(2026, 12, 1), D(2026, 12, 23), name="Fuel")), {("Purchase", "602")})
+		self.assertEqual(set(rtb.qbo_transactions(api, "55", D(2026, 12, 1), D(2026, 12, 23))), {("Purchase", "601"), ("Purchase", "602")})
 
 	def test_general_ledger_of_many_accounts_is_split_by_full_name(self):
 		api = FakeAPI({"reports/GeneralLedger": parent_gl_report()})
 		found = rtb.qbo_transactions_many(api, {"55": ("Automobile", 1), "56": ("Automobile:Fuel", 1),
 			"79": ("Sales of Product Income", -1)}, D(2026, 12, 1), D(2026, 12, 23))
-		self.assertEqual({k: set(v) for k, v in found.items()}, {"55": {"601"}, "56": {"602"}, "79": set()})
-		self.assertEqual(found["56"]["602"]["amount"], 54.55)
+		self.assertEqual({k: set(v) for k, v in found.items()}, {"55": {("Purchase", "601")}, "56": {("Purchase", "602")},
+			"79": set()})
+		self.assertEqual(found["56"][("Purchase", "602")]["amount"], 54.55)
 		self.assertEqual(len(api.calls), 1)
 		self.assertEqual(set(api.calls[0][1]["account"].split(",")), {"55", "56", "79"})
 
@@ -167,8 +168,9 @@ class TestQuickBooksSide(unittest.TestCase):
 		api = FakeAPI({"reports/GeneralLedger": gl_report([("2026-12-01", "Bill Payment (Check)", "258", "", "-100.00"),
 			("2026-12-02", "Journal Entry", "300", "JE-1", "40.00"), ("2026-12-02", "Journal Entry", "300", "JE-1", "10.00")])})
 		found = rtb.qbo_transactions(api, "35", D(2026, 12, 1), D(2026, 12, 22))
-		self.assertEqual(set(found), {"258", "300"})  # Beginning Balance skipped
-		self.assertEqual((found["300"]["amount"], found["300"]["number"], found["258"]["type"]),
+		self.assertEqual(set(found), {("BillPayment", "258"), ("JournalEntry", "300")})  # Beginning Balance skipped
+		self.assertEqual((found[("JournalEntry", "300")]["amount"], found[("JournalEntry", "300")]["number"],
+			found[("BillPayment", "258")]["type"]),
 			(50.0, "JE-1", "Bill Payment (Check)"))
 		self.assertEqual(api.calls[0][1]["account"], "35")
 
@@ -176,7 +178,13 @@ class TestQuickBooksSide(unittest.TestCase):
 		api = FakeAPI({"reports/GeneralLedger": gl_report([("2026-12-01", "Invoice", "500", "1001", "100.00"),
 			("2026-12-02", "Credit Memo", "501", "CM-1", "-30.00")])})
 		found = rtb.qbo_transactions(api, "79", D(2026, 12, 1), D(2026, 12, 22), sign=-1)  # income: credit positive
-		self.assertEqual((found["500"]["amount"], found["501"]["amount"]), (-100.0, 30.0))
+		self.assertEqual((found[("Invoice", "500")]["amount"], found[("CreditMemo", "501")]["amount"]), (-100.0, 30.0))
+
+	def test_same_id_in_two_entities_is_two_transactions(self):
+		api = FakeAPI({"reports/GeneralLedger": gl_report([("2026-12-01", "Invoice", "74", "1001", "100.00"),
+			("2026-12-02", "Payment", "74", "", "-100.00")])})
+		found = rtb.qbo_transactions(api, "84", D(2026, 12, 1), D(2026, 12, 22))
+		self.assertEqual((found[("Invoice", "74")]["amount"], found[("Payment", "74")]["amount"]), (100.0, -100.0))
 
 	def test_general_ledger_is_read_month_by_month(self):
 		api = FakeAPI({"reports/GeneralLedger": gl_report([])})
@@ -360,11 +368,13 @@ class TestDocuments(unittest.TestCase):
 		erp = {("Payment Entry", "ACC-PAY-1"): -100.0, ("Journal Entry", "ACC-JV-1"): 60.0,
 			("Purchase Invoice", "ACC-PINV-9"): -30.0, ("Stock Entry", "MAT-STE-1"): 15.0,
 			("Payment Entry", "ACC-PAY-2"): -20.0}
-		qbo = {"258": {"type": "Bill Payment (Check)", "id": "258", "date": "2026-12-01", "number": "", "amount": -100.0},
-			"300": {"type": "Journal Entry", "id": "300", "date": "2026-12-02", "number": "JE-1", "amount": 50.0},
-			"400": {"type": "Deposit", "id": "400", "date": "2026-12-03", "number": "", "amount": 75.0}}
-		ids = {("Payment Entry", "ACC-PAY-1"): {"258"}, ("Journal Entry", "ACC-JV-1"): {"300"},
-			("Payment Entry", "ACC-PAY-2"): {"999"}}
+		qbo = {("BillPayment", "258"): {"type": "Bill Payment (Check)", "id": "258", "date": "2026-12-01", "number": "",
+				"amount": -100.0},
+			("JournalEntry", "300"): {"type": "Journal Entry", "id": "300", "date": "2026-12-02", "number": "JE-1",
+				"amount": 50.0},
+			("Deposit", "400"): {"type": "Deposit", "id": "400", "date": "2026-12-03", "number": "", "amount": 75.0}}
+		ids = {("Payment Entry", "ACC-PAY-1"): {("BillPayment", "258")}, ("Journal Entry", "ACC-JV-1"): {(None, "300")},
+			("Payment Entry", "ACC-PAY-2"): {("Payment", "999")}}
 		with mock.patch.object(rtb, "erp_vouchers", return_value=erp), \
 				mock.patch.object(rtb, "qbo_transactions", return_value=qbo), \
 				mock.patch.object(rtb, "qbo_ids_of", return_value=ids), \
@@ -376,18 +386,18 @@ class TestDocuments(unittest.TestCase):
 		by_name = {(d["reference_name"] or d["qbo_txn"]): d for d in docs}
 		self.assertEqual(by_name["ACC-JV-1"]["side"], "Different amount")
 		self.assertEqual(by_name["ACC-PINV-9"]["note"], "not in QuickBooks")
-		self.assertIn("another account (999)", by_name["ACC-PAY-2"]["note"])
+		self.assertIn("another account (Payment 999)", by_name["ACC-PAY-2"]["note"])
 		self.assertEqual(by_name["MAT-STE-1"]["note"], "never sent to QuickBooks")
 		self.assertEqual((by_name["400"]["side"], by_name["400"]["note"]), ("QuickBooks only", "not in ERPNext (not pulled yet)"))
 		self.assertNotIn("ACC-PAY-1", by_name)  # same amount in both
 
 	def test_a_document_in_erpnext_on_another_account_is_not_called_not_pulled(self):
-		qbo = {"93": {"type": "Invoice", "id": "93", "date": "2026-12-01", "number": "1001", "amount": -38.4}}
+		qbo = {("Invoice", "93"): {"type": "Invoice", "id": "93", "date": "2026-12-01", "number": "1001", "amount": -38.4}}
 		ref = frappe._dict(reference_doctype="Sales Invoice", reference_name="ACC-SINV-4")
 		with mock.patch.object(rtb, "erp_vouchers", return_value={}), \
 				mock.patch.object(rtb, "qbo_transactions", return_value=qbo), \
 				mock.patch.object(rtb, "qbo_ids_of", return_value={}), \
-				mock.patch.object(rtb, "docs_of_qbo", return_value={"93": ref}):
+				mock.patch.object(rtb, "docs_of_qbo", return_value={("Invoice", "93"): ref}):
 			docs, counts = rtb.documents(None, "US Test Co", {"qbo_id": "7", "erp_accounts": ["Tax - UTC"]},
 				D(2026, 12, 1), D(2026, 12, 22))
 		self.assertEqual((counts["qbo_only"], counts["qbo_other_account"]), (0, 1))
@@ -395,10 +405,11 @@ class TestDocuments(unittest.TestCase):
 
 	def test_opposite_signs_on_a_document_are_a_difference(self):
 		erp = {("Journal Entry", "ACC-JV-7"): 100.0}  # a debit in ERPNext
-		qbo = {"700": {"type": "Journal Entry", "id": "700", "date": "2026-12-05", "number": "JV-7", "amount": -100.0}}
+		qbo = {("JournalEntry", "700"): {"type": "Journal Entry", "id": "700", "date": "2026-12-05", "number": "JV-7",
+			"amount": -100.0}}
 		with mock.patch.object(rtb, "erp_vouchers", return_value=erp), \
 				mock.patch.object(rtb, "qbo_transactions", return_value=qbo), \
-				mock.patch.object(rtb, "qbo_ids_of", return_value={("Journal Entry", "ACC-JV-7"): {"700"}}), \
+				mock.patch.object(rtb, "qbo_ids_of", return_value={("Journal Entry", "ACC-JV-7"): {("JournalEntry", "700")}}), \
 				mock.patch.object(rtb, "docs_of_qbo", return_value={}):
 			docs, counts = rtb.documents(None, "US Test Co", {"qbo_id": "35", "erp_accounts": ["Checking - UTC"]},
 				D(2026, 12, 1), D(2026, 12, 22))
@@ -408,11 +419,38 @@ class TestDocuments(unittest.TestCase):
 	def test_same_credit_on_an_income_account_matches(self):
 		api = FakeAPI({"reports/GeneralLedger": gl_report([("2026-12-01", "Invoice", "500", "1001", "100.00")])})
 		with mock.patch.object(rtb, "erp_vouchers", return_value={("Sales Invoice", "ACC-SINV-1"): -100.0}), \
-				mock.patch.object(rtb, "qbo_ids_of", return_value={("Sales Invoice", "ACC-SINV-1"): {"500"}}), \
+				mock.patch.object(rtb, "qbo_ids_of", return_value={("Sales Invoice", "ACC-SINV-1"): {("Invoice", "500")}}), \
 				mock.patch.object(rtb, "docs_of_qbo", return_value={}):
 			docs, counts = rtb.documents(api, "US Test Co", {"qbo_id": "79", "erp_accounts": ["Sales - UTC"]},
 				D(2026, 12, 1), D(2026, 12, 22), sign=rtb.debit_sign(ACCOUNTS["79"]))
 		self.assertEqual((docs, counts["amount"]), ([], 0))
+
+	def test_a_payment_with_the_id_of_an_invoice_is_not_its_document(self):
+		qbo = {("Payment", "74"): {"type": "Payment", "id": "74", "date": "2026-12-01", "number": "", "amount": -50.0}}
+		with mock.patch.object(rtb, "erp_vouchers", return_value={("Sales Invoice", "ACC-SINV-74"): 50.0}), \
+				mock.patch.object(rtb, "qbo_transactions", return_value=qbo), \
+				mock.patch.object(rtb, "qbo_ids_of", return_value={("Sales Invoice", "ACC-SINV-74"): {("Invoice", "74")}}), \
+				mock.patch.object(rtb, "docs_of_qbo", return_value={}):
+			docs, counts = rtb.documents(None, "US Test Co", {"qbo_id": "84", "erp_accounts": ["Debtors - UTC"]},
+				D(2026, 12, 1), D(2026, 12, 22))
+		self.assertEqual((counts["amount"], counts["erp_other_account"], counts["qbo_only"]), (0, 1, 1))
+
+	def test_entity_map_keys(self):
+		self.assertEqual(rtb.map_key("CreditApplication", "164-163"), ("Payment", "164"))
+		self.assertEqual(rtb.map_key("Invoice", 42), ("Invoice", "42"))
+		self.assertEqual(rtb.txn_key({"value": "Bill Payment (Check)", "id": "258"}), ("BillPayment", "258"))
+		self.assertEqual(rtb.txn_key({"value": "Inventory Adjust", "id": "9"}), ("InventoryAdjust", "9"))
+
+	def test_docs_of_qbo_match_entity_and_id(self):
+		rows = [frappe._dict(qbo_entity="Invoice", qbo_id="74", reference_doctype="Sales Invoice", reference_name="SI-74"),
+			frappe._dict(qbo_entity="CreditApplication", qbo_id="74-70", reference_doctype="Journal Entry",
+				reference_name="JV-74")]
+		with mock.patch.object(frappe, "get_all", side_effect=lambda dt, filters, fields: [r for r in rows
+				if filters.get("qbo_entity") == "CreditApplication" and r.qbo_entity == "CreditApplication"
+				or "qbo_id" in filters and r.qbo_entity != "CreditApplication"]):
+			found = rtb.docs_of_qbo([("Payment", "74"), ("Invoice", "74")])
+		self.assertEqual({k: v.reference_name for k, v in found.items()}, {("Invoice", "74"): "SI-74",
+			("Payment", "74"): "JV-74"})
 
 	def test_list_is_capped_largest_first(self):
 		erp = {("Journal Entry", f"JV-{i}"): float(i) for i in range(1, 50)}

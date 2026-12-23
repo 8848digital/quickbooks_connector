@@ -57,6 +57,15 @@ MASTER_ENTITIES = ("Customer", "Vendor", "Item", "Account", "Class", "Department
 STOCK_ACCOUNT_TYPES = ("Stock", "Stock Received But Not Billed", "Asset Received But Not Billed", "Stock Adjustment",
 	"Cost of Goods Sold")
 # ERPNext documents the connector never sends to QuickBooks
+# General Ledger "Transaction Type" -> QuickBooks entity. Ids are unique per entity only (Invoice 74 and
+# Payment 74 can both exist), so transactions are keyed by (entity, id).
+GL_ENTITIES = {"Invoice": "Invoice", "Payment": "Payment", "Credit Memo": "CreditMemo", "Sales Receipt": "SalesReceipt",
+	"Refund": "RefundReceipt", "Bill": "Bill", "Vendor Credit": "VendorCredit", "Bill Payment (Check)": "BillPayment",
+	"Bill Payment (Credit Card)": "BillPayment", "Check": "Purchase", "Expense": "Purchase", "Cash Expense": "Purchase",
+	"Credit Card Expense": "Purchase", "Credit Card Credit": "Purchase", "Journal Entry": "JournalEntry",
+	"Deposit": "Deposit", "Transfer": "Transfer", "Credit Card Payment": "CreditCardPayment",
+	"Purchase Order": "PurchaseOrder", "Inventory Qty Adjust": "InventoryAdjustment"}
+CREDIT_APPLICATION = "CreditApplication"  # Entity Map id "<payment>-<invoice>" of a $0 QuickBooks Payment
 ERPNEXT_ONLY = ("Stock Entry", "Purchase Receipt", "Delivery Note", "Stock Reconciliation", "Landed Cost Voucher",
 	"Period Closing Voucher", "Exchange Rate Revaluation", "Asset", "Asset Capitalization", "Asset Repair",
 	"Asset Value Adjustment", "Subcontracting Receipt")
@@ -414,8 +423,8 @@ def qbo_transactions(api, qbo_id, start, end, sign=1, name=None):
 			sub-accounts (own_rows). All rows when empty.
 
 	Returns:
-		dict: transaction Id -> {"type", "id", "date", "number", "amount"}; amount debit positive,
-		amounts of one transaction on the account added together.
+		dict: (entity, transaction Id) -> {"type", "id", "date", "number", "amount"}; amount debit
+		positive, amounts of one transaction on the account added together.
 	"""
 	found = {}
 	for first, last in month_ranges(start, end):
@@ -425,7 +434,7 @@ def qbo_transactions(api, qbo_id, start, end, sign=1, name=None):
 				txn = cols[index["type"]] if index["type"] < len(cols) else {}
 				if not txn.get("id"):
 					continue  # Beginning Balance, totals
-				row = found.setdefault(str(txn["id"]), {"type": txn.get("value"), "id": str(txn["id"]),
+				row = found.setdefault(txn_key(txn), {"type": txn.get("value"), "id": str(txn["id"]),
 					"date": value(cols, index["date"]), "number": value(cols, index["number"]), "amount": 0.0})
 				row["amount"] = flt(row["amount"] + flt(value(cols, index["amount"])) * sign, 2)
 	return found
@@ -455,7 +464,7 @@ def qbo_transactions_many(api, accounts, start, end, batch=GL_BATCH):
 		batch (int, optional): Accounts per request.
 
 	Returns:
-		dict: account Id -> {transaction Id -> {"type", "id", "date", "number", "amount"}}, as
+		dict: account Id -> {(entity, transaction Id) -> {"type", "id", "date", "number", "amount"}}, as
 		qbo_transactions().
 	"""
 	by_path = {(name or "").strip().lower(): qbo_id for qbo_id, (name, _sign) in accounts.items() if name}
@@ -470,10 +479,20 @@ def qbo_transactions_many(api, accounts, start, end, batch=GL_BATCH):
 					txn = cols[index["type"]] if index["type"] < len(cols) else {}
 					if not qbo_id or not txn.get("id"):
 						continue  # another account, Beginning Balance, totals
-					row = found[qbo_id].setdefault(str(txn["id"]), {"type": txn.get("value"), "id": str(txn["id"]),
+					row = found[qbo_id].setdefault(txn_key(txn), {"type": txn.get("value"), "id": str(txn["id"]),
 						"date": value(cols, index["date"]), "number": value(cols, index["number"]), "amount": 0.0})
 					row["amount"] = flt(row["amount"] + flt(value(cols, index["amount"])) * accounts[qbo_id][1], 2)
 	return found
+
+
+def txn_key(txn):
+	"""
+	The key of a General Ledger transaction cell: (QuickBooks entity, id).
+
+	Example: {"value": "Bill Payment (Check)", "id": "258"} -> ("BillPayment", "258").
+	"""
+	kind = txn.get("value") or ""
+	return GL_ENTITIES.get(kind, kind.replace(" ", "")), str(txn["id"])
 
 
 def rows_with_path(data):
@@ -815,13 +834,17 @@ def documents(api, company, row, start, end, sign=1, qbo=None):
 		qbo = qbo_transactions(api, row["qbo_id"], start, end, sign, name=own_name) if row["qbo_id"] else {}
 	qbo_of = qbo_ids_of(erp)
 	doc_of = docs_of_qbo(list(qbo))
+	by_id = {}
+	for key in qbo:
+		by_id.setdefault(key[1], []).append(key)
 	out, counts = [], {"erp_only": 0, "erp_other_account": 0, "erpnext_only_type": 0, "qbo_only": 0,
 		"qbo_other_account": 0, "amount": 0}
 	seen = set()
 	for (doctype, name), amount in erp.items():
 		ids = qbo_of.get((doctype, name), set())
-		on_account = [qbo[i] for i in ids if i in qbo]
-		seen.update(i for i in ids if i in qbo)
+		keys = matching_keys(ids, qbo, by_id)
+		on_account = [qbo[k] for k in keys]
+		seen.update(keys)
 		if on_account:
 			q = sum(t["amount"] for t in on_account)
 			if abs(q - amount) > TOLERANCE:
@@ -831,12 +854,13 @@ def documents(api, company, row, start, end, sign=1, qbo=None):
 		kind = "erpnext_only_type" if doctype in ERPNEXT_ONLY else ("erp_other_account" if ids else "erp_only")
 		counts[kind] += 1
 		note = _("never sent to QuickBooks") if kind == "erpnext_only_type" else (
-			_("in QuickBooks on another account ({0})").format(", ".join(sorted(ids))) if ids else _("not in QuickBooks"))
+			_("in QuickBooks on another account ({0})").format(", ".join(sorted(" ".join(filter(None, k)) for k in ids)))
+			if ids else _("not in QuickBooks"))
 		out.append(doc_row(_("ERPNext only"), doctype, name, None, amount, 0.0, note))
-	for txn_id, txn in qbo.items():
-		if txn_id in seen:
+	for key, txn in qbo.items():
+		if key in seen:
 			continue
-		ref = doc_of.get(txn_id)
+		ref = doc_of.get(key)
 		if ref and (ref.reference_doctype, ref.reference_name) in erp:
 			continue  # on another ERPNext account of the same document: counted above
 		counts["qbo_other_account" if ref else "qbo_only"] += 1
@@ -874,20 +898,59 @@ def erp_vouchers(company, accounts, start, end):
 	return {(r[0], r[1]): flt(r[2], 2) for r in rows if abs(flt(r[2])) > TOLERANCE}
 
 
-def qbo_ids_of(vouchers):
+def matching_keys(ids, qbo, by_id):
 	"""
-	The QuickBooks transaction ids of ERPNext documents: Entity Map rows (every
-	role) and the documents' QuickBooks ID.
+	The keys of qbo that belong to a document's ids: (entity, id) exactly; an
+	id of unknown entity (None, id), from a document's QuickBooks ID field,
+	matches that id in any entity.
+
+	Parameters:
+		ids (set, required): The document's (entity, id) keys (qbo_ids_of).
+		qbo (dict, required): The account's transactions by (entity, id).
+		by_id (dict, required): id -> keys of qbo.
 
 	Returns:
-		dict: (doctype, name) -> set of ids.
+		set: Keys of qbo.
+	"""
+	out = set()
+	for entity, qbo_id in ids:
+		if entity:
+			if (entity, qbo_id) in qbo:
+				out.add((entity, qbo_id))
+		else:
+			out.update(by_id.get(qbo_id, ()))
+	return out
+
+
+def map_key(entity, qbo_id):
+	"""
+	An Entity Map row as a transaction key. A credit application
+	("<payment>-<invoice>") is its $0 QuickBooks Payment.
+
+	Example: ("CreditApplication", "164-163") -> ("Payment", "164").
+	"""
+	qbo_id = str(qbo_id)
+	if entity == CREDIT_APPLICATION:
+		return "Payment", qbo_id.split("-")[0]
+	return entity, qbo_id
+
+
+def qbo_ids_of(vouchers):
+	"""
+	The QuickBooks transactions of ERPNext documents: Entity Map rows (every
+	role) as (entity, id), and the documents' QuickBooks ID as (None, id) when
+	the Entity Map has no row for it (its entity is not known).
+
+	Returns:
+		dict: (doctype, name) -> set of (entity, id).
 	"""
 	out = {}
 	names = [name for _doctype, name in vouchers]
 	for chunk in chunks(names, 500):
 		for r in frappe.get_all("QuickBooks Entity Map", filters={"reference_name": ["in", chunk],
-				"qbo_entity": ["not in", MASTER_ENTITIES]}, fields=["reference_doctype", "reference_name", "qbo_id"]):
-			out.setdefault((r.reference_doctype, r.reference_name), set()).add(str(r.qbo_id))
+				"qbo_entity": ["not in", MASTER_ENTITIES]}, fields=["reference_doctype", "reference_name", "qbo_entity",
+				"qbo_id"]):
+			out.setdefault((r.reference_doctype, r.reference_name), set()).add(map_key(r.qbo_entity, r.qbo_id))
 	by_type = {}
 	for doctype, name in vouchers:
 		by_type.setdefault(doctype, []).append(name)
@@ -897,22 +960,37 @@ def qbo_ids_of(vouchers):
 		for chunk in chunks(docs, 500):
 			for name, qbo_id in frappe.get_all(doctype, filters={"name": ["in", chunk], "quickbooks_id": ["is", "set"]},
 					fields=["name", "quickbooks_id"], as_list=True):
-				out.setdefault((doctype, name), set()).add(str(qbo_id))
+				known = {k[1] for k in out.get((doctype, name), set())}
+				if str(qbo_id) not in known:
+					out.setdefault((doctype, name), set()).add((None, str(qbo_id)))
 	return out
 
 
-def docs_of_qbo(ids):
+def docs_of_qbo(keys):
 	"""
-	The ERPNext document of each QuickBooks transaction id (Entity Map).
+	The ERPNext document of each QuickBooks transaction (Entity Map), matched
+	on entity and id. A $0 Payment is also found through its credit
+	applications ("<payment>-<invoice>").
+
+	Parameters:
+		keys (list, required): (entity, id) keys.
 
 	Returns:
-		dict: id -> frappe._dict(reference_doctype, reference_name).
+		dict: (entity, id) -> frappe._dict(reference_doctype, reference_name).
 	"""
+	wanted = set(keys)
+	fields = ["qbo_entity", "qbo_id", "reference_doctype", "reference_name"]
+	rows = []
+	for chunk in chunks(sorted({k[1] for k in wanted}), 500):
+		rows += frappe.get_all("QuickBooks Entity Map", filters={"qbo_id": ["in", chunk],
+			"qbo_entity": ["not in", MASTER_ENTITIES]}, fields=fields)
+	if any(k[0] == "Payment" for k in wanted):
+		rows += frappe.get_all("QuickBooks Entity Map", filters={"qbo_entity": CREDIT_APPLICATION}, fields=fields)
 	out = {}
-	for chunk in chunks(ids, 500):
-		for r in frappe.get_all("QuickBooks Entity Map", filters={"qbo_id": ["in", chunk],
-				"qbo_entity": ["not in", MASTER_ENTITIES]}, fields=["qbo_id", "reference_doctype", "reference_name"]):
-			out.setdefault(str(r.qbo_id), r)
+	for r in rows:
+		key = map_key(r.qbo_entity, r.qbo_id)
+		if key in wanted:
+			out.setdefault(key, r)
 	return out
 
 
