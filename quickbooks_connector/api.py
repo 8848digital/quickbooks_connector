@@ -3225,6 +3225,35 @@ def _mark_sales_invoice_sync_error(si, error_message: str):
     except Exception:
         pass
 
+def _pulled_item_income_account(qb_item, settings):
+    """
+    Income account of a new item pulled from QuickBooks: the ERPNext account
+    of its IncomeAccountRef (#91), else the setting's income account for
+    pulled invoices. A charge item gets the setting's account.
+
+    Parameters:
+        qb_item (dict, required): The QuickBooks Item.
+        settings (Document, required): Quickbooks Setting.
+
+    Returns:
+        str: The account, or None.
+    """
+    from types import SimpleNamespace
+
+    from quickbooks_connector import qb_item_accounts
+
+    ref = (qb_item.get("IncomeAccountRef") or {}).get("value")
+    account = None
+    if ref and settings.company and not qb_item_accounts.is_charge_item(qb_item.get("Name")):
+        try:
+            account = qb_item_accounts.erpnext_account_for(
+                SimpleNamespace(company=settings.company, api=QuickBooksAPI()), ref)
+        except Exception:
+            frappe.clear_messages()
+            account = None
+    return account or getattr(settings, "default_income_account", None)
+
+
 def create_or_update_item(qb_item):
     """Create or update item in ERPNext"""
     try:
@@ -3277,8 +3306,9 @@ def create_or_update_item(qb_item):
         if unit_price is not None:
             item_data["standard_rate"] = float(unit_price)
 
-        if getattr(settings, 'default_income_account', None):
-            item_data["income_account"] = settings.default_income_account
+        income = _pulled_item_income_account(qb_item, settings)
+        if income:
+            item_data["item_defaults"] = [{"company": settings.company, "income_account": income}]
 
         if existing:
             # Only the link and Active flag. Group, UOM, stock flag, name and

@@ -244,7 +244,7 @@ class TestPullUpdate(Base):
 		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=row), \
 			mock.patch("frappe.get_doc", return_value=doc), \
 			mock.patch.object(ms, "erp_values", return_value=erp or party_values()), \
-			mock.patch.object(mp, "__apply", create=True, side_effect=lambda entity, d, r, keys=None: d) as apply, \
+			mock.patch.object(mp, "__apply", create=True, side_effect=lambda entity, d, r, keys=None, origin=None: d) as apply, \
 			mock.patch.object(ms, "push") as push:
 			outcome = mp.update_existing("Customer", record, doc.name)
 		return outcome, apply, push
@@ -340,7 +340,7 @@ class TestSnapshots(unittest.TestCase):
 		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=frappe._dict(origin="ERPNext")), \
 			mock.patch("frappe.get_doc", return_value=customer_doc()), mock.patch.object(ms, "set_snapshots"), \
 			mock.patch("quickbooks_connector.qb_entity_map.record"), \
-			mock.patch.object(mp, "__apply", create=True, side_effect=lambda e, d, r, keys=None: d) as apply:
+			mock.patch.object(mp, "__apply", create=True, side_effect=lambda e, d, r, keys=None, origin=None: d) as apply:
 			self.assertEqual(mp.update_existing("Customer", record, "Bay Gardens"), "updated")
 		self.assertEqual(sorted(apply.call_args.args[3]), ["active", "name"])
 

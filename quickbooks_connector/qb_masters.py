@@ -249,7 +249,7 @@ def item_payload(doc, display, api):
 	is_sales = cint(doc.get("is_sales_item"))
 	is_purchase = cint(doc.get("is_purchase_item"))
 	if is_sales or not is_purchase:
-		payload["IncomeAccountRef"] = {"value": income_account_id(api)}
+		payload["IncomeAccountRef"] = {"value": item_income_id(doc, api)}
 	if is_purchase:
 		payload["ExpenseAccountRef"] = {"value": expense_account_id(api)}
 		if description:
@@ -261,6 +261,27 @@ PAYLOAD_BUILDERS = {"Customer": customer_payload, "Supplier": vendor_payload, "I
 
 
 # --------------------------------------------------------------- accounts
+
+
+def item_income_id(doc, api):
+	"""
+	QuickBooks income account of a new item made in ERPNext: the QuickBooks
+	account of the item's ERPNext income account (#91), else
+	income_account_id().
+
+	Parameters:
+		doc (Document, required): The Item.
+		api (QuickBooksAPI, required): QuickBooks client.
+
+	Returns:
+		str: The QuickBooks account id.
+	"""
+	from quickbooks_connector import qb_item_accounts
+
+	mapped = None
+	if not qb_item_accounts.is_charge_item(doc.get("item_code") or doc.name) and getattr(api.settings, "company", None):
+		mapped = qb_item_accounts.qbo_income_id(api, api.settings, doc.name)
+	return mapped or income_account_id(api)
 
 
 def income_account_id(api):

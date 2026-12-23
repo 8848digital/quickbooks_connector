@@ -117,7 +117,8 @@ def item(code="NEW-1", **kw):
 
 
 class MasterHarness:
-	def __init__(self, docs=(), settings=None, records=None, create_error=None):
+	def __init__(self, docs=(), settings=None, records=None, create_error=None, income_id=None):
+		self.income_id = income_id
 		self.settings = settings or make_settings()
 		self.qb = FakeQB(self.settings, records or {"Account": QB_ACCOUNTS}, create_error)
 		self.db = FakeDB({(d.doctype, d.name): d for d in docs})
@@ -134,6 +135,8 @@ class MasterHarness:
 		p(mock.patch("quickbooks_connector.api.get_qb_expense_account_id", return_value=None))
 		self.log = p(mock.patch(f"{M}._log"))
 		p(mock.patch(f"{M}._primary_bill_addr", return_value={}))
+		# the item's ERPNext income account has no QuickBooks account: the setting / first income account
+		p(mock.patch("quickbooks_connector.qb_item_accounts.qbo_income_id", return_value=self.income_id))
 		return self
 
 	def __exit__(self, *exc):
@@ -308,6 +311,23 @@ class TestItemPayload(unittest.TestCase):
 			self.assertEqual(qb_masters.ensure_master("Item", "Installation"), "9")
 
 
+class TestItemIncomeAccount(unittest.TestCase):
+	"""#91: a new item made in ERPNext takes the QuickBooks account of its ERPNext income account."""
+
+	def test_mapped_income_account_is_sent(self):
+		with MasterHarness([I()], income_id="1150040002") as h:
+			qb_masters.ensure_master("Item", "NEW-1")
+		self.assertEqual(h.qb.posts[0][1]["IncomeAccountRef"], {"value": "1150040002"})
+
+	def test_charge_item_keeps_the_default_rule(self):
+		doc = I("ERPNext charge - Freight")
+		with mock.patch("quickbooks_connector.qb_item_accounts.qbo_income_id", return_value="1150040002") as mapped:
+			api = SimpleNamespace(settings=make_settings(company="US Test Co"))
+			with mock.patch.object(qb_masters, "income_account_id", return_value="79"):
+				self.assertEqual(qb_masters.item_income_id(doc, api), "79")
+		mapped.assert_not_called()
+
+
 class TestDocumentMasters(unittest.TestCase):
 	def test_sales_invoice_masters(self):
 		si = make_si(customer="New Cust", items=[item_row("NEW-1"), item_row("NEW-2"), item_row("NEW-1")])
@@ -353,7 +373,8 @@ class TestInvoicePushCreatesMasters(unittest.TestCase):
 			frappe.db.get_value.side_effect = get_value
 			frappe.db.set_value.side_effect = state.set_value
 			with mock.patch.object(frappe, "get_doc", side_effect=lambda dt, name=None, *a, **k: state.docs[(dt, name)]), \
-				mock.patch(f"{M}._log"), mock.patch(f"{M}._primary_bill_addr", return_value={}):
+				mock.patch(f"{M}._log"), mock.patch(f"{M}._primary_bill_addr", return_value={}), \
+				mock.patch("quickbooks_connector.qb_item_accounts.qbo_income_id", return_value=None):
 				builder(doc)
 		return cap, qb
 
@@ -380,7 +401,8 @@ class TestInvoicePushCreatesMasters(unittest.TestCase):
 			).make_request
 			frappe.db.get_value.side_effect = state.get_value
 			with mock.patch.object(frappe, "get_doc", side_effect=lambda dt, name=None, *a, **k: state.docs[(dt, name)]), \
-				mock.patch(f"{M}._log"), mock.patch(f"{M}._primary_bill_addr", return_value={}):
+				mock.patch(f"{M}._log"), mock.patch(f"{M}._primary_bill_addr", return_value={}), \
+				mock.patch("quickbooks_connector.qb_item_accounts.qbo_income_id", return_value=None):
 				with self.assertRaises(frappe.ValidationError):
 					api.create_qb_invoice_from_sales_invoice(si)
 			marked = api._mark_sales_invoice_sync_error.call_args[0][1]
