@@ -35,12 +35,20 @@ The links are in **QuickBooks Entity Map** (QBO Entity *Class* or *Department*).
 | Purchase Invoice, debit note ↔ Bill, VendorCredit; expenses from QuickBooks | Each item row's cost center | The document's QuickBooks Location |
 | Journal Entry ↔ JournalEntry | Each row's cost center | Each row's QuickBooks Location |
 
+| Freight and other charges (Sales / Purchase Taxes and Charges rows on an account that is not a tax account), US purchase tax rows | The row's cost center, on the line the push adds for it (US region) | As the document |
+
 Not covered: customer payments (QuickBooks has no class or location on them), bill payments, deposits and transfers.
+
+The **Cost Center** in the header of a Sales or Purchase Invoice is not sent as a class (except with *One to entire transaction*). ERPNext books only the receivable or payable, the write-off and the rounding on it; each item row keeps its own cost center, and QuickBooks has no class on the A/R or A/P side. Set the cost center on the item rows. A payment journal that ERPNext makes for a reconciliation takes the header cost center; it goes to QuickBooks as a bill or customer payment, which has no class.
 
 ## 4. Edits
 
 - A submitted ERPNext document can't change its cost center: cancel and amend it. The amendment goes to QuickBooks with the new class.
 - A class or location changed in QuickBooks on a document that came from QuickBooks is a financial edit (it changes the ledger): the pull cancels and amends the ERPNext document, as for an amount change.
+- Each pulled row takes the class of its own QuickBooks line: an item row the class of its item line, a freight row the class of its charge line. A class removed in QuickBooks gives the default cost center.
+- The edit check compares the same lines on both sides: item rows, and the charge and US purchase tax rows the push sends as lines. With *One to entire transaction*, a sales document compares the header class.
+- A Journal Entry amended from QuickBooks keeps the class of each QuickBooks line. It keeps the cost center of the original row only when QuickBooks has no class on the line and that cost center sends none (the default).
+- To list the documents whose classes or location differ from QuickBooks (read-only): `bench --site <site> execute quickbooks_connector.repairs.issue_93_class_check.run`.
 
 ## 5. Example
 

@@ -435,9 +435,10 @@ def __ask_manual_amend(ctx, doc, record, token):
 def __keep_erpnext_values(ctx, doc, candidate, record):
 	"""
 	Copy to the amendment what QuickBooks does not hold: the remark, the
-	voucher type and reference, and per row the ERPNext account, cost center,
-	project and remark of the original row on the same QuickBooks account,
-	party and side.
+	voucher type and reference, and per row the ERPNext account, project and
+	remark of the original row on the same QuickBooks account, party and
+	side. The cost center too, unless classes are synced and QuickBooks set,
+	changed or removed the class (qb_classes.keeps_cost_center).
 
 	Parameters:
 		ctx (PullContext, required): The pull context.
@@ -467,9 +468,12 @@ def __keep_erpnext_values(ctx, doc, candidate, record):
 		old = match[1]
 		if (old.account_currency or "") == (frappe.get_cached_value("Account", new.account, "account_currency") or ""):
 			new.account = old.account
-		for field in ("cost_center", "project", "user_remark"):
+		for field in ("project", "user_remark"):
 			if old.get(field):
 				new.set(field, old.get(field))
+		if old.get("cost_center") and qb_classes.keeps_cost_center(old.cost_center,
+				line.get("JournalEntryLineDetail"), ctx):
+			new.cost_center = old.cost_center
 
 
 def __row(ctx, detail, amount, currency, company_currency, rate):

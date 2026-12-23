@@ -2,6 +2,14 @@
 
 What changed in the connector, newest first.
 
+## 23 Dec 2026: Classes stay on the right rows (0.10.5)
+
+- **Fixed:** a Sales Invoice with freight (or a rounding) pulled from QuickBooks put the class of each line on the item row before it: the freight line is a taxes-table row in ERPNext, not an item row. Example: ACC-SINV-2026-00352-4, *Cappuccino* on `Main - UTC` while its QuickBooks line has class *West*. Now each item row takes the class of its own line, the freight row the class of its charge line, and a class removed in QuickBooks gives the default cost center. (#93)
+- **Fixed:** the edit check counted the class of charge and US purchase tax lines in QuickBooks but not the cost center of their rows in ERPNext, and with *One to entire transaction* compared the header class with each row. A document that did not change could be amended for "class", and a class changed on a freight line was not seen. Now both sides count the same lines. (#93)
+- **Fixed:** a Journal Entry amended from QuickBooks put back the cost center of the original row, so a class changed or removed in QuickBooks was lost. Now the QuickBooks class wins; the old cost center stays only when it is the default and QuickBooks has no class. (#93)
+- **Check:** `quickbooks_connector.repairs.issue_93_class_check.run` lists the documents whose classes or location differ from QuickBooks. Read-only.
+- The header **Cost Center** of a Sales / Purchase Invoice is not a class (ERPNext books only the A/R or A/P on it): see [Classes and locations](classes-and-locations.md#3-where-they-go).
+
 ## 23 Dec 2026: Purchase tax goes to the tax row's account (0.10.2)
 
 - **Fixed:** a US Purchase Invoice, debit note, paid invoice (Expense) or Purchase Order with tax was sent with one line "Sales tax" on the expense account of the items (for example Cost of Goods Sold), while ERPNext books the tax on the tax row's account. Now each tax row is a line "Sales tax" on the QuickBooks account of the row's account (Account Links, Entity Map, the same name, else a new account), with the row's class, as for item and charge rows. A *Deduct* tax row is negative, a *Valuation* row is not sent. The pull's edit check counts all these lines as the tax. (#87)

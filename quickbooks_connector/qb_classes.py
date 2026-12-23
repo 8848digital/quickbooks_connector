@@ -41,7 +41,7 @@ Rules:
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint
+from frappe.utils import cint, flt
 
 from quickbooks_connector.qb_constants import MINOR_VERSION
 
@@ -447,7 +447,9 @@ def apply_to_pulled(doc, record, ctx):
 	"""
 	Classes and location of a pulled Invoice / CreditMemo / SalesReceipt /
 	RefundReceipt / Bill / VendorCredit / Purchase on its document. The
-	build appends one item per item or account line, in order.
+	build appends one item per item or account line, in order; a sales
+	"ERPNext charge" line is a taxes-table row instead, and takes the class
+	of its own line (#93).
 
 	Parameters:
 		doc (Document, required): The unsaved Sales / Purchase Invoice.
@@ -465,15 +467,88 @@ def apply_to_pulled(doc, record, ctx):
 		if header and doc.meta.has_field("cost_center"):
 			doc.cost_center = header
 		lines = [l for l in record.get("Line", []) if l.get("DetailType") in LINE_DETAILS]
-		for row, line in zip(doc.get("items") or [], lines):
-			cost_center = cost_center_for((line.get(line["DetailType"]) or {}).get("ClassRef"), ctx.company, ctx.api)
-			if cost_center or header:
-				row.cost_center = cost_center or header
+		items = [l for l in lines if not is_charge_line(l)]
+		for row, line in zip(doc.get("items") or [], items):
+			_set_pulled_cost_center(row, line, header, ctx)
+		for row, line in _charge_pairs(doc, [l for l in lines if is_charge_line(l)]):
+			_set_pulled_cost_center(row, line, header, ctx)
 	if st.locations:
 		location = location_for(record.get("DepartmentRef"), ctx.api)
 		if location:
 			set_location(doc, location)
 	return doc
+
+
+def is_charge_line(line):
+	"""
+	True for a sales line on an "ERPNext charge - <account>" item: a charge
+	or the rounding the push sent below the items (qb_totals.charge_item).
+
+	Parameters:
+		line (dict, required): A QuickBooks line.
+
+	Returns:
+		bool
+	"""
+	from quickbooks_connector.qb_totals import CHARGE_ITEM_PREFIX
+
+	if line.get("DetailType") != "SalesItemLineDetail":
+		return False
+	name = (((line.get("SalesItemLineDetail") or {}).get("ItemRef") or {}).get("name") or "")
+	return name.startswith(CHARGE_ITEM_PREFIX)
+
+
+def _charge_pairs(doc, lines):
+	"""
+	(taxes-table charge row, QuickBooks charge line) pairs, matched by
+	amount in order (after the discount, or the row's amount while the
+	pulled document is not calculated yet). A line with no row of its amount (the rounding) is
+	left out.
+
+	Parameters:
+		doc (Document, required): The pulled Sales Invoice.
+		lines (list, required): Its QuickBooks charge lines.
+
+	Returns:
+		list
+	"""
+	from quickbooks_connector import qb_totals
+
+	if not lines:
+		return []
+	free = list(qb_totals.charge_rows(doc))
+	pairs = []
+	for line in lines:
+		amount = abs(flt(line.get("Amount"), 2))
+		row = next((r for r in free if amount in (abs(qb_totals.charge_amount(r, doc)), abs(flt(r.tax_amount, 2)))),
+			None)
+		if row:
+			free.remove(row)
+			pairs.append((row, line))
+	return pairs
+
+
+def _set_pulled_cost_center(row, line, header, ctx):
+	"""
+	Cost center of a pulled row: the class of its line, else the header
+	class. A row whose cost center sends a class gets the company default
+	when QuickBooks has no class for it (the class was removed).
+
+	Parameters:
+		row (Document, required): The item or taxes-table row.
+		line (dict, required): Its QuickBooks line.
+		header (str, optional): Cost center of the header class.
+		ctx (PullContext, required): The pull.
+
+	Returns:
+		None
+	"""
+	ref = (line.get(line["DetailType"]) or {}).get("ClassRef")
+	cost_center = cost_center_for(ref, ctx.company, ctx.api) or header
+	if cost_center:
+		row.cost_center = cost_center
+	elif row.get("cost_center") and sends_class(row.cost_center):
+		row.cost_center = frappe.get_cached_value("Company", ctx.company, "cost_center")
 
 
 def set_location(doc, location):
@@ -545,7 +620,10 @@ def apply_to_journal_row(row, detail, ctx, header_location=None):
 def changes(doc, record, ctx):
 	"""
 	"class" / "location" when they differ between a document and the
-	QuickBooks record; empty when both settings are off.
+	QuickBooks record; empty when both settings are off. Both sides count
+	the same lines: item rows, and the charge and US purchase tax rows the
+	push sends as lines. With one class per transaction, a sales document
+	compares its header class (#93).
 
 	Parameters:
 		doc (Document, required): The ERPNext document (items or accounts).
@@ -557,12 +635,35 @@ def changes(doc, record, ctx):
 	"""
 	st = ctx_state(ctx)
 	found = []
-	if st.classes and sorted(qbo_class_ids(record)) != sorted(erp_class_ids(doc)):
-		found.append("class")
+	if st.classes:
+		if st.class_per_txn and doc.doctype == "Sales Invoice":
+			qbo, erp = _header_class_ids(record, doc)
+		else:
+			qbo, erp = qbo_class_ids(record), erp_class_ids(doc, ctx.settings)
+		if sorted(qbo) != sorted(erp):
+			found.append("class")
 	# distinct ids: a pulled expense copies its one location onto every journal row
 	if st.locations and set(qbo_department_ids(record)) != set(erp_department_ids(doc)):
 		found.append("location")
 	return found
+
+
+def _header_class_ids(record, doc):
+	"""
+	([QuickBooks header class], [class of the document's header cost
+	center]): what one class per transaction sends (apply_header).
+
+	Parameters:
+		record (dict, required): The QuickBooks record.
+		doc (Document, required): The Sales Invoice.
+
+	Returns:
+		tuple: (list, list)
+	"""
+	qbo = str((record.get("ClassRef") or {}).get("value") or "")
+	cost_center = header_cost_center(doc)
+	erp = _class_id(cost_center) if cost_center and sends_class(cost_center) else ""
+	return [qbo] if qbo else [], [erp] if erp else []
 
 
 def qbo_class_ids(record):
@@ -588,22 +689,77 @@ def qbo_class_ids(record):
 	return ids
 
 
-def erp_class_ids(doc):
+def erp_class_ids(doc, settings=None):
 	"""
-	Linked Class Id of each row whose cost center sends a class.
+	Linked Class Id of each row whose cost center sends a class: the item
+	or journal rows, and the taxes-table rows the push sends as lines
+	(charges; US purchase tax) when settings are given.
 
 	Parameters:
 		doc (Document, required): The document.
+		settings (Document, optional): Quickbooks Setting.
 
 	Returns:
 		list
 	"""
 	ids = []
-	for row in doc.get("items") or doc.get("accounts") or []:
+	for row in (doc.get("items") or doc.get("accounts") or []) + _line_tax_rows(doc, settings):
 		cost_center = row.get("cost_center")
 		if cost_center and sends_class(cost_center):
-			ids.append(_linked_id("Class", "Cost Center", cost_center) or f"unlinked:{cost_center}")
+			ids.append(_class_id(cost_center))
 	return ids
+
+
+def _line_tax_rows(doc, settings):
+	"""
+	Taxes-table rows the push sends as QuickBooks lines with their class:
+	charge rows (qb_totals.apply_sales_charges / apply_purchase_charges)
+	and, on a Purchase Invoice, the US tax rows (qb_tax.apply_purchase_tax).
+	None outside the US region.
+
+	Parameters:
+		doc (Document, required): The Sales or Purchase Invoice.
+		settings (Document, optional): Quickbooks Setting.
+
+	Returns:
+		list
+	"""
+	from quickbooks_connector import qb_tax, qb_totals
+
+	if not settings or not doc.get("taxes") or not qb_totals.applies(settings):
+		return []
+	rows = list(qb_totals.charge_rows(doc))
+	if doc.doctype == "Purchase Invoice":
+		rows += [r for r in qb_tax.us_tax_rows(doc) if r.get("category") != "Valuation"
+			and qb_totals.charge_amount(r, doc)]
+	return rows
+
+
+def _class_id(cost_center):
+	"""Linked Class Id of a cost center (or a marker when unlinked)."""
+	return _linked_id("Class", "Cost Center", cost_center) or f"unlinked:{cost_center}"
+
+
+def keeps_cost_center(cost_center, detail, ctx):
+	"""
+	Whether a Journal Entry amendment keeps the cost center of the original
+	row: always with classes off; with classes on, only when QuickBooks has
+	no class on the line and the cost center sends none (the default). A
+	class set, changed or removed in QuickBooks wins (#93).
+
+	Parameters:
+		cost_center (str, required): Cost center of the original row.
+		detail (dict, required): The QuickBooks line detail.
+		ctx (PullContext, required): The pull.
+
+	Returns:
+		bool
+	"""
+	if not ctx_state(ctx).classes:
+		return True
+	if ((detail or {}).get("ClassRef") or {}).get("value"):
+		return False
+	return not sends_class(cost_center)
 
 
 def qbo_department_ids(record):
