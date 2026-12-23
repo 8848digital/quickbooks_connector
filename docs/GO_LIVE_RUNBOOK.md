@@ -116,7 +116,7 @@ Check: `bench --site <site> execute quickbooks_connector.reconcile.run` lists ea
 
 - **Company > Default Expense Account**: ERPNext sets it to *Cost of Goods Sold* on a new company. Change it to the client's usual purchase expense account.
 - **Item > Item Defaults** (or **Item Group > Item Defaults**): a row for this company with the item's **Default Expense Account** (and **Default Income Account**), for every item bought or sold.
-- In QuickBooks, give each item the same expense and income accounts. A bill line on another account than the item's is sent as an account line (#75); an invoice line always uses the item's income account.
+- In QuickBooks, give each item the same expense account. A bill line on another account than the item's is sent as an account line (#75). An invoice line always uses the item's income account: the connector keeps it equal to the ERPNext one, set by the side that made the item (#91). An item made in ERPNext needs an income account linked to QuickBooks (2.3/2.4); an item made in QuickBooks gets its QuickBooks income account in ERPNext (created when missing).
 
 ### 2.5 Classes and locations: decide before the import
 

@@ -2,6 +2,14 @@
 
 What changed in the connector, newest first.
 
+## 23 Dec 2026: The item's income account follows the side that made it (0.10.4)
+
+- **Fixed:** a QuickBooks invoice line books to the item's income account, but the connector never set it from ERPNext, and the pull never set the ERPNext income account from QuickBooks. Sales went to *Sales* in ERPNext and to *Sales of Product Income*, *Design income* or *Landscaping Services* in QuickBooks. Now the side that made the item (Entity Map origin) owns its income account:
+  - **made in ERPNext:** a new item, and an item whose income account changes, gets the QuickBooks account of its ERPNext income account (Item Default, Item Group default, Brand default, company default). Without a QuickBooks account for it, the setting **Income Account ID for New Items** is used as before;
+  - **made in QuickBooks:** QuickBooks is not changed; the pull sets the ERPNext **Item Default** income account (for the company) to the ERPNext account of the item's income account, created like other pulled accounts when missing.
+  - *ERPNext charge - …* items are left alone. The income account is part of the item snapshots; snapshots from before this version are not seen as a change. Invoices already posted keep their accounts. (#91)
+- **Repair:** `quickbooks_connector.repairs.issue_91_item_income_accounts.run` lists every linked item and what changes on which side (and the ERPNext accounts it creates). Dry run by default.
+
 ## 23 Dec 2026: Purchase tax goes to the tax row's account (0.10.2)
 
 - **Fixed:** a US Purchase Invoice, debit note, paid invoice (Expense) or Purchase Order with tax was sent with one line "Sales tax" on the expense account of the items (for example Cost of Goods Sold), while ERPNext books the tax on the tax row's account. Now each tax row is a line "Sales tax" on the QuickBooks account of the row's account (Account Links, Entity Map, the same name, else a new account), with the row's class, as for item and charge rows. A *Deduct* tax row is negative, a *Valuation* row is not sent. The pull's edit check counts all these lines as the tax. (#87)

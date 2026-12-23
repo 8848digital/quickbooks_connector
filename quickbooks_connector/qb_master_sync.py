@@ -10,7 +10,9 @@ What is sent
   address (customers only: a QuickBooks vendor has none), payment terms (Term,
   created or linked by name) and Disabled -> inactive.
 - Item: Item Code (also after a rename) -> Name, description, standard
-  selling price -> UnitPrice, standard buying price -> PurchaseCost, Disabled.
+  selling price -> UnitPrice, standard buying price -> PurchaseCost, Disabled,
+  and for an item made in ERPNext its income account -> IncomeAccountRef
+  (qb_item_accounts, #91).
 
 When it is sent
 - On save of the record, after a rename, and (in the background) when a
@@ -203,19 +205,20 @@ def __push(doc, spec, force):
 	qb_push_lock.hold(doc.doctype, doc.name, fresh=False)
 	values = normalize(erp_values(doc))
 	row = qb_entity_map.get(spec.entity, doc.quickbooks_id)
-	before = snapshot(row, "erp")
+	before = snapshot(row, "erp", values)
 	if not force and before == values:
 		return "unchanged"
 	api = QuickBooksAPI()
 	current = api.make_request(f"{spec.entity.lower()}/{doc.quickbooks_id}", params=PARAMS)[spec.entity]
 	keys = None if force or before is None else changed_keys(before, values)
-	qbo_before = snapshot(row, "qbo")
-	if not force and qbo_before is not None and qbo_before != normalize(qbo_values(spec.entity, current)):
+	qbo_now = normalize(qbo_values(spec.entity, current))
+	qbo_before = snapshot(row, "qbo", qbo_now)
+	if not force and qbo_before is not None and qbo_before != qbo_now:
 		if record_conflict("Push", doc, spec.entity, values, current, row.origin) == "QuickBooks":
 			__pull_later(spec.entity, doc.quickbooks_id)
 			return "conflict"
 		keys = None  # ERPNext wins: its whole version
-	payload = __payload(doc, spec, values, current, api, keys)
+	payload = __payload(doc, spec, values, current, api, keys, origin=row.origin if row else None)
 	saved, blocked = post_master(api, spec.entity, payload, doc)
 	qb_entity_map.record(doc.doctype, doc.name, spec.entity, saved, "Push")
 	set_snapshots(spec.entity, doc.quickbooks_id, values, saved)
@@ -226,7 +229,7 @@ def __push(doc, spec, force):
 	return "sent"
 
 
-def __payload(doc, spec, values, current, api, keys=None):
+def __payload(doc, spec, values, current, api, keys=None, origin=None):
 	"""
 	The QuickBooks update: sparse for a customer / vendor, full for an item
 	(QuickBooks needs Name and Type on item updates). Only the fields in keys
@@ -239,10 +242,14 @@ def __payload(doc, spec, values, current, api, keys=None):
 		current (dict, required): The QuickBooks record now.
 		api (QuickBooksAPI, required): QuickBooks client.
 		keys (list, optional): The erp_values() keys to send.
+		origin (str, optional): Entity Map origin of the record. The income
+			account of an item is sent only for an item made in ERPNext (#91).
 
 	Returns:
 		dict: The payload.
 	"""
+	from quickbooks_connector import qb_item_accounts
+
 	want = lambda key: keys is None or key in keys
 	if spec.entity == "Item":
 		payload = {k: v for k, v in current.items() if k != "MetaData"}
@@ -257,6 +264,11 @@ def __payload(doc, spec, values, current, api, keys=None):
 		for field, key in (("UnitPrice", "price"), ("PurchaseCost", "cost")):
 			if want(key) and values[key] is not None:
 				payload[field] = values[key]
+		if want("income") and origin == "ERPNext" and not qb_item_accounts.is_charge_item(doc.name) \
+			and payload.get("IncomeAccountRef"):
+			income = qb_item_accounts.qbo_income_id(api, api.settings, doc.name)
+			if income:
+				payload["IncomeAccountRef"] = {"value": income}
 		return payload
 	payload = {"Id": str(current["Id"]), "SyncToken": str(current["SyncToken"]), "sparse": True}
 	if want("name"):
@@ -378,6 +390,7 @@ def erp_values(doc):
 			"price": item_price(doc.name, selling),
 			"cost": item_price(doc.name, buying),
 			"disabled": bool(cint(doc.get("disabled"))),
+			"income": __income_account(doc),
 		}
 	spec = SPECS[doc.doctype]
 	contact = __contact(doc, spec)
@@ -395,6 +408,22 @@ def erp_values(doc):
 	}
 
 
+def __income_account(doc):
+	"""
+	The item's ERPNext income account for the connector's company (#91).
+
+	Parameters:
+		doc (Document, required): The Item.
+
+	Returns:
+		str: The account, or "".
+	"""
+	from quickbooks_connector import qb_item_accounts
+	from quickbooks_connector.api import get_settings
+
+	return qb_item_accounts.erpnext_income_account(doc.name, get_settings().company) or ""
+
+
 def qbo_values(entity, record):
 	"""
 	The QuickBooks values the sync keeps equal.
@@ -408,7 +437,8 @@ def qbo_values(entity, record):
 	"""
 	if entity == "Item":
 		return {"name": record.get("Name"), "description": record.get("Description") or "",
-			"price": flt(record.get("UnitPrice")), "cost": flt(record.get("PurchaseCost")), "active": record.get("Active", True)}
+			"price": flt(record.get("UnitPrice")), "cost": flt(record.get("PurchaseCost")), "active": record.get("Active", True),
+			"income": str((record.get("IncomeAccountRef") or {}).get("value") or "")}
 	address = lambda key: {k: (record.get(key) or {}).get(k) for k in ADDRESS_KEYS if (record.get(key) or {}).get(k)}
 	return {
 		"name": record.get("DisplayName"),
@@ -436,19 +466,28 @@ def normalize(values):
 	return json.loads(json.dumps(values, sort_keys=True, default=str))
 
 
-def snapshot(row, side):
+def snapshot(row, side, current=None):
 	"""
 	The values one system held at the last sync, or None before the first.
+	A key the snapshot does not have yet (a value synced since a later
+	version, such as an item's income account) takes the current value, so
+	it is not seen as a change.
 
 	Parameters:
 		row (Document, optional): The Entity Map row.
 		side (str, required): "erp" or "qbo".
+		current (dict, optional): The values now, for the missing keys.
 
 	Returns:
 		dict | None
 	"""
 	raw = row.get(f"{side}_snapshot") if row else None
-	return json.loads(raw) if raw else None
+	if not raw:
+		return None
+	values = json.loads(raw)
+	for key, value in (current or {}).items():
+		values.setdefault(key, value)
+	return values
 
 
 def changed_keys(before, now):
