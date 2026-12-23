@@ -386,6 +386,10 @@ def __party_id(row):
 	Returns:
 		str: The id, or "" for a row without a party.
 	"""
+	if row.party_type == "Employee":
+		from quickbooks_connector.masters import employee_party
+
+		return employee_party.party_id(row)
 	if not (row.party_type in ("Customer", "Supplier") and row.party):
 		return ""
 	return str(frappe.db.get_value(row.party_type, row.party, "quickbooks_id") or "")
@@ -523,9 +527,13 @@ def __party(ctx, detail):
 	Returns:
 		tuple: (party_type, party) or (None, None).
 	"""
+	from quickbooks_connector.masters import employee_party
 	from quickbooks_connector.pull.specs import SPECS
 
 	entity = detail.get("Entity") or {}
+	employee = employee_party.party(ctx, entity)
+	if employee:
+		return employee
 	party_type = PARTY_TYPES.get(entity.get("Type"))
 	if not party_type or not entity.get("EntityRef"):
 		return None, None

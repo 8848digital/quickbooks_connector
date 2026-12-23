@@ -98,6 +98,9 @@ doc_events = {
         "on_update": "quickbooks_connector.masters.sync_push.on_master_update",
         "after_rename": "quickbooks_connector.masters.sync_push.on_master_rename"
     },
+    "Employee": {
+        "on_update": "quickbooks_connector.masters.employee_push.on_update"
+    },
     "Supplier": {
         "on_update": "quickbooks_connector.masters.sync_push.on_master_update",
         "after_rename": "quickbooks_connector.masters.sync_push.on_master_rename"

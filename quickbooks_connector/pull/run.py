@@ -36,6 +36,7 @@ from frappe import _
 from frappe.utils import add_days, add_to_date, get_datetime, now_datetime
 
 from quickbooks_connector.tax import masters as qb_tax_masters
+from quickbooks_connector.masters import employee_pull
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import documents as pull_docs
 from quickbooks_connector.pull import fetch as pull_fetch
@@ -94,6 +95,7 @@ def _run_pull():
 		for entity, fn in pull_specs.MASTER_PULL:  # master edits made in QuickBooks (a failure opens a Sync Issue)
 			for record in pull_fetch.query_changed(ctx.api, entity, since):
 				pull_master(entity, record, fn)
+		employee_pull.pull_changed(ctx.api, since)  # #104: own step, never stops the pull
 		for entity in pull_specs.PULL_ORDER:
 			for record in pull_fetch.fetch_changed(ctx, entity, since):
 				ctx.process(entity, record)
@@ -118,7 +120,10 @@ def pull_master(entity, record, fn_name):
 
 	frappe.db.savepoint("qb_pull_master")
 	try:
-		outcome = getattr(item_pull if fn_name == "create_or_update_item" else party_pull, fn_name)(record)
+		if "." in fn_name:  # a dotted path (masters.employee_pull, #104)
+			outcome = frappe.get_attr(fn_name)(record)
+		else:
+			outcome = getattr(item_pull if fn_name == "create_or_update_item" else party_pull, fn_name)(record)
 		if outcome == "error":
 			frappe.throw(_("Could not create / update ERPNext record for QuickBooks {0} {1}: see Error Log").format(
 				entity, record.get("Id")))
@@ -155,6 +160,8 @@ def __snapshot_new_master(entity, record):
 	from quickbooks_connector.masters import sync_pull as qb_master_pull
 	from quickbooks_connector.masters import sync_push as qb_master_sync
 
+	if entity not in qb_master_pull.DOCTYPES:  # an employee stores its own snapshots (masters.employee_pull)
+		return
 	name = qb_master_pull.linked(entity, record.get("Id"))
 	if name:
 		doc = frappe.get_doc(qb_master_pull.DOCTYPES[entity], name)

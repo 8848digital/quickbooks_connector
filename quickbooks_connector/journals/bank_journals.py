@@ -315,6 +315,11 @@ def party_of(ctx, entity_ref):
 
 	if not entity_ref:
 		return None, None
+	from quickbooks_connector.masters import employee_party
+
+	employee = employee_party.party(ctx, entity_ref)
+	if employee:
+		return employee
 	party_type = PARTY_TYPES.get((entity_ref.get("type") or entity_ref.get("Type") or "").title())
 	if not party_type:
 		return None, None

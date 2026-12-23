@@ -236,6 +236,7 @@ def __lines(je, api, settings, currency=None, rate=1):
 	"""
 	from quickbooks_connector.masters import accounts as qb_accounts
 	from quickbooks_connector.masters import classes as qb_classes
+	from quickbooks_connector.masters import employee_party
 	from quickbooks_connector.masters import ensure as qb_masters
 
 	classes = qb_classes.state(settings, api)
@@ -246,7 +247,9 @@ def __lines(je, api, settings, currency=None, rate=1):
 			continue
 		detail = {"PostingType": "Debit" if debit else "Credit",
 			"AccountRef": {"value": str(qb_accounts.qbo_account_for(api, settings, row.account, create=True)["Id"])}}
-		if row.party_type and row.party:
+		if row.party_type == "Employee" and row.party:
+			detail["Entity"] = employee_party.journal_entity(row, api, settings)
+		elif row.party_type and row.party:
 			if row.party_type not in PARTY_ENTITY:
 				not_supported(_("Journal Entry rows for party type {0}").format(row.party_type))
 			detail["Entity"] = {"Type": PARTY_ENTITY[row.party_type],

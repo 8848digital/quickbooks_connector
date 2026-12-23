@@ -329,14 +329,14 @@ class TestPay(Base):
 
 class TestNotSupported(Base):
 	def test_unsupported_kinds_raise_clear_reason(self):
-		for overrides, text in (({"party_type": "Employee"}, "Employee"),):
+		for overrides, text in (({"party_type": "Shareholder"}, "Shareholder"),):
 			with self.assertRaises(pp.NotSupported) as cm:
 				pp.kind_of(make_pe(**overrides))
 			self.assertIn("Not supported yet", str(cm.exception))
 			self.assertIn(text, str(cm.exception))
 
 	def test_push_opens_sync_issue(self):
-		pe = make_pe(party_type="Employee")
+		pe = make_pe(party_type="Shareholder")  # an Employee is a Check / Deposit (#104)
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self.settings), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=FakeAPI()), \
 			mock.patch(f"{M}.main_row", return_value=None), \
