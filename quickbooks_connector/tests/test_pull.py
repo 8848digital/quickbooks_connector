@@ -141,7 +141,7 @@ class TestScheduledPull(unittest.TestCase):
 	def test_registered_every_5_minutes(self):
 		from quickbooks_connector import hooks
 
-		self.assertIn("quickbooks_connector.pull.run.scheduled_pull", hooks.scheduler_events["cron"]["*/5 * * * *"])
+		self.assertIn("quickbooks_connector.qb_pull.scheduled_pull", hooks.scheduler_events["cron"]["*/5 * * * *"])
 
 
 class TestVoidAndDelete(unittest.TestCase):
