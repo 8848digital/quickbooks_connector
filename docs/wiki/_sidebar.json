@@ -20,6 +20,7 @@
       "slug": "erpnext-to-quickbooks",
       "pages": [
         "customers-suppliers-and-items.md",
+        "employees.md",
         "sales-invoice-and-credit-notes.md",
         "purchase-invoice-and-debit-notes.md",
         "payment-entry.md",

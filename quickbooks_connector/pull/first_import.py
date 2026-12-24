@@ -9,6 +9,7 @@ from frappe import _
 from frappe.utils import add_days, get_datetime, now_datetime
 
 from quickbooks_connector.tax import masters as qb_tax_masters
+from quickbooks_connector.masters import employee_pull
 from quickbooks_connector.pull import context as pull_context
 from quickbooks_connector.pull import fetch as pull_fetch
 from quickbooks_connector.pull import run as pull_run
@@ -64,6 +65,7 @@ def run_import(since=None):
 				for record in pull_fetch.query_changed(ctx.api, entity, since):
 					outcome = pull_run.pull_master(entity, record, fn)
 					counts[outcome] = counts.get(outcome, 0) + 1
+			employee_pull.pull_changed(ctx.api, since, masters.setdefault("Employee", {}))
 			for entity in pull_specs.PULL_ORDER:
 				for record in pull_fetch.fetch_changed(ctx, entity, since):
 					ctx.process(entity, record)

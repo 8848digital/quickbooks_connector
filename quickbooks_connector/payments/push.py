@@ -158,8 +158,11 @@ def push(payment_entry, api=None):
 			from quickbooks_connector.payments import transfer_push as qb_transfer_push
 
 			return qb_transfer_push.push_transfer(pe, api, settings)
+		from quickbooks_connector.masters import employee_payment
 		from quickbooks_connector.payments import refund_push as qb_refund_push
 
+		if employee_payment.applies(pe):
+			return employee_payment.push(pe, api, settings)
 		if qb_refund_push.is_refund(pe):
 			return qb_refund_push.push_refund(pe, api, settings)
 		row = main_row(pe.name)

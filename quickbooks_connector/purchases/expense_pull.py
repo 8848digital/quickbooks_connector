@@ -281,6 +281,9 @@ def _build_journal_entry(ctx, record, amended_from):
 	if any(r.exchange_rate != 1 for r in je.accounts):
 		je.multi_currency = 1
 		_absorb_rounding(je)
+	from quickbooks_connector.masters import employee_party
+
+	employee_party.mark_payee(ctx, je, record)
 	return je
 
 

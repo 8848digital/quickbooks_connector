@@ -451,6 +451,10 @@ def _retry_pull(issue):
 	from quickbooks_connector.core.settings import get_settings
 	from quickbooks_connector.core.constants import MINOR_VERSION
 
+	if issue.qbo_entity == "Employee":
+		from quickbooks_connector.masters import employee_pull
+
+		return employee_pull.retry(issue)
 	ctx = pull_context.PullContext(QuickBooksAPI(), get_settings())
 	master = dict(pull_specs.MASTER_PULL).get(issue.qbo_entity)
 	if master:
@@ -568,6 +572,11 @@ def _retry_push(issue):
 			resolve("Push", reference_doctype=doctype, reference_name=doc.name)
 		else:
 			qb_purchase_order_push.push(doc.name)
+		return
+	if doctype == "Employee":
+		from quickbooks_connector.masters import employee_push
+
+		employee_push.push_by_name(doc.name)
 		return
 	if doctype in ("Supplier", "Item", "Customer") and doc.get("quickbooks_id"):
 		from quickbooks_connector.masters import push as qb_master_push
