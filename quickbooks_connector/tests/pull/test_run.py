@@ -144,7 +144,7 @@ class TestScheduledPull(unittest.TestCase):
 	def test_registered_every_5_minutes(self):
 		from quickbooks_connector import hooks
 
-		self.assertIn("quickbooks_connector.qb_pull.scheduled_pull", hooks.scheduler_events["cron"]["*/5 * * * *"])
+		self.assertIn("quickbooks_connector.pull.run.scheduled_pull", hooks.scheduler_events["cron"]["*/5 * * * *"])
 
 
 class TestVoidAndDelete(unittest.TestCase):
@@ -385,12 +385,11 @@ class TestApiReliability(unittest.TestCase):
 	def test_timeout_retried_then_succeeds(self):
 		import requests
 
-		from quickbooks_connector import api
 
 		ok = requests.Response()
 		ok.status_code, ok._content = 200, b'{"Invoice": {"Id": "1"}}'
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", side_effect=[requests.exceptions.ReadTimeout("slow"), ok]) as req, \
+			mock.patch.object(requests, "request", side_effect=[requests.exceptions.ReadTimeout("slow"), ok]) as req, \
 			mock.patch("time.sleep"):
 			self.assertEqual(self._client().make_request("invoice/1"), {"Invoice": {"Id": "1"}})
 		self.assertEqual(req.call_count, 2)
@@ -398,10 +397,9 @@ class TestApiReliability(unittest.TestCase):
 	def test_timeout_gives_up_after_two_retries(self):
 		import requests
 
-		from quickbooks_connector import api
 
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", side_effect=requests.exceptions.ReadTimeout("slow")) as req, \
+			mock.patch.object(requests, "request", side_effect=requests.exceptions.ReadTimeout("slow")) as req, \
 			mock.patch("time.sleep"), mock.patch.object(frappe, "log_error"):
 			with self.assertRaises(frappe.ValidationError) as ctx:
 				self._client().make_request("invoice/1")

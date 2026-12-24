@@ -51,14 +51,13 @@ Not moved: `hooks.py`, `install.py`, `patches/`, `repairs/`, `maintenance/`, `do
 
 ### Old module paths
 
-Until #99 the code was in long modules at the top of the package (`api.py`, `qb_pull.py`, `qb_*.py`, `reconcile*.py`). Those files are now **shims**, so every old dotted path keeps working: scheduled jobs, the OAuth redirect URI `quickbooks_connector.api.oauth_callback` registered with Intuit, browser pages loaded before an update, and `bench execute` commands in older notes.
+Until #99 the code was in long modules at the top of the package (`api.py`, `qb_pull.py`, `qb_*.py`, `reconcile*.py`). #99 kept a shim at each old path; #102 removed them.
 
-- A module moved as a whole (for example `qb_tax` → `tax/payloads`): the old file makes the old name point at the new module, so both names are one module object and a test patch through either path works.
-- `api.py` and `qb_pull.py`, which were split: the old file imports every name from its new home.
-- `scheduler_events` keep the old paths on purpose: a new path would make migrate replace the Scheduled Job Type rows.
-- `tests/test_old_paths.py` checks every old path, and every path in `hooks.py`, `patches.txt` and the JS files.
-
-New code imports from the new modules, never from a shim.
+- Only `quickbooks_connector.api.oauth_callback` stays: it is the OAuth redirect URI registered with Intuit. `api.py` holds that one name.
+- `scheduler_events` name the new paths. The patch `patches/move_scheduled_jobs.py` renamed the four Scheduled Job Type rows on migrate, keeping their last run, Stopped flag and Scheduled Job Log history. Preview it with `bench --site <site> execute quickbooks_connector.patches.move_scheduled_jobs.run`.
+- `tests/test_old_paths.py` fails if any file of the app (Python, JS, JSON, HTML, `patches.txt`) names a removed module, an `api` name other than `oauth_callback`, or imports `api`. It also checks that every path in `hooks.py`, `patches.txt` and the JS files resolves.
+- Local import names such as `from quickbooks_connector.tax import payloads as qb_tax` are only names, not old paths, and are fine.
+- Older notes in `docs/` (manual test logs, plans) keep the old paths as a record; those `bench execute` lines no longer run.
 
 ### Code layout
 

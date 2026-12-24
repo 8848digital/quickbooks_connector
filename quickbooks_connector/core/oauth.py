@@ -3,7 +3,7 @@
 
 """Connecting to QuickBooks: the OAuth 2.0 flow, token storage and refresh,
 disconnect. The redirect URI registered with Intuit stays
-`quickbooks_connector.api.oauth_callback` (the old path, kept by the shim)."""
+`quickbooks_connector.api.oauth_callback`: api.py keeps only that name (#102)."""
 
 import base64
 import requests

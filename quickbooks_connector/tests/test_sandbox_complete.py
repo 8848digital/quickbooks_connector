@@ -9,7 +9,6 @@ import frappe
 import requests
 from frappe.utils import flt, add_to_date, now_datetime
 
-from quickbooks_connector import api
 from quickbooks_connector.core import client as core_client
 from quickbooks_connector.core import oauth as core_oauth
 from quickbooks_connector.purchases import bill_lines as bill_lines
@@ -34,7 +33,7 @@ def _client():
 class TestRequestId(unittest.TestCase):
 	def test_write_has_requestid_reused_on_retry(self):
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", side_effect=[requests.exceptions.ReadTimeout("slow"), _ok({"Invoice": {"Id": "1"}})]) as req, \
+			mock.patch.object(requests, "request", side_effect=[requests.exceptions.ReadTimeout("slow"), _ok({"Invoice": {"Id": "1"}})]) as req, \
 			mock.patch("time.sleep"):
 			_client().make_request("invoice", method="POST", data={}, params={"minorversion": 75})
 		ids = [c.kwargs["params"]["requestid"] for c in req.call_args_list]
@@ -44,13 +43,13 @@ class TestRequestId(unittest.TestCase):
 
 	def test_reads_have_no_requestid(self):
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", return_value=_ok({"Invoice": {}})) as req:
+			mock.patch.object(requests, "request", return_value=_ok({"Invoice": {}})) as req:
 			_client().make_request("invoice/1", params={"minorversion": 75})
 		self.assertNotIn("requestid", req.call_args.kwargs["params"])
 
 	def test_each_write_gets_its_own_id(self):
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", return_value=_ok({"Invoice": {}})) as req:
+			mock.patch.object(requests, "request", return_value=_ok({"Invoice": {}})) as req:
 			c = _client()
 			c.make_request("invoice", method="POST", data={})
 			c.make_request("invoice", method="POST", data={})
@@ -126,7 +125,7 @@ class TestTokenRefreshLock(unittest.TestCase):
 		fresh = frappe._dict(expiry=add_to_date(now_datetime(), minutes=50), access_token="new", refresh_token="r")
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self._settings()), \
 			mock.patch("quickbooks_connector.core.oauth._latest_tokens", return_value=fresh), \
-			mock.patch("quickbooks_connector.core.oauth._cache_token") as cache, mock.patch.object(api.requests, "post") as post:
+			mock.patch("quickbooks_connector.core.oauth._cache_token") as cache, mock.patch.object(requests, "post") as post:
 			result = core_oauth.refresh_tokens(force=False)
 		post.assert_not_called()
 		self.assertFalse(result["refreshed"])
@@ -136,7 +135,7 @@ class TestTokenRefreshLock(unittest.TestCase):
 		old = frappe._dict(expiry=add_to_date(now_datetime(), minutes=-1), access_token="old", refresh_token="r1")
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=self._settings()), \
 			mock.patch("quickbooks_connector.core.oauth._latest_tokens", return_value=old), \
-			mock.patch.object(api.requests, "post", return_value=_ok({"access_token": "a2", "refresh_token": "r2", "expires_in": 3600})) as post, \
+			mock.patch.object(requests, "post", return_value=_ok({"access_token": "a2", "refresh_token": "r2", "expires_in": 3600})) as post, \
 			mock.patch("quickbooks_connector.core.oauth._store_tokens") as store, mock.patch("quickbooks_connector.core.sync_log.log_action"):
 			result = core_oauth.refresh_tokens(force=False)
 		self.assertTrue(result["refreshed"])
@@ -254,8 +253,8 @@ class TestPaidDocumentEditAndVoid(unittest.TestCase):
 		self.blocked = []
 		boom = lambda *a, **k: self.blocked.append((a, k)) or (_ for _ in ()).throw(AssertionError("QuickBooks called"))
 		self.patches = [mock.patch.object(core_client.QuickBooksAPI, "make_request", side_effect=boom),
-			mock.patch.object(api.requests, "request", side_effect=boom), mock.patch.object(api.requests, "post", side_effect=boom),
-			mock.patch.object(api.requests, "get", side_effect=boom)]
+			mock.patch.object(requests, "request", side_effect=boom), mock.patch.object(requests, "post", side_effect=boom),
+			mock.patch.object(requests, "get", side_effect=boom)]
 		for p in self.patches:
 			p.start()
 		frappe.flags.in_quickbooks_pull = True
@@ -292,17 +291,17 @@ class TestPaidDocumentEditAndVoid(unittest.TestCase):
 				"SalesItemLineDetail": {"ItemRef": {"value": self.item.quickbooks_id}, "Qty": qty, "UnitPrice": 120}}]}
 
 	def _ctx(self):
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import specs as pull_specs
 		from quickbooks_connector.pull import context as pull_context
 
 		settings = SimpleNamespace(company=self.company, get=lambda k, d=None: None)
-		return qb_pull, pull_context.PullContext(mock.MagicMock(), settings)
+		return pull_specs, pull_context.PullContext(mock.MagicMock(), settings)
 
 	def test_edit_moves_payment_and_calls_nothing(self):
 		si, pe = self._paid_invoice()
-		qb_pull, ctx = self._ctx()
+		pull_specs, ctx = self._ctx()
 		with mock.patch("quickbooks_connector.core.sync_log.log_action"):
-			ctx.on_edit(qb_pull.SPECS["Invoice"], si.name, self._record(qty=3), "1")
+			ctx.on_edit(pull_specs.SPECS["Invoice"], si.name, self._record(qty=3), "1")
 		new_si = frappe.db.get_value("Sales Invoice", {"amended_from": si.name}, ["name", "docstatus", "grand_total", "outstanding_amount"], as_dict=True)
 		new_pe = frappe.db.get_value("Payment Entry", {"amended_from": pe.name}, ["name", "docstatus"], as_dict=True)
 		self.assertEqual(frappe.db.get_value("Sales Invoice", si.name, "docstatus"), 2)
@@ -315,9 +314,9 @@ class TestPaidDocumentEditAndVoid(unittest.TestCase):
 
 	def test_void_keeps_payment_as_advance_and_calls_nothing(self):
 		si, pe = self._paid_invoice()
-		qb_pull, ctx = self._ctx()
+		pull_specs, ctx = self._ctx()
 		with mock.patch("quickbooks_connector.core.sync_log.log_action"):
-			ctx.cancel_linked(qb_pull.SPECS["Invoice"], si.name, {"Id": "TEST-9001"}, "Voided")
+			ctx.cancel_linked(pull_specs.SPECS["Invoice"], si.name, {"Id": "TEST-9001"}, "Voided")
 		self.assertEqual(frappe.db.get_value("Sales Invoice", si.name, "docstatus"), 2)
 		advance = frappe.db.get_value("Payment Entry", {"amended_from": pe.name}, ["name", "docstatus", "unallocated_amount"], as_dict=True)
 		self.assertEqual((advance.docstatus, advance.unallocated_amount), (1, 60))
@@ -508,7 +507,7 @@ class TestPhase5Hardening(unittest.TestCase):
 			return _ok({"Invoice": {"Id": "9", "SyncToken": "5"}})
 
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", side_effect=request), mock.patch.object(frappe, "log_error"):
+			mock.patch.object(requests, "request", side_effect=request), mock.patch.object(frappe, "log_error"):
 			result = _client().make_request("invoice", method="POST", data={"Id": "9", "SyncToken": "2", "sparse": True})
 		self.assertEqual(result["Invoice"]["SyncToken"], "5")
 		posts = [c for c in calls if c[0] == "POST"]
@@ -528,7 +527,7 @@ class TestPhase5Hardening(unittest.TestCase):
 			return _ok({"Vendor": {"Id": "7", "SyncToken": "4"}})
 
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", side_effect=request), mock.patch.object(frappe, "log_error"):
+			mock.patch.object(requests, "request", side_effect=request), mock.patch.object(frappe, "log_error"):
 			_client().make_request("vendor", method="POST", data={"Id": "7", "SyncToken": "1", "sparse": True})
 		self.assertEqual(posts, ["1", "3"])
 
@@ -539,14 +538,14 @@ class TestPhase5Hardening(unittest.TestCase):
 			raise requests.exceptions.HTTPError("400", response=_fault(400, "5010"))
 
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", side_effect=request), mock.patch.object(frappe, "log_error"):
+			mock.patch.object(requests, "request", side_effect=request), mock.patch.object(frappe, "log_error"):
 			with self.assertRaises(frappe.ValidationError) as ctx:
 				_client().make_request("invoice", method="POST", data={"Id": "9", "SyncToken": "2"})
 		self.assertIn("5010", str(ctx.exception))
 
 	def test_other_errors_not_retried(self):
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", side_effect=requests.exceptions.HTTPError("400", response=_fault(400, "6240"))) as req, \
+			mock.patch.object(requests, "request", side_effect=requests.exceptions.HTTPError("400", response=_fault(400, "6240"))) as req, \
 			mock.patch.object(frappe, "log_error"):
 			with self.assertRaises(frappe.ValidationError):
 				_client().make_request("invoice", method="POST", data={"Id": "9", "SyncToken": "2"})
@@ -749,9 +748,7 @@ class TestPaymentVoidOnlyOnCancel(unittest.TestCase):
 		import os
 		import re
 
-		from quickbooks_connector import api
 
-		self.assertFalse(hasattr(api, "manual_void_payment"))
 		root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 		for folder, _dirs, files in os.walk(root):
 			if os.sep + "tests" in folder:

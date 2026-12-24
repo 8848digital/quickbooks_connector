@@ -2,6 +2,13 @@
 
 What changed in the connector, newest first.
 
+## 24 Dec 2026: Old module paths removed (0.12.0)
+
+- **Developers:** the shims kept at the old module paths after #99 are removed: `qb_pull.py`, every `qb_*.py`, `reconcile*.py` and `test_guard.py`. `api.py` keeps only `oauth_callback`, the OAuth redirect URI registered with Intuit, which does not change. Use the new paths, for example `quickbooks_connector.reports.reconcile.run`. See [Developer reference](developer-reference.md#old-module-paths). (#102)
+- **Changed:** the four scheduled jobs (token refresh, daily sync, 5-minute pull, retries) run from their new paths. `bench migrate` renames their Scheduled Job Type rows and keeps their last run, Stopped flag and log history, so no job runs twice or is skipped.
+- **Updating:** pause the scheduler while the code and the database differ, so no job runs by an old path in between:
+  `bench --site <site> scheduler pause`, update the code, `bench --site <site> migrate`, restart, `bench --site <site> scheduler resume`. A job that fell due during the pause runs once after the resume.
+
 ## 24 Dec 2026: A location set on the rows reaches QuickBooks (0.11.1)
 
 - **Fixed:** a location set only on the item rows of a Purchase Invoice (or a Sales Invoice, credit or debit note) was not sent: the push read only the header's QuickBooks Location, and QuickBooks keeps one location per document. Now the header location is sent, else the location the rows share. Rows with different locations and no header location send none, and a comment on the document says why. The pull's edit check uses the same rule. Example: ACC-PINV-2026-00249 (*Boston* on its item row). See [Classes and locations](classes-and-locations.md#3-where-they-go). (#108)
