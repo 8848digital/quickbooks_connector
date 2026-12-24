@@ -14,9 +14,9 @@ Where they go:
 
 | Transaction                         | Class                                  | Location            |
 |-------------------------------------|----------------------------------------|---------------------|
-| Invoice, CreditMemo, SalesReceipt   | each line (class per line) or the      | header              |
-|                                     | header (one class per transaction)     |                     |
-| Bill, VendorCredit, Purchase        | each line                              | header              |
+| Invoice, CreditMemo, SalesReceipt   | each line (class per line) or the      | header (else the    |
+|                                     | header (one class per transaction)     | rows', #108)        |
+| Bill, VendorCredit, Purchase        | each line                              | header (same)       |
 | JournalEntry                        | each line                              | each line           |
 
 QuickBooks Payment, BillPayment, Deposit and Transfer are not covered: a
@@ -44,6 +44,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, flt
 
 from quickbooks_connector.core.constants import MINOR_VERSION
+from quickbooks_connector.masters import document_location
 
 LOCATION_DOCTYPE = "QuickBooks Location"
 DIMENSION_LABEL = "QuickBooks Location"
@@ -340,7 +341,7 @@ def apply_header(payload, doc, entity, api, st):
 		if ref:
 			payload["ClassRef"] = ref
 	if st.locations and entity != "JournalEntry":
-		ref = department_ref(doc.get(LOCATION_FIELD), api)
+		ref = department_ref(document_location.location_to_push(doc, entity), api)  # header, else the rows' (#108)
 		if ref:
 			payload["DepartmentRef"] = ref
 	return payload
@@ -792,7 +793,7 @@ def erp_department_ids(doc):
 		list
 	"""
 	if doc.doctype != "Journal Entry":
-		location = doc.get(LOCATION_FIELD)
+		location = document_location.location_of(doc)  # the rule the push uses (#108)
 		return [_location_id(location)] if location else []
 	return [_location_id(r.get(LOCATION_FIELD)) for r in doc.accounts if r.get(LOCATION_FIELD)]
 

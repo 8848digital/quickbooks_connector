@@ -2,6 +2,10 @@
 
 What changed in the connector, newest first.
 
+## 24 Dec 2026: A location set on the rows reaches QuickBooks (0.11.1)
+
+- **Fixed:** a location set only on the item rows of a Purchase Invoice (or a Sales Invoice, credit or debit note) was not sent: the push read only the header's QuickBooks Location, and QuickBooks keeps one location per document. Now the header location is sent, else the location the rows share. Rows with different locations and no header location send none, and a comment on the document says why. The pull's edit check uses the same rule. Example: ACC-PINV-2026-00249 (*Boston* on its item row). See [Classes and locations](classes-and-locations.md#3-where-they-go). (#108)
+
 ## 24 Dec 2026: Employees (0.11.0)
 
 - **New:** ERPNext Employees and QuickBooks Employees follow each other both ways: name, email, mobile, current address, status (Left with the relieving date ↔ inactive with the release date) and employee number. Same snapshots and conflict rule as customers. An employee is linked by display name or created on the other side when it is first needed; new QuickBooks employees come in with the pull (inactive ones only when a transaction needs them). See [Employees](employees.md). (#104)

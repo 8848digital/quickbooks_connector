@@ -39,6 +39,12 @@ The links are in **QuickBooks Entity Map** (QBO Entity *Class* or *Department*).
 
 Not covered: customer payments (QuickBooks has no class or location on them), bill payments, deposits and transfers.
 
+**The document's QuickBooks Location** (all documents except Journal Entries): QuickBooks keeps **one location per document**, not one per line. The connector sends the **QuickBooks Location in the header**; when the header is empty, it sends the location that the item and tax rows share. When the rows have different locations and the header is empty, no location is sent, and a comment on the document says so: set the header location to choose one. (#108)
+
+Example: Purchase Invoice with one item row, cost center *East - UTC* and QuickBooks Location *Boston*, header location empty.
+- **QuickBooks:** the bill has **Location** *Boston*, and the item line has **Class** *East* (in the bill's item table; if the **Class** column is hidden, show it with the table's gear icon).
+- A charge row on the company's default cost center (*Main - UTC*) goes without a class.
+
 The **Cost Center** in the header of a Sales or Purchase Invoice is not sent as a class (except with *One to entire transaction*). ERPNext books only the receivable or payable, the write-off and the rounding on it; each item row keeps its own cost center, and QuickBooks has no class on the A/R or A/P side. Set the cost center on the item rows. A payment journal that ERPNext makes for a reconciliation takes the header cost center; it goes to QuickBooks as a bill or customer payment, which has no class.
 
 ## 4. Edits
