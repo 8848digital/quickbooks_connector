@@ -112,7 +112,7 @@ A $100 Sales Invoice made in ERPNext was sent to QuickBooks as Invoice 1010.
 Deletes made in QuickBooks before version 0.4.0 were not detected. (Voids made before version 0.8.0 were handled the old way: the document was cancelled.) To handle them now (at most 30 days back), run the rescan. It lists the changes first and changes nothing:
 
 ```
-bench --site <site> execute quickbooks_connector.qb_deleted.rescan --kwargs "{'since': '2026-12-01'}"
+bench --site <site> execute quickbooks_connector.pull.deleted.rescan --kwargs "{'since': '2026-12-01'}"
 ```
 
 Run it again with `'dry_run': 0` to apply the list.

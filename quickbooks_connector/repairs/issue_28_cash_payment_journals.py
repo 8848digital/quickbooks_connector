@@ -52,7 +52,7 @@ def run(dry_run=1):
 	Returns:
 		dict: The plan and, after a real run, the balances after it.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	dry_run = cint(dry_run)
 	api = QuickBooksAPI()
@@ -142,7 +142,8 @@ def _apply(api, pe, extra, moves, fields, plan, vendor_id):
 	Returns:
 		dict: The plan with the balances after the repair.
 	"""
-	from quickbooks_connector import qb_issues, qb_push_registry
+	from quickbooks_connector.core import issues as qb_issues
+	from quickbooks_connector.core import push_registry as qb_push_registry
 
 	for j in extra:
 		current = _get(api, "JournalEntry", j["Id"])

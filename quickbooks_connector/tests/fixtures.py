@@ -49,7 +49,7 @@ def ensure_base():
 	Returns:
 		None
 	"""
-	from quickbooks_connector import test_guard
+	from quickbooks_connector.core import test_guard
 
 	if not test_guard.is_test_site():
 		return
@@ -111,7 +111,7 @@ def ensure_test_settings():
 		str | None: The settings name, or None when the site has no company
 			yet or is not a test site.
 	"""
-	from quickbooks_connector import test_guard
+	from quickbooks_connector.core import test_guard
 
 	if not test_guard.is_test_site():
 		return None

@@ -28,7 +28,7 @@ Dry run by default (lists the plan, changes nothing):
 import frappe
 from frappe.utils import cint
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 LINK_DOCTYPE = "QuickBooks Account Link"
 MAP_DOCTYPE = "QuickBooks Entity Map"
@@ -61,7 +61,7 @@ def plan(api, settings, links=LINKS):
 		list: dicts with account, qbo_id, qbo_name, action ("add", "change",
 			"keep" or "skip"), reason, link_row, old_id, map_row, map_old_id.
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	out = []
 	for account, qbo_id in links:
@@ -98,7 +98,7 @@ def _skip_reason(acc, qbo, qb_accounts):
 	Parameters:
 		acc (frappe._dict, required): The ERPNext account (None when missing).
 		qbo (dict, required): The QuickBooks Account ({} when missing).
-		qb_accounts (module, required): quickbooks_connector.qb_accounts.
+		qb_accounts (module, required): quickbooks_connector.masters.accounts.
 
 	Returns:
 		str: The reason, or "".
@@ -192,7 +192,8 @@ def run(dry_run=1):
 	Returns:
 		dict: The plan, the documents and, after a real run, what changed.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	dry_run = cint(dry_run)
 	api = QuickBooksAPI()

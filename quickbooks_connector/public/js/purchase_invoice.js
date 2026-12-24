@@ -7,7 +7,7 @@ frappe.ui.form.on("Purchase Invoice", {
                 if (!frm.doc.quickbooks_id || ["Deleted", "Voided in QuickBooks"].includes(frm.doc.quickbooks_sync_status)) {
                     frm.add_custom_button(__("Create Vendor Credit in QB"), function() {
                         frappe.call({
-                            method: "quickbooks_connector.api.manual_create_vendor_credit",
+                            method: "quickbooks_connector.purchases.manual.manual_create_vendor_credit",
                             args: { purchase_invoice_name: frm.doc.name },
                             freeze: true,
                             freeze_message: __("Creating Vendor Credit in QuickBooks..."),
@@ -45,7 +45,7 @@ frappe.ui.form.on("Purchase Invoice", {
                 if (!frm.doc.quickbooks_id || ["Deleted", "Voided in QuickBooks"].includes(frm.doc.quickbooks_sync_status)) {
                     frm.add_custom_button(__("Push to QuickBooks"), async () => {
                         const r = await frappe.call({
-                            method: "quickbooks_connector.api.push_purchase_invoice_to_quickbooks",
+                            method: "quickbooks_connector.purchases.bill_push.push_purchase_invoice_to_quickbooks",
                             args: { purchase_invoice_name: frm.doc.name },
                             freeze: true,
                             freeze_message: __("Pushing to QuickBooks...")
@@ -71,7 +71,7 @@ frappe.ui.form.on("Purchase Invoice", {
                     if (frm.doc.amended_from) {
                         frm.add_custom_button(__("Update QB Bill"), function() {
                             frappe.call({
-                                method: "quickbooks_connector.api.manual_amend_bill",
+                                method: "quickbooks_connector.purchases.manual.manual_amend_bill",
                                 args: { purchase_invoice_name: frm.doc.name },
                                 freeze: true,
                                 freeze_message: __("Updating QuickBooks Bill..."),

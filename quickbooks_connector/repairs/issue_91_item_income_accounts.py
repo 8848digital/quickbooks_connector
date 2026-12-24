@@ -35,7 +35,7 @@ from types import SimpleNamespace
 import frappe
 from frappe.utils import cint
 
-from quickbooks_connector import qb_item_accounts
+from quickbooks_connector.masters import item_accounts as qb_item_accounts
 
 TO_QBO = "set QuickBooks"
 TO_ERP = "set ERPNext"
@@ -65,7 +65,7 @@ def plan(api, settings):
 			action (TO_QBO, TO_ERP, "ok" or "skip"), target, target_name,
 			create (TO_ERP: the account must be created) and reason.
 	"""
-	from quickbooks_connector import qb_accounts
+	from quickbooks_connector.masters import accounts as qb_accounts
 
 	ctx = SimpleNamespace(company=settings.company, api=api)
 	out = []
@@ -120,7 +120,8 @@ def run(dry_run=1):
 	Returns:
 		dict: The plan and, after a real run, the result for each item.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	dry_run = cint(dry_run)
 	api = QuickBooksAPI()
@@ -170,9 +171,9 @@ def fix(api, settings, step):
 	Returns:
 		dict: What changed.
 	"""
-	from quickbooks_connector import qb_entity_map
-	from quickbooks_connector import qb_master_sync as ms
-	from quickbooks_connector.qb_constants import MINOR_VERSION
+	from quickbooks_connector.core import entity_map as qb_entity_map
+	from quickbooks_connector.masters import sync_push as ms
+	from quickbooks_connector.core.constants import MINOR_VERSION
 
 	record = qb_item_accounts.qbo_item(api, step["qbo_id"])
 	if step["action"] == TO_QBO:

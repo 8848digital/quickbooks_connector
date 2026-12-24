@@ -24,7 +24,7 @@ def execute():
 
 
 def open_issue(doctype, doc):
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	if frappe.db.exists(qb_issues.DOCTYPE, {"resolution": "Open", "reference_doctype": doctype, "reference_name": doc.name}):
 		return None

@@ -9,7 +9,8 @@ the database are mocked; nothing is written."""
 import unittest
 from unittest import mock
 
-from quickbooks_connector import api as qb_api
+from quickbooks_connector.purchases import manual as purchase_manual
+from quickbooks_connector.sales import manual as sales_manual
 from quickbooks_connector.tests import utils
 from quickbooks_connector.tests.utils import Capture, item_row, make_pi, make_settings, make_si
 
@@ -30,10 +31,10 @@ class Base(unittest.TestCase):
 		return utils.QB_IDS[(doctype, "quickbooks_id")][name]
 
 	def amend(self, builder, doc, settings=None):
-		endpoint, fn = {"invoice": ("invoice", qb_api.manual_amend_invoice),
-			"bill": ("bill", qb_api.manual_amend_bill)}[builder]
+		endpoint, fn = {"invoice": ("invoice", sales_manual.manual_amend_invoice),
+			"bill": ("bill", purchase_manual.manual_amend_bill)}[builder]
 		with Capture(settings) as cap, \
-				mock.patch("quickbooks_connector.qb_masters.ensure_master", side_effect=self.ensure_master) as ensure:
+				mock.patch("quickbooks_connector.masters.ensure.ensure_master", side_effect=self.ensure_master) as ensure:
 			cap.docs[("Sales Invoice" if builder == "invoice" else "Purchase Invoice", doc.name)] = doc
 			result = fn(doc.name)
 			return result, cap.posted_all(endpoint), ensure

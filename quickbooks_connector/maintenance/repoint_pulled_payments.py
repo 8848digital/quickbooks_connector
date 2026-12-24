@@ -49,8 +49,9 @@ def __plan():
 	Returns:
 		dict: {"change": [...], "skip": [...]}.
 	"""
-	from quickbooks_connector import qb_payment_accounts
-	from quickbooks_connector.api import QuickBooksAPI, get_settings
+	from quickbooks_connector.payments import accounts as qb_payment_accounts
+	from quickbooks_connector.core.client import QuickBooksAPI
+	from quickbooks_connector.core.settings import get_settings
 
 	settings, api = get_settings(), QuickBooksAPI()
 	ctx = SimpleNamespace(api=api, settings=settings, company=settings.company)
@@ -93,7 +94,7 @@ def __apply():
 	plan = __load()
 	result = {"done": [], "skipped": [], "failed": []}
 	calls = []
-	with mock.patch("quickbooks_connector.api.QuickBooksAPI.make_request", side_effect=lambda *a, **k: calls.append(a)
+	with mock.patch("quickbooks_connector.core.client.QuickBooksAPI.make_request", side_effect=lambda *a, **k: calls.append(a)
 			or (_ for _ in ()).throw(AssertionError("QuickBooks call during the repair"))), \
 		mock.patch("requests.request", side_effect=AssertionError("HTTP call during the repair")):
 		frappe.flags.in_quickbooks_pull = True
@@ -118,7 +119,8 @@ def __apply_one(item, result):
 	Returns:
 		None
 	"""
-	from quickbooks_connector import qb_entity_map, qb_payments
+	from quickbooks_connector.core import entity_map as qb_entity_map
+	from quickbooks_connector.payments import pull as qb_payments
 
 	pe = frappe.get_doc("Payment Entry", item["payment_entry"])
 	field = "paid_to" if pe.payment_type == "Receive" else "paid_from"
@@ -157,8 +159,8 @@ def __target(item, company):
 	Returns:
 		str: The ERPNext account.
 	"""
-	from quickbooks_connector import qb_payment_accounts
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.payments import accounts as qb_payment_accounts
+	from quickbooks_connector.core.settings import get_settings
 
 	if not item.get("create"):
 		return item["to"]

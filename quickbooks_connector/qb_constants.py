@@ -1,5 +1,14 @@
-"""Constants shared by every module that calls QuickBooks Online."""
+# Copyright (c) 2026, 8848 Digital LLP and contributors
+# For license information, please see license.txt
 
-# Intuit serves minor version 75 for any request below 75 since 1 Aug 2025,
-# so 75 is what every response already looks like. Keep it in one place.
-MINOR_VERSION = 75
+"""Old import path, kept so existing references keep working.
+
+The code moved to quickbooks_connector.core.constants. This module is the same object under its old
+name, so imports, hooks and test patches through either path see one module.
+"""
+
+import sys
+
+from quickbooks_connector.core import constants as _moved
+
+sys.modules[__name__] = _moved

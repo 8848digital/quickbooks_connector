@@ -64,7 +64,7 @@ QuickBooks needs unique customer and vendor names. Add a run code to every name,
 |---|---|---|---|
 | 26 | **ERPNext.** Customer named **Shell Station** (the vendor's name). Submit an invoice for it. Rename it `Shell Station Customer`. **Retry** the issue. | Error. Sync Issue *Validation*: "Cannot create Customer 'Shell Station' in QuickBooks: the name is already used by another QuickBooks customer, vendor or employee…". After Retry: "Synced: issue resolved". | The customer and the invoice |
 | 27 | **Both.** Invoice 1 × 30 from ERPNext; void it in QuickBooks; Sync now. Then **QuickBooks > Push to QuickBooks**. | The pull keeps and flags it: *Voided in QuickBooks*, with a Sync Issue. Push: issue Resolved. | Old invoice voided. Push: a new invoice. |
-| 28 | **Terminal.** `bench --site <your site> execute quickbooks_connector.reconcile.run` | Every line ✓ | – |
+| 28 | **Terminal.** `bench --site <your site> execute quickbooks_connector.reports.reconcile.run` | Every line ✓ | – |
 
 ## 3. Balances at the end
 

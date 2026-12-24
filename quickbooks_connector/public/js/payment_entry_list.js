@@ -14,7 +14,7 @@ frappe.listview_settings["Payment Entry"] = frappe.listview_settings["Payment En
                 return;
             }
             frappe.call({
-                method: "quickbooks_connector.qb_payment_push.bulk_push_payment_entries",
+                method: "quickbooks_connector.payments.push.bulk_push_payment_entries",
                 args: { names: names },
                 freeze: true,
                 freeze_message: __("Sending {0} Payment Entries to QuickBooks...", [names.length]),

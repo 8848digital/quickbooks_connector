@@ -13,7 +13,7 @@ values; test_zz_settings_guard checks that no test changed them.
 import frappe
 
 if frappe.flags.in_test:
-	from quickbooks_connector import test_guard
+	from quickbooks_connector.core import test_guard
 
 	test_guard.check_site()
 	test_guard.block_side_effects()

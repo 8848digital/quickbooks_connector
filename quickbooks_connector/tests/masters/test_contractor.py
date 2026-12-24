@@ -10,7 +10,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_master_sync as ms
+from quickbooks_connector.masters import sync_push as ms
 from quickbooks_connector.masters import contractor as ct
 
 TAX_ID = "12-3456789"
@@ -100,7 +100,7 @@ class TestPush(ContractorBase):
 			{"TaxIdentifier": TAX_ID})
 
 	def test_vendor_payload_of_a_new_supplier(self):
-		from quickbooks_connector import qb_masters
+		from quickbooks_connector.masters import ensure as qb_masters
 
 		api = mock.Mock(settings=frappe._dict(company=None))
 		with mock.patch.object(qb_masters, "_primary_bill_addr", return_value={}):

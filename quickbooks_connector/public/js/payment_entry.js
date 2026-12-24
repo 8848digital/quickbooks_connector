@@ -5,7 +5,7 @@ frappe.ui.form.on("Payment Entry", {
         const label = linked && !["Deleted", "Voided in QuickBooks"].includes(frm.doc.quickbooks_sync_status) ? __("Update in QuickBooks") : __("Push to QuickBooks");
         frm.add_custom_button(label, async () => {
             const r = await frappe.call({
-                method: "quickbooks_connector.qb_payment_push.push_payment_entry",
+                method: "quickbooks_connector.payments.push.push_payment_entry",
                 args: { payment_entry: frm.doc.name },
                 freeze: true,
                 freeze_message: __("Sending to QuickBooks...")

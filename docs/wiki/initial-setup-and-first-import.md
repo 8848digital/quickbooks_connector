@@ -83,7 +83,7 @@ In Quickbooks Setting, tick what you want:
 1. Open the terminal and run the balance check:
 
 ```bash
-bench --site <your site> execute quickbooks_connector.reconcile.run
+bench --site <your site> execute quickbooks_connector.reports.reconcile.run
 ```
 
 **Expected result:** one ✓ line per customer and vendor per currency, and a summary like `Customers: 52 match, 0 mismatch · Vendors: 32 match, 0 mismatch`. See [Balance check](balance-check.md) for what to do with a mismatch.

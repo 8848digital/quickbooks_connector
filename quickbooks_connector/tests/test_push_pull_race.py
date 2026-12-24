@@ -11,7 +11,7 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import qb_refs
+from quickbooks_connector.core import refs as qb_refs
 
 
 class TestPushedFromErpnext(unittest.TestCase):
@@ -32,10 +32,10 @@ class TestPullSkipsPushInProgress(unittest.TestCase):
 		self.ctx = SimpleNamespace(note=mock.Mock(), company="US Test Co")
 
 	def test_journal_entry_is_skipped_not_created(self):
-		from quickbooks_connector import qb_journal_pull
+		from quickbooks_connector.journals import pull as qb_journal_pull
 
 		record = {"Id": "773", "SyncToken": "0", "PrivateNote": "ERPNext ACC-PAY-1: deductions of the payment", "Line": []}
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=None), \
 			mock.patch.object(qb_journal_pull, "linked", return_value=None), \
 			mock.patch.object(qb_refs, "pushed_from_erpnext", return_value=("Payment Entry", "ACC-PAY-1")), \
 			mock.patch.object(qb_journal_pull, "build") as build:
@@ -45,12 +45,12 @@ class TestPullSkipsPushInProgress(unittest.TestCase):
 		self.assertIn("ACC-PAY-1", self.ctx.note.call_args[0][3])
 
 	def test_payment_is_skipped_not_created(self):
-		from quickbooks_connector import qb_payments
+		from quickbooks_connector.payments import pull as qb_payments
 
 		record = {"Id": "774", "SyncToken": "0", "TotalAmt": 95, "CustomerRef": {"value": "1"}, "Line": [],
 			"PrivateNote": "ERPNext ACC-PAY-1"}
 		self.ctx.ensure_party = lambda spec, ref: "Cust"
-		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False), \
+		with mock.patch("quickbooks_connector.core.entity_map.is_own_push", return_value=False), \
 			mock.patch.object(qb_payments, "linked_payment", return_value=None), \
 			mock.patch.object(qb_payments, "desired_allocations", return_value={}), \
 			mock.patch.object(qb_refs, "pushed_from_erpnext", return_value=("Payment Entry", "ACC-PAY-1")), \
@@ -67,7 +67,7 @@ class FakeApi:
 		self.saved, self.fail, self.calls = saved, fail, []
 
 	def make_request(self, endpoint, method=None, data=None, params=None):
-		from quickbooks_connector import qb_push_registry
+		from quickbooks_connector.core import push_registry as qb_push_registry
 
 		# the record is known while the POST is on its way back
 		self.calls.append(qb_push_registry.lookup("Payment", {"Id": "0", "DocNumber": data.get("DocNumber")}))
@@ -81,7 +81,7 @@ class TestPushRegistry(unittest.TestCase):
 	before the push commits. The PrivateNote is only the secondary check."""
 
 	def setUp(self):
-		from quickbooks_connector import qb_push_registry
+		from quickbooks_connector.core import push_registry as qb_push_registry
 
 		self.registry = qb_push_registry
 		self.record = {"Id": "990001", "DocNumber": "REG-TEST-1", "SyncToken": "0"}
@@ -124,7 +124,7 @@ class TestPullSkipsRegisteredPush(unittest.TestCase):
 	in QuickBooks; a record nobody registered is built."""
 
 	def setUp(self):
-		from quickbooks_connector import qb_push_registry
+		from quickbooks_connector.core import push_registry as qb_push_registry
 
 		self.registry = qb_push_registry
 		self.ctx = SimpleNamespace(note=mock.Mock(), company="US Test Co", ensure_party=lambda spec, ref: "Cust")
@@ -134,10 +134,10 @@ class TestPullSkipsRegisteredPush(unittest.TestCase):
 			self.registry.forget(self.registry._key(entity, "id", "990002"))
 
 	def _journal(self):
-		from quickbooks_connector import qb_journal_pull
+		from quickbooks_connector.journals import pull as qb_journal_pull
 
 		record = {"Id": "990002", "SyncToken": "1", "PrivateNote": "edited in QuickBooks", "Line": []}
-		with mock.patch("quickbooks_connector.qb_entity_map.get", return_value=None), \
+		with mock.patch("quickbooks_connector.core.entity_map.get", return_value=None), \
 			mock.patch.object(qb_journal_pull, "linked", return_value=None), \
 			mock.patch.object(qb_journal_pull, "build", side_effect=RuntimeError("built")) as build:
 			try:
@@ -147,11 +147,11 @@ class TestPullSkipsRegisteredPush(unittest.TestCase):
 		return build
 
 	def _payment(self):
-		from quickbooks_connector import qb_payments
+		from quickbooks_connector.payments import pull as qb_payments
 
 		record = {"Id": "990002", "SyncToken": "1", "TotalAmt": 95, "CustomerRef": {"value": "1"}, "Line": [],
 			"PrivateNote": "edited in QuickBooks"}
-		with mock.patch("quickbooks_connector.qb_entity_map.is_own_push", return_value=False), \
+		with mock.patch("quickbooks_connector.core.entity_map.is_own_push", return_value=False), \
 			mock.patch.object(qb_payments, "linked_payment", return_value=None), \
 			mock.patch.object(qb_payments, "desired_allocations", return_value={}), \
 			mock.patch.object(qb_payments, "build_payment_entry", side_effect=RuntimeError("built")) as build:
@@ -180,12 +180,12 @@ class TestRegistryWithoutRedis(unittest.TestCase):
 	"""Redis restarted or down: no error, the Entity Map and the note decide."""
 
 	def test_lookup_and_post_work_when_redis_fails(self):
-		from quickbooks_connector import qb_push_registry as reg
+		from quickbooks_connector.core import push_registry as reg
 
 		broken = mock.Mock(side_effect=ConnectionError("redis down"))
 		with mock.patch.object(frappe.cache, "get_value", broken), mock.patch.object(frappe.cache, "set_value", broken), \
 			mock.patch.object(frappe.cache, "delete_value", broken), mock.patch.object(frappe, "log_error") as log, \
-			mock.patch("quickbooks_connector.qb_entity_map.realm_id", return_value="123"):
+			mock.patch("quickbooks_connector.core.entity_map.realm_id", return_value="123"):
 			self.assertIsNone(reg.lookup("Payment", {"Id": "1", "DocNumber": "X"}))
 			saved = reg.post(FakeApi(saved={"Id": "990003"}), "Payment", {"DocNumber": "X"}, "Payment Entry", "PE")
 			self.assertEqual(saved["Id"], "990003")
@@ -193,7 +193,7 @@ class TestRegistryWithoutRedis(unittest.TestCase):
 		frappe.flags.qb_push_registry_logged = False
 
 	def test_keys_expire_after_a_day(self):
-		from quickbooks_connector import qb_push_registry as reg
+		from quickbooks_connector.core import push_registry as reg
 
 		with mock.patch.object(frappe.cache, "set_value") as set_value:
 			reg.remember("Payment", "990004", "Payment Entry", "PE")

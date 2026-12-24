@@ -4,7 +4,7 @@ import pathlib
 import re
 import unittest
 
-from quickbooks_connector.qb_constants import MINOR_VERSION
+from quickbooks_connector.core.constants import MINOR_VERSION
 
 PACKAGE = pathlib.Path(__file__).resolve().parents[1]
 
@@ -40,7 +40,7 @@ class TestLogActionDoesNotCommit(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector.api import log_action
+		from quickbooks_connector.core.sync_log import log_action
 
 		with mock.patch.object(frappe.db, "commit") as commit:
 			log_action(f"{self.ACTION} no commit", {"x": 1})
@@ -50,7 +50,7 @@ class TestLogActionDoesNotCommit(unittest.TestCase):
 	def test_kept_on_commit_once(self):
 		import frappe
 
-		from quickbooks_connector.api import log_action
+		from quickbooks_connector.core.sync_log import log_action
 
 		log_action(f"{self.ACTION} commit", {"x": 1})
 		frappe.db.commit()
@@ -60,7 +60,7 @@ class TestLogActionDoesNotCommit(unittest.TestCase):
 	def test_survives_rollback_but_caller_work_does_not(self):
 		import frappe
 
-		from quickbooks_connector.api import log_action
+		from quickbooks_connector.core.sync_log import log_action
 
 		frappe.db.commit()
 		# caller work in the same transaction
@@ -96,15 +96,14 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 			return fn
 
 		settings = SimpleNamespace(auto_sync_sales_invoice=auto, auto_sync_purchase_invoice=auto)
-		api = "quickbooks_connector.api"
 		with mock.patch.object(frappe, "db", mock.MagicMock()), \
 			mock.patch(f"{hooks_module}.get_settings", return_value=settings), \
 			mock.patch(f"{hooks_module}.create_qb_invoice_from_sales_invoice", recorder("create_invoice"), create=True), \
 			mock.patch(f"{hooks_module}.create_qb_bill_from_purchase_invoice", recorder("create_bill"), create=True), \
-			mock.patch(f"{api}.manual_amend_invoice", recorder("amend_invoice")), \
-			mock.patch(f"{api}.manual_create_credit_memo", recorder("credit_memo")), \
-			mock.patch(f"{api}.manual_amend_bill", recorder("amend_bill")), \
-			mock.patch(f"{api}.manual_create_vendor_credit", recorder("vendor_credit")):
+			mock.patch("quickbooks_connector.sales.manual.manual_amend_invoice", recorder("amend_invoice")), \
+			mock.patch("quickbooks_connector.sales.manual.manual_create_credit_memo", recorder("credit_memo")), \
+			mock.patch("quickbooks_connector.purchases.manual.manual_amend_bill", recorder("amend_bill")), \
+			mock.patch("quickbooks_connector.purchases.manual.manual_create_vendor_credit", recorder("vendor_credit")):
 			frappe.db.get_value.return_value = original_qb_id
 			handler(doc)
 			set_value = frappe.db.set_value
@@ -116,13 +115,13 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 		return frappe._dict(name="SINV-1-1", amended_from="SINV-1", is_return=0, quickbooks_id=None, **kw)
 
 	def test_amended_invoice_updates_quickbooks_even_with_auto_off(self):
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
 		calls, _ = self._run(h.__name__, h.on_sales_invoice_submit, self._si(), "146", auto=0)
 		self.assertEqual(list(calls), ["amend_invoice"])
 
 	def test_amended_return_creates_new_credit_memo(self):
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
 		doc = self._si()
 		doc.is_return = 1
@@ -130,7 +129,7 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 		self.assertEqual(list(calls), ["credit_memo"])
 
 	def test_amendment_of_unsynced_invoice_follows_auto_setting(self):
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
 		calls, _ = self._run(h.__name__, h.on_sales_invoice_submit, self._si(), None, auto=0)
 		self.assertEqual(calls, {})
@@ -142,9 +141,9 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
-		with mock.patch("quickbooks_connector.api.manual_amend_invoice", return_value={"success": False, "error": "boom"}), \
+		with mock.patch("quickbooks_connector.sales.manual.manual_amend_invoice", return_value={"success": False, "error": "boom"}), \
 			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "log_error"):
 			frappe.db.get_value.return_value = "146"
 			h.on_sales_invoice_submit(self._si())
@@ -154,7 +153,7 @@ class TestAmendSyncOnSubmit(unittest.TestCase):
 	def test_amended_bill_and_debit_note(self):
 		import frappe
 
-		from quickbooks_connector import qb_purchase_hooks as h
+		from quickbooks_connector.purchases import invoice_hooks as h
 
 		bill = frappe._dict(name="PINV-1-1", amended_from="PINV-1", is_return=0)
 		calls, _ = self._run(h.__name__, h.on_purchase_invoice_submit, bill, "148")
@@ -202,14 +201,15 @@ class TestCancelRemovesRightEntity(unittest.TestCase):
 		import frappe
 
 		from quickbooks_connector import api
+		from quickbooks_connector.core import cancel as qb_cancel
 
 		fake = fake or FakeRemoveAPI()
-		with mock.patch.object(api, "get_settings", return_value=SimpleNamespace(is_connected=1)), \
-			mock.patch.object(api, "QuickBooksAPI", return_value=fake), \
-			mock.patch.object(api, "log_action") as log, mock.patch.object(api.qb_entity_map, "set_status"), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1)), \
+			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=fake), \
+			mock.patch("quickbooks_connector.core.sync_log.log_action") as log, mock.patch.object(api.qb_entity_map, "set_status"), \
 			mock.patch.object(api.qb_issues, "record_failure"), mock.patch.object(api.qb_issues, "resolve"), \
 			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "log_error"):
-			api.on_cancel_remove_from_qb(doc)
+			qb_cancel.on_cancel_remove_from_qb(doc)
 			set_value = frappe.db.set_value.call_args
 		self.log_calls = log.call_args_list
 		return fake.calls, set_value
@@ -238,7 +238,7 @@ class TestCancelRemovesRightEntity(unittest.TestCase):
 		self.assertEqual(set_value[0][2]["quickbooks_sync_status"], "Voided")
 
 	def test_entity_falls_back_to_document_type(self):
-		from quickbooks_connector.api import qb_entity_of
+		from quickbooks_connector.core.cancel import qb_entity_of
 
 		self.assertEqual(qb_entity_of(self._doc("Sales Invoice", is_return=1)), "CreditMemo")
 		self.assertEqual(qb_entity_of(self._doc("Sales Invoice")), "Invoice")
@@ -258,20 +258,21 @@ class TestCancelRemovesRightEntity(unittest.TestCase):
 		self.assertEqual(calls, [])
 
 	def test_push_records_entity(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.purchases import manual as purchase_manual
+		from quickbooks_connector.sales import manual as sales_manual
 		from quickbooks_connector.tests.utils import Capture, make_pi, make_return, make_si
 
 		si = make_return(make_si())
 		cap = Capture()
 		cap.docs[("Sales Invoice", si.name)] = si
 		with cap:
-			api.manual_create_credit_memo(si.name)
+			sales_manual.manual_create_credit_memo(si.name)
 			self.assertEqual(cap.set_values("Sales Invoice", si.name).get("quickbooks_entity"), "CreditMemo")
 		pi = make_return(make_pi())
 		cap = Capture()
 		cap.docs[("Purchase Invoice", pi.name)] = pi
 		with cap:
-			api.manual_create_vendor_credit(pi.name)
+			purchase_manual.manual_create_vendor_credit(pi.name)
 			self.assertEqual(cap.set_values("Purchase Invoice", pi.name).get("quickbooks_entity"), "VendorCredit")
 
 
@@ -283,11 +284,11 @@ class TestCategoryItemsSkipped(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import api
+		from quickbooks_connector.masters import item_pull as item_pull
 
-		with mock.patch.object(api, "get_settings") as settings, \
+		with mock.patch("quickbooks_connector.core.settings.get_settings") as settings, \
 			mock.patch.object(frappe, "get_doc") as get_doc, mock.patch.object(frappe, "db", mock.MagicMock()):
-			result = api.create_or_update_item({"Id": "30", "Name": "Garden Supplies", "Type": "Category"})
+			result = item_pull.create_or_update_item({"Id": "30", "Name": "Garden Supplies", "Type": "Category"})
 		self.assertEqual(result, "skipped")
 		get_doc.assert_not_called()
 		settings.assert_not_called()
@@ -297,13 +298,13 @@ class TestCategoryItemsSkipped(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import api
+		from quickbooks_connector.masters import item_pull as item_pull
 
-		with mock.patch.object(api, "get_settings"), mock.patch.object(frappe, "get_doc") as get_doc, \
+		with mock.patch("quickbooks_connector.core.settings.get_settings"), mock.patch.object(frappe, "get_doc") as get_doc, \
 			mock.patch.object(frappe, "db", mock.MagicMock()), \
-			mock.patch("quickbooks_connector.qb_masters.find_unlinked", return_value=None):
+			mock.patch("quickbooks_connector.masters.ensure.find_unlinked", return_value=None):
 			frappe.db.get_value.return_value = None
-			api.create_or_update_item({"Id": "31", "Name": "Pruning", "Type": "Service"})
+			item_pull.create_or_update_item({"Id": "31", "Name": "Pruning", "Type": "Service"})
 		self.assertTrue(get_doc.called)
 
 
@@ -328,10 +329,10 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 		"code": "10000"}], "type": "SystemFault"}}
 
 	def _client(self):
-		from quickbooks_connector import api
+		from quickbooks_connector.core import client as core_client
 		from quickbooks_connector.tests.utils import make_settings
 
-		client = api.QuickBooksAPI.__new__(api.QuickBooksAPI)
+		client = core_client.QuickBooksAPI.__new__(core_client.QuickBooksAPI)
 		client.settings = make_settings(environment="Sandbox", api_endpoint_sandbox=None)
 		client.max_retries, client.timeout = 0, 1
 		return client
@@ -343,7 +344,7 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 
 		from quickbooks_connector import api
 
-		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
 			mock.patch.object(api.requests, "request", return_value=_response(200, self.BILL_VOID_FAULT)), \
 			mock.patch.object(frappe, "log_error"):
 			with self.assertRaises(frappe.ValidationError) as ctx:
@@ -355,7 +356,7 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 
 		from quickbooks_connector import api
 
-		with mock.patch.object(api, "get_valid_access_token", return_value="t"), \
+		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
 			mock.patch.object(api.requests, "request", return_value=_response(200, {"Bill": {"Id": "1"}})):
 			self.assertEqual(self._client().make_request("bill/1"), {"Bill": {"Id": "1"}})
 
@@ -374,17 +375,18 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 		import frappe
 
 		from quickbooks_connector import api
+		from quickbooks_connector.purchases import manual as purchase_manual
 		from quickbooks_connector.tests.utils import make_pi
 
 		pi = make_pi(name="PINV-1-1", amended_from="PINV-1")
 		not_found = _response(400, {"Fault": {"Error": [{"Message": "Object Not Found", "code": "610"}]}})
-		with mock.patch.object(api, "get_settings"), mock.patch.object(api, "get_valid_access_token"), \
-			mock.patch.object(api, "QuickBooksAPI", return_value=self._client()), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings"), mock.patch("quickbooks_connector.core.oauth.get_valid_access_token"), \
+			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=self._client()), \
 			mock.patch.object(api.requests, "request", return_value=not_found), mock.patch.object(frappe, "log_error") as log, \
-			mock.patch.object(api, "create_qb_bill_from_purchase_invoice", return_value={"qb_bill_id": "180"}) as create, \
+			mock.patch("quickbooks_connector.purchases.bill_push.create_qb_bill_from_purchase_invoice", return_value={"qb_bill_id": "180"}) as create, \
 			mock.patch.object(frappe, "get_doc", return_value=pi), mock.patch.object(frappe, "db", mock.MagicMock()):
 			frappe.db.get_value.return_value = "148"
-			result = api.manual_amend_bill(pi.name)
+			result = purchase_manual.manual_amend_bill(pi.name)
 		create.assert_called_once_with(pi)
 		# a deleted bill is expected, not an error
 		self.assertNotIn("QuickBooks HTTP Error", [c.args[0] for c in log.call_args_list])
@@ -397,17 +399,18 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 		import frappe
 
 		from quickbooks_connector import api
+		from quickbooks_connector.purchases import manual as purchase_manual
 		from quickbooks_connector.tests.utils import make_pi
 
 		pi = make_pi(name="PINV-1-1", amended_from="PINV-1")
 		auth = _response(401, {"Fault": {"Error": [{"Message": "AuthenticationFailed", "code": "3200"}]}})
-		with mock.patch.object(api, "get_settings"), mock.patch.object(api, "get_valid_access_token"), \
-			mock.patch.object(api, "QuickBooksAPI", return_value=self._client()), \
+		with mock.patch("quickbooks_connector.core.settings.get_settings"), mock.patch("quickbooks_connector.core.oauth.get_valid_access_token"), \
+			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=self._client()), \
 			mock.patch.object(api.requests, "request", return_value=auth), mock.patch.object(frappe, "log_error"), \
-			mock.patch.object(api, "create_qb_bill_from_purchase_invoice") as create, \
+			mock.patch("quickbooks_connector.purchases.bill_push.create_qb_bill_from_purchase_invoice") as create, \
 			mock.patch.object(frappe, "get_doc", return_value=pi), mock.patch.object(frappe, "db", mock.MagicMock()):
 			frappe.db.get_value.return_value = "148"
-			result = api.manual_amend_bill(pi.name)
+			result = purchase_manual.manual_amend_bill(pi.name)
 		create.assert_not_called()
 		self.assertFalse(result["success"])
 		self.assertIn("3200", result["error"])
@@ -431,7 +434,7 @@ class TestAmendmentClearsCopiedFields(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import qb_purchase_hooks as h
+		from quickbooks_connector.purchases import invoice_hooks as h
 
 		doc = _Doc(doctype="Purchase Invoice", name="PINV-1-1", amended_from="PINV-1", is_return=0,
 			quickbooks_id="180", quickbooks_entity="Bill", quickbooks_sync_status="Deleted")
@@ -442,7 +445,7 @@ class TestAmendmentClearsCopiedFields(unittest.TestCase):
 			return {"success": True}
 
 		with mock.patch.object(frappe, "db", mock.MagicMock()), \
-			mock.patch("quickbooks_connector.api.manual_amend_bill", side_effect=amend):
+			mock.patch("quickbooks_connector.purchases.manual.manual_amend_bill", side_effect=amend):
 			frappe.db.get_value.return_value = "180"
 			h.on_purchase_invoice_submit(doc)
 			cleared = frappe.db.set_value.call_args_list[0][0]
@@ -455,11 +458,11 @@ class TestAmendmentClearsCopiedFields(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import qb_invoice_hooks as h
+		from quickbooks_connector.sales import invoice_hooks as h
 
 		doc = _Doc(doctype="Sales Invoice", name="SINV-1-1", amended_from="SINV-1", is_return=0)
 		with mock.patch.object(frappe, "db", mock.MagicMock()), \
-			mock.patch("quickbooks_connector.api.manual_amend_invoice", return_value={"success": True}):
+			mock.patch("quickbooks_connector.sales.manual.manual_amend_invoice", return_value={"success": True}):
 			frappe.db.get_value.return_value = "177"
 			h.on_sales_invoice_submit(doc)
 			frappe.db.set_value.assert_not_called()
@@ -544,7 +547,7 @@ class TestCheckCancelledBills(unittest.TestCase):
 
 		client = TestBillRemovalAndFaultIn200()._client()
 		with mock.patch.object(check, "candidates", return_value=docs), \
-			mock.patch.object(check, "QuickBooksAPI", return_value=client), mock.patch.object(api, "get_valid_access_token"), \
+			mock.patch.object(check, "QuickBooksAPI", return_value=client), mock.patch("quickbooks_connector.core.oauth.get_valid_access_token"), \
 			mock.patch.object(api.requests, "request", side_effect=lambda method, url, **k: responses[url.split("/")[-1]]) as get, \
 			mock.patch.object(frappe, "db", mock.MagicMock()) as db, mock.patch("builtins.print"):
 			result = check.run()
@@ -582,7 +585,7 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 	def test_every_quickbooks_field_is_no_copy(self):
 		import frappe
 
-		from quickbooks_connector.qb_doc_hooks import quickbooks_fields
+		from quickbooks_connector.core.doc_hooks import quickbooks_fields
 
 		for doctype, values in self.VALUES.items():
 			meta = frappe.get_meta(doctype)
@@ -615,7 +618,7 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 	def test_pull_amendment_keeps_fields(self):
 		import frappe
 
-		from quickbooks_connector.qb_doc_hooks import clear_quickbooks_fields_on_amend
+		from quickbooks_connector.core.doc_hooks import clear_quickbooks_fields_on_amend
 
 		amended = frappe.copy_doc(self._synced("Sales Invoice"))
 		amended.amended_from = "TEST-Sales Invoice"
@@ -626,7 +629,7 @@ class TestDuplicateAndAmendLeaveQuickBooksFieldsEmpty(unittest.TestCase):
 	def test_new_document_untouched(self):
 		import frappe
 
-		from quickbooks_connector.qb_doc_hooks import clear_quickbooks_fields_on_amend
+		from quickbooks_connector.core.doc_hooks import clear_quickbooks_fields_on_amend
 
 		doc = frappe.new_doc("Sales Invoice")
 		doc.quickbooks_id = "999"  # e.g. set on purpose by a pull

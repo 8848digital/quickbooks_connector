@@ -12,15 +12,16 @@ from unittest import mock
 
 import frappe
 
-from quickbooks_connector import api as qb_api
-from quickbooks_connector import qb_entity_map
-from quickbooks_connector import qb_payment_push as pp
-from quickbooks_connector import qb_refund_push as rp
-from quickbooks_connector.tests import test_payment_push as tpp
-from quickbooks_connector.tests import test_refunds as trf
+from quickbooks_connector.core import push_state as push_state
+from quickbooks_connector.sales import invoice_push as invoice_push
+from quickbooks_connector.core import entity_map as qb_entity_map
+from quickbooks_connector.payments import push as pp
+from quickbooks_connector.payments import refund_push as rp
+from quickbooks_connector.tests.payments import test_push as tpp
+from quickbooks_connector.tests.payments import test_refunds as trf
 from quickbooks_connector.tests.utils import Capture, make_si
 
-M = "quickbooks_connector.qb_payment_push"
+M = "quickbooks_connector.payments.push"
 TEST_REALM = "TEST-REALM-31"
 
 
@@ -132,7 +133,7 @@ class TestCashBillPayment(Base):
 			paid_to="Creditors - UTC", received_amount=318, paid_amount=318,
 			references=[tpp.ref("Purchase Invoice", "PINV-1", 318)])
 		api = StoreAPI(fail_post={"billpayment"})
-		with mock.patch("quickbooks_connector.qb_credits._bank_account_id", return_value="35"):
+		with mock.patch("quickbooks_connector.payments.credits._bank_account_id", return_value="35"):
 			with self.assertRaisesRegex(frappe.ValidationError, "billpayment refused"):
 				pp.create(pe, api, self.settings)
 			pp.update_allocations(pe, api, self.settings)  # what push() does when the Main row exists
@@ -146,7 +147,7 @@ class TestRefund(trf.PushBase):
 		super().setUp()
 		self.map = MapRows()
 		for target, fn in (("record", self.map.record), ("for_document", self.map.for_document), ("forget", self.map.forget)):
-			p = mock.patch(f"quickbooks_connector.qb_entity_map.{target}", side_effect=fn)
+			p = mock.patch(f"quickbooks_connector.core.entity_map.{target}", side_effect=fn)
 			p.start()
 			self.addCleanup(p.stop)
 		self.mocks["main_row"].side_effect = lambda name: self.map.rows.get("Main")
@@ -176,14 +177,14 @@ class TestRefund(trf.PushBase):
 class TestInvoice(unittest.TestCase):
 	def test_id_saved_before_the_tax_override_and_retry_updates(self):
 		si = make_si(20)
-		with Capture() as cap, mock.patch.object(qb_api, "_complete_us_ast_override",
+		with Capture() as cap, mock.patch("quickbooks_connector.sales.invoice_push._complete_us_ast_override",
 				side_effect=frappe.ValidationError("override refused")):
 			with self.assertRaises(frappe.ValidationError):
-				qb_api.create_qb_invoice_from_sales_invoice(si)
+				invoice_push.create_qb_invoice_from_sales_invoice(si)
 			self.assertEqual(cap.set_values("Sales Invoice", si.name).get("quickbooks_id"), "100")
-		with Capture() as cap, mock.patch.object(qb_api, "_earlier_push", return_value={"Id": "100", "SyncToken": "3"}):
+		with Capture() as cap, mock.patch("quickbooks_connector.core.push_state._earlier_push", return_value={"Id": "100", "SyncToken": "3"}):
 			si.quickbooks_id = None  # the failed push's db_set was rolled back
-			qb_api.create_qb_invoice_from_sales_invoice(si)
+			invoice_push.create_qb_invoice_from_sales_invoice(si)
 			first = cap.posted("invoice")
 		self.assertEqual((first.get("Id"), first.get("SyncToken")), ("100", "3"))
 
@@ -192,10 +193,10 @@ class TestInvoice(unittest.TestCase):
 		api.make_request.return_value = {}
 		with mock.patch.object(frappe.db, "get_value", return_value="100"), \
 				mock.patch.object(qb_entity_map, "realm_id", return_value=TEST_REALM):
-			self.assertIsNone(qb_api._earlier_push(api, "Sales Invoice", "SINV-X", "Invoice"))  # deleted in QuickBooks
+			self.assertIsNone(push_state._earlier_push(api, "Sales Invoice", "SINV-X", "Invoice"))  # deleted in QuickBooks
 		with mock.patch.object(frappe.db, "get_value", return_value=None), \
 				mock.patch.object(qb_entity_map, "realm_id", return_value=TEST_REALM):
-			self.assertIsNone(qb_api._earlier_push(api, "Sales Invoice", "SINV-X", "Invoice"))
+			self.assertIsNone(push_state._earlier_push(api, "Sales Invoice", "SINV-X", "Invoice"))
 
 
 class TestEntityMapSurvivesRollback(unittest.TestCase):
@@ -235,7 +236,7 @@ class TestEntityMapSurvivesRollback(unittest.TestCase):
 
 class TestJournalEntry(unittest.TestCase):
 	def test_link_fails_retry_updates_the_same_journal(self):
-		from quickbooks_connector import qb_journal_push as jp
+		from quickbooks_connector.journals import push as jp
 
 		rows = MapRows()
 		api = StoreAPI()
@@ -261,9 +262,9 @@ class TestJournalEntry(unittest.TestCase):
 				mock.patch.object(jp.qb_entity_map, "record", side_effect=rows.record), \
 				mock.patch.object(jp.qb_entity_map, "for_document", side_effect=rows.for_document), \
 				mock.patch.object(frappe.db, "set_value"), \
-				mock.patch("quickbooks_connector.qb_deleted.after_push"), \
-				mock.patch("quickbooks_connector.qb_refs.doc_number", return_value="JV-T31"), \
-				mock.patch("quickbooks_connector.qb_refs.private_note", return_value="ERPNext ACC-JV-T31"):
+				mock.patch("quickbooks_connector.pull.deleted.after_push"), \
+				mock.patch("quickbooks_connector.core.refs.doc_number", return_value="JV-T31"), \
+				mock.patch("quickbooks_connector.core.refs.private_note", return_value="ERPNext ACC-JV-T31"):
 			push_journal = getattr(jp, "_" + "_push_journal")
 			with self.assertRaisesRegex(frappe.ValidationError, "link refused"):
 				push_journal(je, api, SimpleNamespace())

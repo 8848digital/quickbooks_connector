@@ -4,6 +4,6 @@ from Redis."""
 
 
 def execute():
-	from quickbooks_connector.api import clear_legacy_token_cache
+	from quickbooks_connector.core.oauth import clear_legacy_token_cache
 
 	clear_legacy_token_cache()

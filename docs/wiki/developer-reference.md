@@ -4,76 +4,67 @@ How the connector is built: modules, hooks, scheduled jobs, DocTypes, the rules 
 
 ## 1. Modules
 
-All in `quickbooks_connector/` (Python package of the app).
+All in `quickbooks_connector/` (Python package of the app), grouped in sub-packages by area. Some modules that moved as a whole are still longer than 400 lines; they are split when next changed.
 
-| Module | Purpose | Main functions |
+| Package | Module | Purpose |
 |---|---|---|
-| `api.py` | OAuth, `QuickBooksAPI.make_request`, invoice / bill / credit memo / vendor credit push, Sync All, token refresh, Sync Log | `get_authorization_url`, `oauth_callback`, `test_connection`, `refresh_tokens`, `create_qb_invoice_from_sales_invoice`, `create_qb_bill_from_purchase_invoice`, `manual_create_credit_memo`, `manual_create_vendor_credit`, `manual_amend_invoice`, `manual_amend_bill`, `on_cancel_remove_from_qb`, `log_action` |
-| `qb_payment_push.py` | Payment Entry → Payment / BillPayment / JournalEntry | `push`, `push_payment_entry`, `bulk_push_payment_entries`, `push_in_background`, `create`, `update_allocations`, `remove_from_quickbooks`, `kind_of` |
-| `qb_payment_hooks.py` | Payment Entry doc events → background push | `on_payment_entry_submit`, `on_payment_entry_update_after_submit`, `on_payment_entry_cancel` |
-| `qb_payment_checks.py` | Payment Entry rules of QuickBooks (third currency, customer receipt into a credit card account, transfer between two foreign currencies): orange message on save, push fails with the rule and the fix; never blocks submit; local data only | `validate`, `check_before_push`, `problems`, `qbo_account_type` |
-| `qb_pull.py` | QuickBooks → ERPNext pull of transactions | `pull_invoices`, `run_pull`, `scheduled_pull`, `start_import`, `run_import`, `import_entities`, `pull_one`, `PullContext`, `number_reused`, `allow_fractions` |
-| `qb_payments.py` | Pull side of Payment / BillPayment | `apply_payment`, `desired_allocations`, `amend_payment`, `cancel_payment` |
-| `qb_credits.py` | Credit / debit notes applied to invoices / bills, both ways | `link_credit_notes`, `already_applied`, `apply_pushed_credit` |
-| `qb_expenses.py` | QuickBooks Purchase (expense, check, card credit) → Purchase Invoice or Journal Entry | `apply_purchase` |
-| `qb_journal_push.py` | Journal Entry → JournalEntry, $0 Payment / BillPayment links (Reference Link, Credit Link) | `push`, `ensure_pushed`, `remove_from_quickbooks`, `is_reconciliation_entry` |
-| `qb_journal_hooks.py` | Journal Entry and Unreconcile Payment events, button | `on_journal_entry_submit`, `on_journal_entry_cancel`, `on_unreconcile_submit`, `push_journal_entry` |
-| `qb_links.py` | $0 Payment / BillPayment that links charges and credits | `sync_link`, `remove_link` |
-| `qb_journal_pull.py` | QuickBooks JournalEntry → Journal Entry | `apply_journal`, `cancel_deleted` |
-| `qb_payment_relink.py` | Pull: payment link changes → reconcile / unreconcile on the same Payment Entry | `relink`, `apply_journal_credits` |
-| `reconcile_net.py` | Balance check: net balance per party and currency | `compare_net` |
-| `reconcile_accounts.py` | Balance check: bank, card and Undeposited Funds balances vs the ERPNext GL | `compare_accounts`, `money_accounts`, `gl_balance` |
-| `qb_bank_journals.py` | QuickBooks bank records pulled as Journal Entries (Deposit); shared create / amend / memo / cancel logic for bank records | `apply`, `apply_deposit`, `cancel_deleted`, `account_for`, `build` |
-| `qb_bank_transfers.py` | QuickBooks Transfer, CreditCardPayment, sales tax payment → Internal Transfer Payment Entry or Journal Entry | `apply_transfer`, `apply_card_payment`, `sales_tax_payments` |
-| `qb_transfer_push.py` | Internal Transfer Payment Entry → QuickBooks Transfer | `push_transfer`, `amount_fields` |
-| `qb_refund_push.py` | Refund Payment Entry → Check (customer) / Deposit (supplier), $0 links to the notes | `push_refund`, `is_refund` |
-| `qb_deleted.py` | Documents made in ERPNext whose QuickBooks record is deleted or voided there: pull keeps and flags or cancels them (setting); push sends them again as new records | `handle`, `handle_void`, `is_voided`, `resend_check`, `prepare_resend`, `after_push`, `rescan` |
-| `qb_sales_receipts.py` | QuickBooks SalesReceipt → paid (POS) Sales Invoice | `add_payment`, `mode_of_payment` |
-| `qb_purchase_push.py` | Paid Purchase Invoice (Is Paid) → QuickBooks Purchase: checks (fully paid, a Cash/Bank Account, no return, currency), the payload changes on top of the bill payload (`api.create_qb_bill_from_purchase_invoice`), payment type, amend | `is_purchase`, `check`, `apply_to_payload`, `amend` |
-| `qb_sales_receipt_push.py` | Paid (POS) Sales Invoice → QuickBooks SalesReceipt: checks (one account, fully paid, no return, currency) and the payload changes on top of the invoice payload (`api.create_qb_invoice_from_sales_invoice`) | `is_sales_receipt`, `check`, `apply_to_payload` |
-| `qb_refund_receipts.py` | QuickBooks RefundReceipt → credit note + refund Payment Entry | `make_refund_payment`, `amend`, `cancel_refunds` |
-| `qb_masters.py` | Customer / Supplier / Item linking and creation | `ensure_master`, `find_qb_id`, `qb_name` |
-| `masters/contractor.py` | 1099 contractors: Supplier `irs_1099` and `tax_id` ↔ Vendor `Vendor1099` and `TaxIdentifier` (masked tax IDs are never written to ERPNext) | `erp_values`, `qbo_values`, `add_to_payload`, `apply_pulled`, `new_supplier_fields` |
-| `qb_master_push.py` | Supplier and Item edits → QuickBooks | `on_supplier_update`, `on_item_update`, `post_master` |
-| `qb_customer_hooks.py` | Customer edits → QuickBooks | `on_customer_update`, `sync_customer_to_qb` |
-| `qb_invoice_hooks.py` / `qb_purchase_hooks.py` | Sales / Purchase Invoice submit and cancel | `on_sales_invoice_submit`, `on_purchase_invoice_submit`, `…_cancel` |
-| `qb_doc_hooks.py` | Shared hooks; the loop guard | `pull_in_progress`, `clear_quickbooks_fields_on_amend` |
-| `qb_accounts.py` | Accounts both ways; payment accounts and methods | `ensure_account`, `qbo_account_for`, `payment_method_for` |
-| `qb_currency.py` | Multi-currency | `party_account`, `apply_to_payload`, `pull_currencies` |
-| `qb_tax.py` | UK VAT and US sales tax payloads | `get_region`, `purchase_line`, `tax_mismatch` |
-| `qb_classes.py` | Classes ↔ cost centers, locations ↔ QuickBooks Location (optional) | `state`, `add_line_class`, `apply_header`, `apply_to_pulled`, `apply_to_journal_row`, `changes` |
-| `qb_tax_masters.py` | Tax rates and tax codes → tax accounts and templates (one way) | `pull`, `pull_with_pull`, `start_sync`, `mapped_account`, `create_tax_account` |
-| `qb_totals.py` | Lines below the items on push (discount, charges, rounding, write-off; US) and the total check after every push | `apply_sales_discount`, `apply_sales_charges`, `charge_item`, `apply_purchase_write_off`, `note_pushed`, `check_pushed` |
-| `qb_address.py` | Addresses, US state codes, countries | `subdivision_code` |
-| `qb_refs.py` | Reference numbers ≤ 21 characters | `doc_number`, `private_note` |
-| `qb_entity_map.py` | Entity Map rows | `record`, `get`, `for_document`, `rows_for_document`, `is_own_push`, `set_status` |
-| `qb_issues.py` | Sync Issues, retries, dashboard data | `track_push`, `record_failure`, `resolve`, `retry_issue`, `retry_due`, `retry_all_failed` |
-| `reconcile.py` | Read-only open-balance check | `run` |
+| `core/` | `client` | `QuickBooksAPI.make_request` (the only HTTP path), QuickBooks faults, `test_connection`, `get_company_info`, US tax codes |
+| | `oauth`, `oauth_pages` | Connect, `oauth_callback`, token refresh and cache, disconnect; the pages shown after the redirect |
+| | `settings` | `get_settings` |
+| | `sync_log` | Sync Log entries (`log_action`), sync status, clear logs |
+| | `scheduler` | Hourly token refresh, daily sync |
+| | `push_state`, `cancel` | Push bookkeeping shared by invoices and bills (reuse an earlier push, SyncToken); delete or void in QuickBooks on cancel |
+| | `entity_map` | Entity Map rows: `record`, `get`, `for_document`, `rows_for_document`, `is_own_push`, `set_status` |
+| | `issues` | Sync Issues, retries, dashboard data: `track_push`, `record_failure`, `resolve`, `retry_issue`, `retry_due`, `retry_all_failed` |
+| | `push_lock`, `push_registry` | One push at a time per document; what was pushed from ERPNext |
+| | `doc_hooks` | Shared hooks; the loop guard `pull_in_progress`, `clear_quickbooks_fields_on_amend` |
+| | `refs`, `address`, `currency`, `constants` | Reference numbers ≤ 21 characters; addresses and US state codes; multi-currency; `MINOR_VERSION` |
+| | `test_guard` | Refuses tests on a working site and blocks calls to Intuit during tests |
+| `masters/` | `ensure` | Customer / Supplier / Item linking and creation on push: `ensure_master`, `find_qb_id`, `qb_name` |
+| | `sync_push`, `push`, `sync_pull` | Two-way master sync: ERPNext edits → QuickBooks, QuickBooks changes → ERPNext |
+| | `party_pull`, `item_pull`, `account_pull`, `first_import` | Customers, suppliers, items and accounts from QuickBooks; Sync All and the master import buttons |
+| | `contractor` | 1099 contractors: Supplier `irs_1099` and `tax_id` ↔ Vendor `Vendor1099` and `TaxIdentifier` (masked tax IDs are never written to ERPNext) |
+| | `accounts`, `item_accounts`, `terms`, `classes` | Accounts both ways, item income / expense accounts, payment terms, classes ↔ cost centers and locations |
+| `tax/` | `payloads` | UK VAT and US sales tax payloads: `get_region`, `purchase_line`, `tax_mismatch` |
+| | `masters` | Tax rates and codes → tax accounts and templates (one way) |
+| | `totals` | Lines below the items (discount, charges, rounding, write-off) and the total check after every push |
+| `sales/` | `invoice_push`, `bulk_push`, `manual` | Sales Invoice → Invoice; bulk push; manual amend and credit memo |
+| | `invoice_hooks` | Sales Invoice submit and cancel |
+| | `sales_receipt_push`, `sales_receipt_pull`, `refund_receipts` | Paid (POS) invoices ↔ SalesReceipt; RefundReceipt → credit note + refund |
+| `purchases/` | `bill_lines`, `bill_push`, `bulk_push`, `manual` | Purchase Invoice → Bill; bulk push; manual amend and vendor credit |
+| | `invoice_hooks` | Purchase Invoice submit and cancel |
+| | `expense_push`, `expense_pull` | Paid Purchase Invoice ↔ QuickBooks Purchase (expense, check, card credit) |
+| | `order_push`, `order_hooks` | Purchase Order → PurchaseOrder |
+| `payments/` | `push`, `hooks`, `checks` | Payment Entry → Payment / BillPayment / JournalEntry; its document events; QuickBooks rules checked on save |
+| | `pull`, `relink`, `first_import` | Payment / BillPayment → Payment Entry; link changes; the payment import |
+| | `credits`, `links`, `accounts` | Credit and debit notes applied both ways; $0 link payments; payment accounts |
+| | `refund_push`, `transfer_push`, `bank_transfers` | Refunds, Internal Transfers, Transfer / CreditCardPayment pull |
+| `journals/` | `push`, `pull`, `hooks`, `links`, `bank_journals` | Journal Entry both ways, its events and button, $0 links, bank records pulled as journals (Deposit) |
+| `pull/` | `run`, `first_import`, `fetch`, `specs` | The pull run (button and every 5 minutes), the first import, CDC queries, what each entity pulls into |
+| | `context`, `builder`, `lookups`, `documents`, `edits`, `taxes` | Building, amending and checking the ERPNext document from a QuickBooks record |
+| | `deleted` | Records deleted or voided in QuickBooks: flag or cancel, send again |
+| `reports/` | `reconcile`, `net_balances`, `account_balances`, `trial_balance` | Read-only balance checks and the Trial Balance Check |
+| `attachments/` | — | Files attached to documents (next feature) |
+
+Not moved: `hooks.py`, `install.py`, `patches/`, `repairs/`, `maintenance/`, `docs_tools/`, `commands/`, `utils/`, `fixtures/`, `templates/`, `config/` and the Frappe module folder `quickbooks_connector/quickbooks_connector/` (DocTypes, reports, page, workspace).
+
+### Old module paths
+
+Until #99 the code was in long modules at the top of the package (`api.py`, `qb_pull.py`, `qb_*.py`, `reconcile*.py`). Those files are now **shims**, so every old dotted path keeps working: scheduled jobs, the OAuth redirect URI `quickbooks_connector.api.oauth_callback` registered with Intuit, browser pages loaded before an update, and `bench execute` commands in older notes.
+
+- A module moved as a whole (for example `qb_tax` → `tax/payloads`): the old file makes the old name point at the new module, so both names are one module object and a test patch through either path works.
+- `api.py` and `qb_pull.py`, which were split: the old file imports every name from its new home.
+- `scheduler_events` keep the old paths on purpose: a new path would make migrate replace the Scheduled Job Type rows.
+- `tests/test_old_paths.py` checks every old path, and every path in `hooks.py`, `patches.txt` and the JS files.
+
+New code imports from the new modules, never from a shim.
 
 ### Code layout
-
-The top folder holds many long modules side by side. **New code goes into sub-packages by area.** Existing modules stay where they are until the refactor issue moves them (their dotted paths are used in `hooks.py`, scheduled jobs and saved settings, so they move with compatibility shims, in one PR of their own).
-
-| Package | Holds | Existing modules it will take (refactor) |
-|---|---|---|
-| `core/` | QuickBooks client, Entity Map, Sync Issues, push locks and registry, reference numbers, loop guard, addresses, currency | `api.py` (client and OAuth part), `qb_entity_map`, `qb_issues`, `qb_push_lock`, `qb_push_registry`, `qb_refs`, `qb_doc_hooks`, `qb_address`, `qb_currency`, `qb_constants`, `test_guard` |
-| `masters/` | Customer, supplier, item, **contractor**, **employee**, account, term, class and location sync | `qb_masters`, `qb_master_sync`, `qb_master_push`, `qb_master_pull`, `qb_terms`, `qb_item_accounts`, `qb_accounts`, `qb_classes` |
-| `tax/` | Sales tax and VAT payloads, tax masters, lines below the items (discount, charges, rounding, write-off) | `qb_tax`, `qb_tax_masters`, `qb_totals` |
-| `sales/` | Invoices, credit memos, sales receipts, refund receipts | `api.py` (invoice and credit memo push), `qb_invoice_hooks`, `qb_sales_receipts`, `qb_sales_receipt_push`, `qb_refund_receipts` |
-| `purchases/` | Bills, vendor credits, purchase orders, expenses | `api.py` (bill and vendor credit push), `qb_purchase_hooks`, `qb_purchase_push`, `qb_purchase_order_push`, `qb_purchase_order_hooks`, `qb_expenses` |
-| `payments/` | Payments, bill payments, credits, $0 links, refunds, transfers, card payments | `qb_payment_push`, `qb_payment_hooks`, `qb_payment_checks`, `qb_payments`, `qb_payment_relink`, `qb_payment_accounts`, `qb_credits`, `qb_links`, `qb_refund_push`, `qb_transfer_push`, `qb_bank_transfers` |
-| `journals/` | Journal entries and bank records pulled as journals | `qb_journal_push`, `qb_journal_pull`, `qb_journal_hooks`, `qb_journal_links`, `qb_bank_journals` |
-| `pull/` | The pull run, its context, scheduling, first import, deleted and voided records | `qb_pull`, `qb_deleted` |
-| `attachments/` | **Files attached to documents** (new) | — |
-| `reports/` | Balance checks, Trial Balance Check | `reconcile`, `reconcile_net`, `reconcile_accounts`, `reconcile_trial_balance` |
-
-Unchanged: `hooks.py`, `install.py`, `repairs/`, `docs_tools/`, and the Frappe module folder `quickbooks_connector/quickbooks_connector/` (DocTypes, reports, workspace).
 
 Rules for new code:
 
 - One responsibility per file, about 300 lines, never more than 400. Split by what the code does.
-- Tests mirror the package: `quickbooks_connector/tests/masters/test_contractor.py` tests `quickbooks_connector/masters/contractor.py`. Each test folder has an `__init__.py`.
-- An existing module calls into a new package with one line (for example `qb_master_sync.erp_values` adds `masters.contractor.erp_values`). The logic lives in the new file.
+- Tests mirror the package: `quickbooks_connector/tests/masters/test_contractor.py` tests `quickbooks_connector/masters/contractor.py`. Each test folder has an `__init__.py`. Tests that cover several areas stay in `tests/`.
 
 ## 2. Hooks
 
@@ -91,9 +82,11 @@ Client scripts: `public/js/quickbooks_setting.js`, `sales_invoice.js`, `purchase
 
 | Schedule | Job |
 |---|---|
-| Every 5 minutes | `qb_pull.scheduled_pull` (when **Enable Auto Pull** is on), `qb_issues.retry_due` (when **Retry Failed Syncs Automatically** is on) |
-| Hourly | `api.scheduled_token_refresh` |
-| Daily | `api.scheduled_sync` (when **Enable Daily Auto Sync** is on) |
+| Every 5 minutes | `qb_pull.scheduled_pull` → `pull/run.scheduled_pull` (when **Enable Auto Pull** is on), `qb_issues.retry_due` → `core/issues.retry_due` (when **Retry Failed Syncs Automatically** is on) |
+| Hourly | `api.scheduled_token_refresh` → `core/scheduler` |
+| Daily | `api.scheduled_sync` → `core/scheduler` (when **Enable Daily Auto Sync** is on) |
+
+The jobs are registered under their old paths (see [Old module paths](#old-module-paths)).
 
 Payment Entries are pushed by `frappe.enqueue(..., queue="short", enqueue_after_commit=True, job_id="quickbooks_pe_<name>", deduplicate=True)`. Imports run on the `long` queue.
 
@@ -113,10 +106,10 @@ Custom fields (prefix `quickbooks_`) are on Customer, Supplier, Item, Account, S
 ## 5. Rules every change follows
 
 1. **One HTTP path.** Every QuickBooks call goes through `QuickBooksAPI.make_request` (token, `requestid`, retry on 5010 and timeouts, Fault inside HTTP 200 treated as an error). A test fails on any `requests.` call elsewhere, except the two OAuth token posts.
-2. **minorversion 75**, from `qb_constants.MINOR_VERSION`.
+2. **minorversion 75**, from `core/constants.MINOR_VERSION`.
 3. **Entity Map row with the SyncToken** for every record pushed or pulled.
-4. **Every failure becomes a Sync Issue** (`qb_issues.track_push` on push entry points, `record_failure` elsewhere). Issues survive a rollback of the failing request.
-5. **Loop guard.** Pull code sets `frappe.flags.in_quickbooks_pull` and `doc.flags.from_quickbooks`; every push hook returns early on `qb_doc_hooks.pull_in_progress(doc)`. The pull skips records whose SyncToken matches our last push (`qb_entity_map.is_own_push`). Each new pull path has a test proving it makes no QuickBooks call from a hook.
+4. **Every failure becomes a Sync Issue** (`core/issues.track_push` on push entry points, `record_failure` elsewhere). Issues survive a rollback of the failing request.
+5. **Loop guard.** Pull code sets `frappe.flags.in_quickbooks_pull` and `doc.flags.from_quickbooks`; every push hook returns early on `core/doc_hooks.pull_in_progress(doc)`. The pull skips records whose SyncToken matches our last push (`core/entity_map.is_own_push`). Each new pull path has a test proving it makes no QuickBooks call from a hook.
 6. **Never block an ERPNext save.** Push failures are recorded, not raised, from document events.
 7. **Delete only after a record.** Before deleting a QuickBooks record, `_record_qb_deletion` writes a Comment and a Sync Log entry.
 
@@ -139,10 +132,10 @@ bench --site qbtest.local set-config pause_scheduler 1
 bench --site qbtest.local run-tests --app quickbooks_connector
 
 # one module
-bench --site qbtest.local run-tests --module quickbooks_connector.tests.test_payment_push
+bench --site qbtest.local run-tests --module quickbooks_connector.tests.payments.test_push
 ```
 
-During a test run, `frappe.enqueue` queues nothing (the job is recorded and dropped) and a call to Intuit fails at once. See `quickbooks_connector/test_guard.py`.
+During a test run, `frappe.enqueue` queues nothing (the job is recorded and dropped) and a call to Intuit fails at once. See `quickbooks_connector/core/test_guard.py`.
 
 The test site needs no setup by hand. The first run gives a blank site:
 
@@ -160,21 +153,24 @@ git -C apps/quickbooks_connector worktree add /path/to/worktree <branch>
 PYTHONPATH=/path/to/worktree bench --site qbtest.local run-tests --app quickbooks_connector
 ```
 
+Tests mirror the packages: `tests/<package>/test_<module>.py`. The main ones:
+
 | Test module | Covers |
 |---|---|
-| `test_payment_push` | Payment Entry push, cancel, amend, echo, hooks |
-| `test_guard` | Tests refused on a working site; no real job, no call to Intuit |
-| `test_pull` | Pull guard, pull helpers, reused numbers, scheduling |
-| `test_sandbox_complete` | Expenses, credits, currencies, payments pull, items, cancels |
-| `test_sync_issues`, `test_entity_map` | Sync Issues, retries, Entity Map |
-| `test_qb_masters`, `test_qb_tax`, `test_qb_address`, `test_uk_payload_snapshot`, `test_phase0` | Masters, tax, addresses, payload snapshots, Phase 0 fixes |
+| `tests/payments/test_push` | Payment Entry push, cancel, amend, echo, hooks |
+| `tests/core/test_guard` | Tests refused on a working site; no real job, no call to Intuit |
+| `tests/pull/test_run` | Pull guard, pull helpers, reused numbers, scheduling |
+| `tests/core/test_issues`, `tests/core/test_entity_map` | Sync Issues, retries, Entity Map |
+| `tests/masters/test_ensure`, `tests/tax/test_payloads`, `tests/core/test_address`, `tests/tax/test_uk_payload_snapshot` | Masters, tax, addresses, payload snapshots |
+| `tests/test_sandbox_complete`, `tests/test_phase0` | Across areas: expenses, credits, currencies, payments pull, items, cancels, Phase 0 fixes |
+| `tests/test_old_paths` | Every old module path, and every path in `hooks.py`, `patches.txt` and the JS files, still resolves |
 
 ## 7. Bench commands
 
 | Command | What it does |
 |---|---|
-| `bench --site <site> execute quickbooks_connector.reconcile.run` | Read-only balance check. |
-| `bench --site <site> execute quickbooks_connector.qb_pull.run_pull` | One pull, as the button. |
+| `bench --site <site> execute quickbooks_connector.reports.reconcile.run` | Read-only balance check. |
+| `bench --site <site> execute quickbooks_connector.pull.run.run_pull` | One pull, as the button. |
 | `bench --site <site> execute quickbooks_connector.docs_tools.publish_wiki.run` | Publishes this guide to the Wiki from `docs/wiki/`. |
 
 ## Related topics

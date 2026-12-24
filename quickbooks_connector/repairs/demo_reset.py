@@ -30,7 +30,7 @@ rolls back. Nothing is sent to QuickBooks and nothing is saved.
 	bench --site site1.local execute quickbooks_connector.repairs.demo_reset.run --kwargs "{'run_code': 'P1'}"
 	bench --site site1.local execute quickbooks_connector.repairs.demo_reset.run --kwargs "{'run_code': 'P1', 'dry_run': 0}"
 
-Then run the balance check: bench --site site1.local execute quickbooks_connector.reconcile.run
+Then run the balance check: bench --site site1.local execute quickbooks_connector.reports.reconcile.run
 """
 
 import re
@@ -62,7 +62,7 @@ def run(run_code, dry_run=1):
 		dict: Counts: documents, blocked, masters, issues, and with dry_run=0
 			the failed steps. The plan and results are printed.
 	"""
-	from quickbooks_connector.api import get_settings
+	from quickbooks_connector.core.settings import get_settings
 
 	code = _check_code(run_code)
 	settings = get_settings()
@@ -282,7 +282,7 @@ def execute(plan, settings):
 	Returns:
 		list: (step, result) pairs.
 	"""
-	from quickbooks_connector.api import QuickBooksAPI
+	from quickbooks_connector.core.client import QuickBooksAPI
 
 	api = QuickBooksAPI()
 	results = []
@@ -300,7 +300,7 @@ def execute(plan, settings):
 	print("\nResult")
 	for step, result in results:
 		print(f"  {step}: {result}")
-	print("\nNext: bench --site <site> execute quickbooks_connector.reconcile.run")
+	print("\nNext: bench --site <site> execute quickbooks_connector.reports.reconcile.run")
 	return results
 
 
@@ -337,7 +337,7 @@ def _cancel(api, doc):
 	Returns:
 		str: What happened.
 	"""
-	from quickbooks_connector import qb_entity_map
+	from quickbooks_connector.core import entity_map as qb_entity_map
 
 	current = frappe.get_doc(doc["doctype"], doc["name"])
 	if current.docstatus == 2:
@@ -368,8 +368,8 @@ def _delete_in_quickbooks(api, entity, qbo_id):
 	Returns:
 		str: "deleted", "voided" or "was already gone".
 	"""
-	from quickbooks_connector.qb_constants import MINOR_VERSION
-	from quickbooks_connector.qb_pull import fetch_one
+	from quickbooks_connector.core.constants import MINOR_VERSION
+	from quickbooks_connector.pull.fetch import fetch_one
 
 	current = fetch_one(api, entity, qbo_id)
 	if not current:
@@ -412,8 +412,8 @@ def _disable_account(api, name):
 	Returns:
 		str: What happened.
 	"""
-	from quickbooks_connector.qb_constants import MINOR_VERSION
-	from quickbooks_connector.qb_pull import fetch_one
+	from quickbooks_connector.core.constants import MINOR_VERSION
+	from quickbooks_connector.pull.fetch import fetch_one
 
 	frappe.db.set_value("Account", name, "disabled", 1)
 	qbo_id = frappe.db.get_value("Account", name, "quickbooks_id")
@@ -440,7 +440,7 @@ def _resolve(name, note):
 	Returns:
 		str: What happened.
 	"""
-	from quickbooks_connector import qb_issues
+	from quickbooks_connector.core import issues as qb_issues
 
 	if frappe.db.get_value(SYNC_ISSUE, name, "resolution") != "Open":
 		return "already closed"
