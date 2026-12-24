@@ -134,7 +134,7 @@ class TestInboundCustomerSync(unittest.TestCase):
 	"""QuickBooks -> ERPNext customer sync."""
 
 	def _create(self, qb_customer, settings=None):
-		from quickbooks_connector import api
+		from quickbooks_connector.core import entity_map as qb_entity_map
 		from quickbooks_connector.masters import party_pull as party_pull
 
 		new_doc = mock.MagicMock()
@@ -142,7 +142,7 @@ class TestInboundCustomerSync(unittest.TestCase):
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=settings or make_settings(company="US Test Co")), mock.patch.object(
 			frappe, "db", mock.MagicMock()
 		), mock.patch.object(frappe, "get_doc", return_value=new_doc) as get_doc, mock.patch("quickbooks_connector.masters.party_pull._update_party_address"
-		), mock.patch.object(api.qb_entity_map, "record"):
+		), mock.patch.object(qb_entity_map, "record"):
 			frappe.db.get_value.return_value = None  # not synced before
 			frappe.db.exists.return_value = True  # default group / territory exist
 			result = party_pull.create_or_update_customer(qb_customer)

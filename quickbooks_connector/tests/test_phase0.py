@@ -200,14 +200,15 @@ class TestCancelRemovesRightEntity(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import api
+		from quickbooks_connector.core import entity_map as qb_entity_map
+		from quickbooks_connector.core import issues as qb_issues
 		from quickbooks_connector.core import cancel as qb_cancel
 
 		fake = fake or FakeRemoveAPI()
 		with mock.patch("quickbooks_connector.core.settings.get_settings", return_value=SimpleNamespace(is_connected=1)), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=fake), \
-			mock.patch("quickbooks_connector.core.sync_log.log_action") as log, mock.patch.object(api.qb_entity_map, "set_status"), \
-			mock.patch.object(api.qb_issues, "record_failure"), mock.patch.object(api.qb_issues, "resolve"), \
+			mock.patch("quickbooks_connector.core.sync_log.log_action") as log, mock.patch.object(qb_entity_map, "set_status"), \
+			mock.patch.object(qb_issues, "record_failure"), mock.patch.object(qb_issues, "resolve"), \
 			mock.patch.object(frappe, "db", mock.MagicMock()), mock.patch.object(frappe, "log_error"):
 			qb_cancel.on_cancel_remove_from_qb(doc)
 			set_value = frappe.db.set_value.call_args
@@ -342,10 +343,10 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import api
+		import requests
 
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", return_value=_response(200, self.BILL_VOID_FAULT)), \
+			mock.patch.object(requests, "request", return_value=_response(200, self.BILL_VOID_FAULT)), \
 			mock.patch.object(frappe, "log_error"):
 			with self.assertRaises(frappe.ValidationError) as ctx:
 				self._client().make_request("bill", method="POST", data={}, params={"operation": "void"})
@@ -354,10 +355,10 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 	def test_normal_200_still_returned(self):
 		from unittest import mock
 
-		from quickbooks_connector import api
+		import requests
 
 		with mock.patch("quickbooks_connector.core.oauth.get_valid_access_token", return_value="t"), \
-			mock.patch.object(api.requests, "request", return_value=_response(200, {"Bill": {"Id": "1"}})):
+			mock.patch.object(requests, "request", return_value=_response(200, {"Bill": {"Id": "1"}})):
 			self.assertEqual(self._client().make_request("bill/1"), {"Bill": {"Id": "1"}})
 
 	def test_bill_cancel_deletes(self):
@@ -374,7 +375,7 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import api
+		import requests
 		from quickbooks_connector.purchases import manual as purchase_manual
 		from quickbooks_connector.tests.utils import make_pi
 
@@ -382,7 +383,7 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 		not_found = _response(400, {"Fault": {"Error": [{"Message": "Object Not Found", "code": "610"}]}})
 		with mock.patch("quickbooks_connector.core.settings.get_settings"), mock.patch("quickbooks_connector.core.oauth.get_valid_access_token"), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=self._client()), \
-			mock.patch.object(api.requests, "request", return_value=not_found), mock.patch.object(frappe, "log_error") as log, \
+			mock.patch.object(requests, "request", return_value=not_found), mock.patch.object(frappe, "log_error") as log, \
 			mock.patch("quickbooks_connector.purchases.bill_push.create_qb_bill_from_purchase_invoice", return_value={"qb_bill_id": "180"}) as create, \
 			mock.patch.object(frappe, "get_doc", return_value=pi), mock.patch.object(frappe, "db", mock.MagicMock()):
 			frappe.db.get_value.return_value = "148"
@@ -398,7 +399,7 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 
 		import frappe
 
-		from quickbooks_connector import api
+		import requests
 		from quickbooks_connector.purchases import manual as purchase_manual
 		from quickbooks_connector.tests.utils import make_pi
 
@@ -406,7 +407,7 @@ class TestBillRemovalAndFaultIn200(unittest.TestCase):
 		auth = _response(401, {"Fault": {"Error": [{"Message": "AuthenticationFailed", "code": "3200"}]}})
 		with mock.patch("quickbooks_connector.core.settings.get_settings"), mock.patch("quickbooks_connector.core.oauth.get_valid_access_token"), \
 			mock.patch("quickbooks_connector.core.client.QuickBooksAPI", return_value=self._client()), \
-			mock.patch.object(api.requests, "request", return_value=auth), mock.patch.object(frappe, "log_error"), \
+			mock.patch.object(requests, "request", return_value=auth), mock.patch.object(frappe, "log_error"), \
 			mock.patch("quickbooks_connector.purchases.bill_push.create_qb_bill_from_purchase_invoice") as create, \
 			mock.patch.object(frappe, "get_doc", return_value=pi), mock.patch.object(frappe, "db", mock.MagicMock()):
 			frappe.db.get_value.return_value = "148"
@@ -543,12 +544,12 @@ class TestCheckCancelledBills(unittest.TestCase):
 			"148": _response(200, {"Bill": {"Id": "148", "DocNumber": "PINV-1", "TotalAmt": 106.25, "Balance": 106.25}}),
 			"147": _response(400, {"Fault": {"Error": [{"code": "610", "Message": "Object Not Found"}]}}),
 		}
-		from quickbooks_connector import api
+		import requests
 
 		client = TestBillRemovalAndFaultIn200()._client()
 		with mock.patch.object(check, "candidates", return_value=docs), \
 			mock.patch.object(check, "QuickBooksAPI", return_value=client), mock.patch("quickbooks_connector.core.oauth.get_valid_access_token"), \
-			mock.patch.object(api.requests, "request", side_effect=lambda method, url, **k: responses[url.split("/")[-1]]) as get, \
+			mock.patch.object(requests, "request", side_effect=lambda method, url, **k: responses[url.split("/")[-1]]) as get, \
 			mock.patch.object(frappe, "db", mock.MagicMock()) as db, mock.patch("builtins.print"):
 			result = check.run()
 		self.assertEqual(result, {"checked": 2, "still_active": 1, "removed": 1, "errors": 0})

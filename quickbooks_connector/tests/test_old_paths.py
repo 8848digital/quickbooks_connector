@@ -1,28 +1,31 @@
 # Copyright (c) 2026, 8848 Digital LLP and contributors
 # For license information, please see license.txt
 
-"""Every dotted path used before the sub-package move (#99) still works.
+"""The old module paths are gone (#102), and nothing in the app names them
+again.
 
-Old module paths are kept as shims, so hooks, scheduled jobs, browser code
-cached before an update, the OAuth redirect URI registered with Intuit and
-`bench execute` commands in the runbooks keep resolving. Paths named in
-hooks.py, patches.txt and the JS files must resolve too.
+Until #102 the top folder kept a shim at every module path used before the
+sub-package move (#99). Only `quickbooks_connector.api.oauth_callback` stays:
+it is the OAuth redirect URI registered with Intuit. Paths named in hooks.py,
+patches.txt and the JS files must resolve.
 """
 
 import importlib
+import importlib.util
 import pathlib
 import re
-import sys
 import unittest
 
 import frappe
 
 from quickbooks_connector import hooks
+from quickbooks_connector.patches import move_scheduled_jobs
 
 APP = pathlib.Path(__file__).resolve().parents[1]
 
-# old module -> new module, for every module that moved as a whole
-MOVED = {
+# the modules removed in #102 (old name -> where the code is now)
+REMOVED = {
+	"qb_pull": "pull (split)",
 	"reconcile": "reports.reconcile",
 	"reconcile_net": "reports.net_balances",
 	"reconcile_accounts": "reports.account_balances",
@@ -76,24 +79,24 @@ MOVED = {
 	"test_guard": "core.test_guard",
 }
 
-# methods the browser called before the move (a page loaded before an update
-# keeps calling these until it is reloaded)
-OLD_BROWSER_METHODS = """
-api.bulk_push_purchase_invoices api.bulk_push_sales_invoices api.clear_sync_logs api.disconnect
-api.get_authorization_url api.get_company_info api.get_master_sync_counts api.get_sync_status
-api.get_us_tax_codes api.manual_amend_bill api.manual_amend_invoice api.manual_create_credit_memo
-api.manual_create_vendor_credit api.push_purchase_invoice_to_quickbooks api.push_sales_invoice_to_quickbooks
-api.refresh_tokens api.sync_accounts api.sync_all api.sync_bill_payments api.sync_customers api.sync_items
-api.sync_payments api.sync_suppliers api.test_connection api.two_way_master_sync
-qb_issues.get_dashboard_data qb_issues.quickbooks_url qb_issues.retry_all_failed qb_issues.retry_issue
-qb_issues.mark_resolved qb_issues.ignore_issue
-qb_journal_hooks.push_journal_entry qb_payment_push.bulk_push_payment_entries qb_payment_push.push_payment_entry
-qb_pull.pull_invoices qb_pull.start_import qb_purchase_order_hooks.bulk_push_purchase_orders
-qb_purchase_order_hooks.push_purchase_order qb_tax_masters.start_sync
-""".split()
-
 # registered with Intuit as the OAuth redirect URI: must never change
 OAUTH_CALLBACK = "quickbooks_connector.api.oauth_callback"
+
+# an old path written in the app: a removed module, any api name but
+# oauth_callback, or an import of api / a removed module
+OLD_PATH = re.compile(
+	r"quickbooks_connector\.(qb_[a-z_]+|reconcile[a-z_]*|test_guard)\b"
+	r"|quickbooks_connector\.api\.(?!oauth_callback\b)[a-z_]+"
+	r"|from quickbooks_connector\.api import"
+	r"|from quickbooks_connector import [^\n]*\b(api|qb_[a-z_]+|reconcile[a-z_]*|test_guard)\b"
+)
+
+# files that name the old paths as data, on purpose
+OLD_PATHS_ALLOWED = {
+	"tests/test_old_paths.py",
+	"patches/move_scheduled_jobs.py",
+	"tests/patches/test_move_scheduled_jobs.py",
+}
 
 
 def _resolve(path):
@@ -113,37 +116,67 @@ def _hook_paths(value):
 	return []
 
 
-class TestOldModulePaths(unittest.TestCase):
-	def test_moved_modules_are_the_same_object(self):
-		for old, new in MOVED.items():
+def _app_files():
+	"""Every .py, .js, .json and .html file of the app, plus patches.txt."""
+	for path in APP.rglob("*"):
+		if path.suffix not in (".py", ".js", ".json", ".html") and path.name != "patches.txt":
+			continue
+		if {"node_modules", "dist", "__pycache__"} & set(path.parts):
+			continue
+		yield path
+
+
+class TestOldPathsRemoved(unittest.TestCase):
+	def test_old_modules_are_gone(self):
+		for old in REMOVED:
 			with self.subTest(old=old):
-				before = importlib.import_module(f"quickbooks_connector.{old}")
-				self.assertIs(before, importlib.import_module(f"quickbooks_connector.{new}"))
-				self.assertIs(sys.modules[f"quickbooks_connector.{old}"], before)
+				self.assertFalse((APP / f"{old}.py").exists())
+				self.assertIsNone(importlib.util.find_spec(f"quickbooks_connector.{old}"))
 
-	def test_split_modules_reexport_every_name(self):
-		from quickbooks_connector import api, qb_pull
+	def test_api_keeps_only_oauth_callback(self):
+		from quickbooks_connector import api
+		from quickbooks_connector.core import oauth
 
-		for shim in (api, qb_pull):
-			names = [n for n in vars(shim) if not n.startswith("__")]
-			self.assertGreater(len(names), 20)
-			for name in names:
-				value = getattr(shim, name)
-				home = getattr(value, "__module__", None)
-				if callable(value) and home and home.startswith("quickbooks_connector.") and home != shim.__name__:
-					with self.subTest(path=f"{shim.__name__}.{name}"):
-						self.assertIs(getattr(sys.modules[home], value.__name__), value)
-
-	def test_old_browser_methods_stay_whitelisted(self):
-		for path in OLD_BROWSER_METHODS:
-			with self.subTest(path=path):
-				fn = _resolve(f"quickbooks_connector.{path}")
-				self.assertIn(fn, frappe.whitelisted)
+		names = {n for n in vars(api) if not n.startswith("__")}
+		self.assertEqual(names, {"oauth_callback"})
+		self.assertIs(api.oauth_callback, oauth.oauth_callback)
 
 	def test_oauth_callback_keeps_its_path(self):
 		fn = _resolve(OAUTH_CALLBACK)
 		self.assertIn(fn, frappe.whitelisted)
 		self.assertIn(fn, frappe.guest_methods)
+
+	def test_no_old_path_named_in_the_app(self):
+		found = []
+		for path in _app_files():
+			rel = path.relative_to(APP).as_posix()
+			if rel in OLD_PATHS_ALLOWED:
+				continue
+			for number, line in enumerate(path.read_text(errors="ignore").splitlines(), 1):
+				if OLD_PATH.search(line):
+					found.append(f"{rel}:{number}: {line.strip()}")
+		self.assertEqual(found, [], "use the new module path (see docs/wiki/developer-reference.md)")
+
+	def test_the_guard_catches_old_paths(self):
+		for line in (
+			"from quickbooks_connector.qb_tax import x",
+			"from quickbooks_connector import api",
+			"from quickbooks_connector import hooks, qb_issues",
+			'mock.patch("quickbooks_connector.qb_issues.record_failure")',
+			'"quickbooks_connector.api.scheduled_sync"',
+			"quickbooks_connector.reconcile_net.run",
+			"from quickbooks_connector.api import oauth_callback",
+		):
+			with self.subTest(line=line):
+				self.assertTrue(OLD_PATH.search(line))
+		for line in (
+			"from quickbooks_connector.core import test_guard",
+			"/api/method/quickbooks_connector.api.oauth_callback",
+			"from quickbooks_connector.core import issues as qb_issues",
+			'PREFIX = "qb_push_registry"',
+		):
+			with self.subTest(line=line):
+				self.assertFalse(OLD_PATH.search(line))
 
 
 class TestCurrentPaths(unittest.TestCase):
@@ -155,6 +188,10 @@ class TestCurrentPaths(unittest.TestCase):
 		for path in paths:
 			with self.subTest(path=path):
 				self.assertTrue(callable(_resolve(path)))
+
+	def test_scheduled_jobs_match_the_patch(self):
+		scheduled = set(_hook_paths(hooks.scheduler_events))
+		self.assertEqual(scheduled, {new for _old, new in move_scheduled_jobs.MOVES})
 
 	def test_patches_resolve(self):
 		lines = (APP / "patches.txt").read_text().splitlines()

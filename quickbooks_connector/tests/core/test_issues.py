@@ -139,13 +139,13 @@ class TestTrackPush(Base):
 
 class TestPullIntegration(Base):
 	def _ctx(self):
-		from quickbooks_connector import qb_pull
+		from quickbooks_connector.pull import specs as pull_specs
 		from quickbooks_connector.pull import context as pull_context
 
-		return qb_pull, pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
+		return pull_specs, pull_context.PullContext(mock.MagicMock(), SimpleNamespace(company="C"))
 
 	def test_failed_pull_opens_issue_and_later_success_resolves(self):
-		qb_pull, ctx = self._ctx()
+		pull_specs, ctx = self._ctx()
 		record = {"Id": f"{T}10", "DocNumber": "Q-10"}
 		with mock.patch("quickbooks_connector.core.sync_log.log_action"):
 			ctx.run_in_savepoint("Invoice", record, lambda: frappe.throw("Closed accounting period"))
@@ -155,7 +155,7 @@ class TestPullIntegration(Base):
 		self.assertEqual(issues()[0].resolution, "Resolved")
 
 	def test_ignored_record_is_skipped_without_new_issue_and_cursor_moves(self):
-		qb_pull, ctx = self._ctx()
+		pull_specs, ctx = self._ctx()
 		record = {"Id": f"{T}12", "DocNumber": "Q-12", "MetaData": {"LastUpdatedTime": "2026-10-31T10:00:00-07:00"}}
 		with mock.patch("quickbooks_connector.core.sync_log.log_action"):
 			ctx.run_in_savepoint("Invoice", record, lambda: frappe.throw("Item not found"))
@@ -179,9 +179,9 @@ class TestPullIntegration(Base):
 		self.assertEqual([r.resolution for r in issues()], ["Ignored"])
 
 	def test_partial_stays_open(self):
-		qb_pull, ctx = self._ctx()
+		pull_specs, ctx = self._ctx()
 		record = {"Id": f"{T}11", "DocNumber": "Q-11"}
-		ctx.run_in_savepoint("Bill", record, lambda: ctx.partial(qb_pull.SPECS["Bill"], record, "PINV-X", "Total check: mismatch", "Total Mismatch"))
+		ctx.run_in_savepoint("Bill", record, lambda: ctx.partial(pull_specs.SPECS["Bill"], record, "PINV-X", "Total check: mismatch", "Total Mismatch"))
 		row = issues()[0]
 		self.assertEqual((row.resolution, row.status, row.error_type), ("Open", "Partial", "Total Mismatch"))
 

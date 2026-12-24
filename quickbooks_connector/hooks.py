@@ -251,18 +251,19 @@ after_uninstall = "quickbooks_connector.install.after_uninstall"
 
 # Scheduled Tasks
 # ---------------
+# Moved from the old module paths by patches.move_scheduled_jobs (#102).
 
 scheduler_events = {
     "hourly": [
-        "quickbooks_connector.api.scheduled_token_refresh"
+        "quickbooks_connector.core.scheduler.scheduled_token_refresh"
     ],
     "daily": [
-        "quickbooks_connector.api.scheduled_sync"
+        "quickbooks_connector.core.scheduler.scheduled_sync"
     ],
     "cron": {
         "*/5 * * * *": [
-            "quickbooks_connector.qb_pull.scheduled_pull",
-            "quickbooks_connector.qb_issues.retry_due"
+            "quickbooks_connector.pull.run.scheduled_pull",
+            "quickbooks_connector.core.issues.retry_due"
         ]
     },
 }
