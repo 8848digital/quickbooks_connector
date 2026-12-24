@@ -7,13 +7,13 @@ The text of issue #102 on GitHub, the follow-up to #99. Edit it here first, then
 
 Follow-up to #99. The sub-package move kept a shim at every old module path so nothing broke during the move: `api.py` and `qb_pull.py` (re-export every name), 46 `qb_*.py`, 4 `reconcile*.py` and `test_guard.py` (each one points the old name at the new module). This issue removes the shims nothing outside the app needs.
 
-Start only after #99 is merged and has been live for one release, so browser pages opened before #99 have been reloaded.
+Start only after #99 is merged and has been live for one release, so browser pages opened before #99 have been reloaded. (Started on 24 Dec 2026 at the maintainer's request, right after #99 merged: the live site is a test site.)
 
 ## Steps
 
-1. **Internal imports.** Switch every import in the app, the patches, the repairs and the tests to the new module path, without the old-name alias.
-   - `from quickbooks_connector.tax import payloads as qb_tax` becomes `from quickbooks_connector.tax import payloads`, and callers use the new name.
+1. **Internal imports.** Switch every import in the app, the patches, the repairs and the tests that still names an old module path to the new path.
    - Test patch targets move to the new paths too (`mock.patch("quickbooks_connector.qb_tax.…")` becomes `mock.patch("quickbooks_connector.tax.payloads.…")`).
+   - Local import names stay: `from quickbooks_connector.tax import payloads as qb_tax` already imports the new path, and `qb_tax` is only a name. Renaming them would touch about 520 lines in 114 files for no change in behaviour, and several new modules share a name (`push`, `pull`).
 2. **Scheduled jobs.** Move `scheduler_events` in `hooks.py` to the new paths:
    - `api.scheduled_token_refresh` → `core.scheduler.scheduled_token_refresh`
    - `api.scheduled_sync` → `core.scheduler.scheduled_sync`
